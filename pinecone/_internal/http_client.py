@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import math
 import os
 import random
 import socket
@@ -36,6 +37,7 @@ from pinecone.errors.exceptions import (
     PineconeConnectionError,
     PineconeTimeoutError,
     PineconeTypeError,
+    PineconeValueError,
     RateLimitError,
     ServiceError,
     UnauthorizedError,
@@ -222,6 +224,35 @@ def _encode_error(body: Any, exc: TypeError, path_prefix: str = "") -> PineconeT
     return PineconeTypeError(f"Request body cannot be JSON-encoded: {reason} ({exc})", path)
 
 
+def _locate_non_finite(body: Any, path_prefix: str = "") -> tuple[str, float] | None:
+    """Find the first NaN or infinite float in *body*, as ``(path, value)``.
+
+    Walks in the same order and path notation as :func:`_locate_unencodable`.
+    Returns ``None`` when every float is finite.
+    """
+    stack: list[tuple[Any, str, int]] = [(body, path_prefix, 0)]
+    while stack:
+        value, path, depth = stack.pop()
+        if depth > _ENCODE_WALK_MAX_DEPTH:
+            return None
+        if isinstance(value, float):
+            if not math.isfinite(value):
+                return path or "<body>", value
+            continue
+        if isinstance(value, dict):
+            stack.extend(
+                (item, f"{path}.{key}" if path else str(key), depth + 1)
+                for key, item in reversed(list(value.items()))
+            )
+            continue
+        if isinstance(value, (list, tuple)):
+            stack.extend(
+                (value[index], f"{path}[{index}]", depth + 1)
+                for index in reversed(range(len(value)))
+            )
+    return None
+
+
 def _encode_json(body: Any, path_prefix: str = "") -> bytes:
     """Serialize *body* to JSON bytes using orjson (2-3x faster than stdlib json).
 
@@ -230,11 +261,28 @@ def _encode_json(body: Any, path_prefix: str = "") -> bytes:
     64-bit range" and nothing else. Locate the value and re-raise it as a
     Pinecone error carrying the path, so the caller learns which document key
     or metadata field to fix (issue #187).
+
+    orjson also encodes NaN and ±inf as ``null`` without complaint, which the
+    server takes as "no value" and drops the field (issue #855). JSON has no
+    spelling for them, so raise ``PineconeValueError`` naming the path instead.
+    A non-finite float can only appear in the output as ``null``, so the body
+    is walked only when the encoded bytes contain one.
     """
     try:
-        return orjson.dumps(body)
+        encoded = orjson.dumps(body)
     except TypeError as exc:
         raise _encode_error(body, exc, path_prefix) from exc
+    if b"null" in encoded:
+        located = _locate_non_finite(body, path_prefix)
+        if located is not None:
+            path, value = located
+            raise PineconeValueError(
+                f"Request body cannot be JSON-encoded: float {value} is not finite, and "
+                f"JSON has no representation for NaN or infinity. Remove the field or "
+                f"replace the value with a finite number or None",
+                path,
+            )
+    return encoded
 
 
 def _encode_ndjson(records: Sequence[Mapping[str, Any]]) -> bytes:

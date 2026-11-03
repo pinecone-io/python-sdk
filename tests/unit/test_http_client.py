@@ -39,6 +39,7 @@ from pinecone.errors.exceptions import (
     PineconeError,
     PineconeTimeoutError,
     PineconeTypeError,
+    PineconeValueError,
     ServiceError,
     UnauthorizedError,
 )
@@ -355,6 +356,41 @@ class TestEncodeJson:
         data = {"a": [1, 2, {"b": True, "c": None}]}
         parsed = orjson.loads(_encode_json(data))
         assert parsed == data
+
+
+class TestEncodeJsonNonFinite:
+    """Issue #855: orjson writes NaN/inf as ``null``; the encoder must refuse."""
+
+    @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+    def test_non_finite_float_raises_value_error_naming_the_path(self, value: float) -> None:
+        with pytest.raises(PineconeValueError) as excinfo:
+            _encode_json({"documents": [{"_id": "a"}, {"_id": "b", "rating": value}]})
+        assert excinfo.value.path == "documents[1].rating"
+        assert "not finite" in str(excinfo.value)
+
+    def test_reports_first_offender_in_document_order(self) -> None:
+        with pytest.raises(PineconeValueError) as excinfo:
+            _encode_json({"a": [1.0, (2.0, float("inf"))], "b": float("nan")})
+        assert excinfo.value.path == "a[1][1]"
+
+    def test_path_prefix_is_applied(self) -> None:
+        with pytest.raises(PineconeValueError) as excinfo:
+            _encode_json({"x": float("nan")}, "records[3]")
+        assert excinfo.value.path == "records[3].x"
+
+    def test_scalar_body_reports_body_placeholder(self) -> None:
+        with pytest.raises(PineconeValueError) as excinfo:
+            _encode_json(float("nan"))
+        assert excinfo.value.path == "<body>"
+
+    def test_explicit_nulls_and_finite_floats_still_encode(self) -> None:
+        body = {"a": None, "b": [None, 1.5, -0.0], "c": {"d": None, "null": "null"}}
+        assert _encode_json(body) == orjson.dumps(body)
+
+    def test_null_free_body_is_not_walked(self) -> None:
+        with patch("pinecone._internal.http_client._locate_non_finite") as locate:
+            _encode_json({"values": [0.1, 0.2], "metadata": {"k": "v"}})
+        locate.assert_not_called()
 
 
 class TestEncodeJsonErrors:
