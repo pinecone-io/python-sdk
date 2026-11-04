@@ -671,7 +671,10 @@ class Indexes:
                 with required ``model`` and ``field_map`` (e.g.
                 ``{"text": "chunk_text"}``) and optional ``metric``,
                 ``dimension``, ``read_parameters``, ``write_parameters``.
-                The model cannot be changed after creation.
+                Any other dict key is sent as given, so the server rejects
+                an unsupported or misspelled key (such as
+                ``processing_location`` or ``dimention``) and no index is
+                created. The model cannot be changed after creation.
             deletion_protection: ``"enabled"`` to block :meth:`delete` on
                 this index until it's set back to ``"disabled"`` (the
                 default).
@@ -1177,10 +1180,14 @@ class Indexes:
             "model": resolve_enum_value(model),
             "field_map": dict(field_map),
         }
-        for key in ("metric", "dimension", "read_parameters", "write_parameters"):
+        optional = ("metric", "dimension", "read_parameters", "write_parameters")
+        for key in optional:
             value = raw.get(key)
             if value:
                 body[key] = resolve_enum_value(value) if key == "metric" else value
+        for key, value in raw.items():
+            if key not in body and key not in optional:
+                body[key] = value
         return body
 
     def _poll_until_ready(self, name: str, timeout: int | None) -> IndexModel:

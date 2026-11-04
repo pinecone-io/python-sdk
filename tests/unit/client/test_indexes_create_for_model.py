@@ -20,7 +20,7 @@ from pinecone._internal.config import PineconeConfig
 from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import HTTPClient
 from pinecone.client.indexes import Indexes
-from pinecone.errors.exceptions import PineconeValueError
+from pinecone.errors.exceptions import ApiError, PineconeValueError
 from pinecone.models.indexes.index import IndexModel
 from pinecone.models.indexes.specs import EmbedConfig
 from tests.factories import make_index_response
@@ -215,6 +215,44 @@ def test_create_for_model_accepts_index_embed(indexes: Indexes) -> None:
     body = json.loads(route.calls.last.request.content)
     assert body["embed"]["model"] == "multilingual-e5-large"
     assert body["embed"]["field_map"] == {"text": "chunk_text"}
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    "extra",
+    [{"processing_location": "us"}, {"dimention": 512}],
+    ids=["processing_location", "typo"],
+)
+def test_create_for_model_sends_unlisted_embed_keys_as_given(
+    indexes: Indexes, extra: dict[str, object]
+) -> None:
+    route = _mock_route()
+
+    indexes.create_for_model(
+        name="semantic-index", cloud="aws", region="us-east-1", embed={**EMBED, **extra}, timeout=-1
+    )
+
+    body = json.loads(route.calls.last.request.content)
+    assert body["embed"] == {**EMBED, **extra}
+
+
+@respx.mock
+def test_create_for_model_unlisted_embed_key_surfaces_server_422(indexes: Indexes) -> None:
+    respx.post(f"{BASE_URL}/indexes/create-for-model").mock(
+        return_value=httpx.Response(
+            422, json={"error": {"message": "embed.processing_location: unknown field"}}
+        )
+    )
+
+    with pytest.raises(ApiError) as exc_info:
+        indexes.create_for_model(
+            name="semantic-index",
+            cloud="aws",
+            region="us-east-1",
+            embed={**EMBED, "processing_location": "us"},
+            timeout=-1,
+        )
+    assert exc_info.value.status_code == 422
 
 
 # ---------------------------------------------------------------------------
