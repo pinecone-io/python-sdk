@@ -30,11 +30,6 @@ does the same parallel batching from a list of vectors; see
 [Large datasets](upsert-and-query.md#large-datasets).
 :::
 
-```{contents}
-:local:
-:depth: 2
-```
-
 ## When to use it
 
 | Your situation | Reach for |

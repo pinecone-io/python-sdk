@@ -7,10 +7,6 @@ handle one cause, :class:`~pinecone.errors.exceptions.ApiError` for any HTTP
 error, or ``PineconeError`` for everything. :doc:`/guides/error-handling` shows
 the patterns.
 
-.. contents:: Sections
-   :local:
-   :depth: 1
-
 Class hierarchy
 ---------------
 

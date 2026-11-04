@@ -4,10 +4,6 @@ Models
 The types SDK methods return and accept, grouped by area. Models are
 :class:`msgspec.Struct` subclasses; read fields as attributes (``idx.name``).
 
-.. contents:: Sections
-   :local:
-   :depth: 1
-
 Index models
 ------------
 
