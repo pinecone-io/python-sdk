@@ -273,10 +273,12 @@ class DocumentRecord:
     reads as the argument it is.
 
     Your field values are the same shapes metadata takes: a string, a number, a boolean,
-    or a list of strings. A field the index schema declares as ``dense_vector`` takes a
-    list of floats, and one declared ``sparse_vector`` takes sparse values. Field values
-    are checked against the index schema server-side, so a type mismatch surfaces on
-    upsert rather than here.
+    or a list of strings. Pinecone stores numbers as 64-bit floats, so an integer above
+    2**53 in magnitude is stored rounded; to keep one exact, store it as a string in a
+    field the index schema does not declare as ``integer`` or ``float``. A field the index
+    schema declares as ``dense_vector`` takes a list of floats, and one declared
+    ``sparse_vector`` takes sparse values. Field values are checked against the index
+    schema server-side, so a type mismatch surfaces on upsert rather than here.
 
     The index schema also decides which fields every record must carry; read it with
     ``pc.indexes.describe(name).schema``. Each ``dense_vector`` field is required, and so

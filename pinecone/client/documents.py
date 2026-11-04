@@ -124,6 +124,17 @@ class Documents:
         Pinecone applies the upsert asynchronously, so documents may not be
         immediately visible to :meth:`search` or :meth:`fetch`.
 
+        Pinecone stores document numbers as 64-bit floats, which hold integers
+        exactly only up to 2**53 in magnitude. A larger integer, such as a
+        snowflake ID or a nanosecond timestamp, is stored and returned rounded,
+        and a filter on it may also match documents whose values round to the
+        same float. To keep it exact, store it as a string in a field the index
+        schema does not declare as ``integer`` or ``float``; a declared numeric
+        field rejects a string with a 400. A field declared ``integer`` also
+        rejects a value above 2**63 - 1 with a 400 instead of rounding it.
+        :meth:`fetch` and :meth:`search` return every number as a float, so
+        ``5`` comes back as ``5.0``.
+
         Args:
             namespace (str): Target namespace (required, non-empty).
             documents: The documents to upsert. Each element is a dict with an
@@ -157,6 +168,11 @@ class Documents:
                 request exceeds the server's cap on encoded request size, which
                 a request within the document-count limit can still do. Send
                 fewer documents per request, or use :meth:`batch_upsert`.
+
+        Warns:
+            UserWarning: If a document holds an integer above 2**53 in
+                magnitude. The message names the first such path, such as
+                ``documents[0].snowflake``, and the request is still sent.
 
         Examples:
             On an index whose schema declares ``embedding`` as a
@@ -834,6 +850,13 @@ class Documents:
                 ``.to_dict()`` on a filter-builder
                 :class:`~pinecone.utils.filter_builder.Condition`), or
                 ``remove_fields`` is a bare ``str`` rather than a list.
+
+        Warns:
+            UserWarning: If a patch or ``set_fields`` holds an integer above
+                2**53 in magnitude, which Pinecone stores as a 64-bit float and
+                so rounds; see :meth:`upsert` for when a string keeps it exact.
+                The message names the first such path, and the request is still
+                sent.
 
         Examples:
             Patch documents by ID. Each key other than the reserved ``_id`` and

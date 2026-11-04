@@ -13,6 +13,7 @@ context) the models cannot see.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 from urllib.parse import quote
@@ -33,6 +34,68 @@ from pinecone.models.documents.score_by import DocumentScoringMethod
 from pinecone.utils.filter_builder import Condition
 
 _MAX_DOCUMENTS_PER_REQUEST = 1000
+
+_EXACT_FLOAT_INT_LIMIT = 2**53
+_PRECISION_WALK_MAX_DEPTH = 256
+
+
+def _imprecise_integer_paths(value: Any, path: str) -> list[str]:
+    """Return the paths in *value* that hold an integer a 64-bit float cannot represent.
+
+    Pinecone stores every number as a 64-bit float, which holds integers exactly
+    only up to 2**53 in magnitude. A list whose ``min`` and ``max`` both fall
+    within that bound is skipped in C, so dense vectors cost almost nothing.
+    """
+    found: list[str] = []
+    stack: list[tuple[Any, str, int]] = [(value, path, 0)]
+    while stack:
+        item, where, depth = stack.pop()
+        if isinstance(item, int):
+            if not isinstance(item, bool) and abs(item) > _EXACT_FLOAT_INT_LIMIT:
+                found.append(where)
+        elif depth >= _PRECISION_WALK_MAX_DEPTH:
+            continue
+        elif isinstance(item, dict):
+            stack.extend(
+                (child, f"{where}.{key}", depth + 1) for key, child in reversed(item.items())
+            )
+        elif isinstance(item, (list, tuple)) and item:
+            try:
+                if max(item) <= _EXACT_FLOAT_INT_LIMIT and min(item) >= -_EXACT_FLOAT_INT_LIMIT:
+                    continue
+            except TypeError:
+                pass
+            stack.extend(
+                (item[index], f"{where}[{index}]", depth + 1)
+                for index in reversed(range(len(item)))
+            )
+    return found
+
+
+def _warn_on_imprecise_integers(value: Any, path: str) -> None:
+    """Warn, without rejecting, when *value* holds an integer above 2**53 in magnitude.
+
+    The request is still sent: the server accepts such a value and stores it
+    rounded, so a caller that tolerates the rounding keeps working. The
+    ``stacklevel`` assumes the call chain keyword-only wrapper -> public method ->
+    body builder -> here; the tests pin the warning to the caller's line.
+    """
+    paths = _imprecise_integer_paths(value, path)
+    if not paths:
+        return
+    others = len(paths) - 1
+    more = f" (as do {others} other values in this request)" if others > 1 else ""
+    if others == 1:
+        more = " (as does 1 other value in this request)"
+    warnings.warn(
+        f"{paths[0]} holds an integer larger than 2**53 in magnitude{more}. Pinecone "
+        "stores document numbers as 64-bit floats, so it is stored and returned rounded, "
+        "and a filter on it may also match documents whose values round to the same "
+        "float. To keep it exact, store it as a string in a field the index schema does "
+        "not declare as integer or float.",
+        UserWarning,
+        stacklevel=5,
+    )
 
 
 def _to_wire_fields(item: dict[str, Any]) -> dict[str, Any]:
@@ -117,6 +180,7 @@ def _validate_documents(
             )
         seen.add(doc_id)
         normalized.append(_to_wire_fields(item))
+    _warn_on_imprecise_integers(normalized, "documents")
     return normalized
 
 
@@ -342,6 +406,10 @@ def _build_update_documents_body(
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
     body: dict[str, Any] = msgspec.to_builtins(request)
+    if normalized is not None:
+        _warn_on_imprecise_integers(normalized, "documents")
+    if set_fields is not None:
+        _warn_on_imprecise_integers(body.get("set_fields"), "set_fields")
     return body
 
 
