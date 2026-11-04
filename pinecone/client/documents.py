@@ -470,9 +470,9 @@ class Documents:
             ...     filter={"category": {"$eq": "tech"}},
             ... )
             >>> for doc in response.matches:
-            ...     print(doc.id, doc.score)
-            article-101 0.92
-            article-102 0.74
+            ...     print(doc.id, doc.score, doc.title)
+            article-101 0.92 Intro to vectors
+            article-102 0.74 Advanced retrieval
 
             Filter on a schema field with a text-match operator (here ``title``
             is a string field declared with ``full_text_search``):

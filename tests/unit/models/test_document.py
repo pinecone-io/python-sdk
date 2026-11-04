@@ -115,18 +115,197 @@ def test_id_property_does_not_fall_back_to_user_field() -> None:
 
 def test_repr_no_extra_fields() -> None:
     doc = Document({"_id": "doc-1", "_score": 0.5})
-    r = repr(doc)
-    assert r.startswith("Document(")
-    assert "_id='doc-1'" in r
-    assert "score=0.5" in r
-    assert "..." not in r
+    assert repr(doc) == "Document(id='doc-1', score=0.5, fields=[])"
 
 
-def test_repr_with_extra_fields() -> None:
-    doc = Document({"_id": "doc-1", "_score": 0.5, "title": "Rome"})
-    r = repr(doc)
-    assert "_id='doc-1'" in r
-    assert "..." in r
+def test_repr_names_fields_not_values() -> None:
+    doc = Document({"_id": "doc-1", "_score": 0.5, "title": "Rome", "year": 2024})
+    assert repr(doc) == "Document(id='doc-1', score=0.5, fields=['title', 'year'])"
+    assert "Rome" not in repr(doc)
+
+
+_CLAIM = "The Eiffel Tower is 330 metres tall."
+
+
+@pytest.fixture
+def claim_doc() -> Document:
+    return Document({"_id": "c0", "_score": 0.8675, "claim": _CLAIM})
+
+
+def test_repr_matches_issue_858(claim_doc: Document) -> None:
+    assert repr(claim_doc) == "Document(id='c0', score=0.8675, fields=['claim'])"
+
+
+def test_getitem_reads_a_field(claim_doc: Document) -> None:
+    assert claim_doc["claim"] == _CLAIM
+
+
+def test_getitem_reads_reserved_keys_by_json_name(claim_doc: Document) -> None:
+    assert claim_doc["_id"] == "c0"
+    assert claim_doc["_score"] == 0.8675
+
+
+def test_getitem_missing_raises_key_error_naming_present_fields(claim_doc: Document) -> None:
+    with pytest.raises(KeyError) as exc_info:
+        _ = claim_doc["nope"]
+    message = str(exc_info.value)
+    assert "'nope'" in message
+    assert "['claim']" in message
+    assert "include_fields" in message
+
+
+def test_contains(claim_doc: Document) -> None:
+    assert "claim" in claim_doc
+    assert "nope" not in claim_doc
+
+
+def test_dir_lists_fields(claim_doc: Document) -> None:
+    names = dir(claim_doc)
+    assert "claim" in names
+    assert "id" in names
+    assert "get" in names
+
+
+def test_iteration_is_a_type_error_not_a_key_error(claim_doc: Document) -> None:
+    with pytest.raises(TypeError, match="not iterable"):
+        iter(claim_doc)  # type: ignore[call-overload]
+
+
+def test_missing_attribute_message_points_to_working_reads(claim_doc: Document) -> None:
+    with pytest.raises(AttributeError) as exc_info:
+        _ = claim_doc.fields
+    message = str(exc_info.value)
+    assert "'fields'" in message
+    assert "['claim']" in message
+    assert "doc.claim" in message
+    assert "doc.get('claim')" in message
+    assert "include_fields" in message
+
+
+def test_search_match_without_fields_says_what_to_pass_to_search() -> None:
+    doc = Document({"_id": "c0", "_score": 0.8675})
+    expected = (
+        "'Document' has no field 'claim': this search match carries only its ID and score. "
+        "Pass include_fields=['claim'] (or ['*']) to search() to return it"
+    )
+    with pytest.raises(AttributeError) as attr_info:
+        _ = doc.claim
+    assert str(attr_info.value) == expected
+    with pytest.raises(KeyError) as key_info:
+        _ = doc["claim"]
+    assert key_info.value.args[0] == expected
+
+
+def test_fetched_document_without_fields_does_not_blame_the_search() -> None:
+    with pytest.raises(AttributeError) as exc_info:
+        _ = Document({"_id": "c1"}).claim
+    message = str(exc_info.value)
+    assert message == (
+        "'Document' has no field 'claim': this document carries only its ID. "
+        "It does not store 'claim', or the fetch's include_fields left it out"
+    )
+    assert "search()" not in message
+
+
+def test_search_match_with_other_fields_points_at_include_fields() -> None:
+    doc = Document({"_id": "c0", "_score": 0.8675, "claim": "x", "source": "y"})
+    with pytest.raises(AttributeError) as exc_info:
+        _ = doc.year
+    assert str(exc_info.value) == (
+        "'Document' has no field 'year'. This document has: ['claim', 'source']; "
+        "read one as doc.claim or doc.get('claim'). A search returns only the fields "
+        "named in include_fields: add 'year' there if the document stores it"
+    )
+
+
+def test_fetched_document_with_other_fields_uses_the_fetch_wording() -> None:
+    doc = Document({"_id": "c1", "title": "t"})
+    with pytest.raises(KeyError) as exc_info:
+        _ = doc["claim2"]
+    message = exc_info.value.args[0]
+    assert message.endswith(
+        "This document does not store 'claim2', or the fetch's include_fields left it out"
+    )
+    assert "A search returns" not in message
+
+
+@pytest.mark.parametrize(
+    "doc",
+    [
+        Document({"_id": "c0", "_score": 0.5}),
+        Document({"_id": "c1"}),
+        Document({"_id": "c0", "_score": 0.5, "claim": "x"}),
+        Document({"_id": "c1", "claim": "x"}),
+    ],
+)
+def test_attribute_error_messages_have_no_trailing_period(doc: Document) -> None:
+    with pytest.raises(AttributeError) as exc_info:
+        _ = doc.unrelated_name
+    assert not str(exc_info.value).endswith(".")
+
+
+def test_close_match_attribute_error_drops_the_include_fields_hint(
+    claim_doc: Document,
+) -> None:
+    with pytest.raises(AttributeError) as exc_info:
+        _ = claim_doc.Claim
+    message = str(exc_info.value)
+    assert message == (
+        "'Document' has no field 'Claim'. This document has: ['claim']; "
+        "read one as doc.claim or doc.get('claim')"
+    )
+    assert "Did you mean" not in message
+
+
+def test_close_match_key_error_suggests_the_field(claim_doc: Document) -> None:
+    with pytest.raises(KeyError) as exc_info:
+        _ = claim_doc["Claim"]
+    message = exc_info.value.args[0]
+    assert message.endswith("Did you mean 'claim'?")
+    assert "include_fields" not in message
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        ("id", "'Document' has no field 'id'; the document ID is not a field. Read it as doc.id"),
+        (
+            "score",
+            "'Document' has no field 'score'; the match score is not a field. Read it as doc.score",
+        ),
+    ],
+)
+def test_reserved_names_by_key_point_to_the_property(
+    claim_doc: Document, key: str, expected: str
+) -> None:
+    with pytest.raises(KeyError) as exc_info:
+        _ = claim_doc[key]
+    assert exc_info.value.args[0] == expected
+
+
+def test_user_fields_named_id_and_score_stay_readable_by_key() -> None:
+    doc = Document({"_id": "c0", "_score": 0.5, "id": "user-id", "score": 7})
+    assert doc["id"] == "user-id"
+    assert doc["score"] == 7
+    assert doc.id == "c0"
+    assert doc.score == 0.5
+
+
+def test_missing_attribute_message_skips_fields_unreachable_as_attributes() -> None:
+    doc = Document({"_id": "doc-1", "my-field": 1, "get": 2})
+    with pytest.raises(AttributeError) as exc_info:
+        _ = doc.title
+    message = str(exc_info.value)
+    assert "doc.get('my-field')" in message
+    assert "doc.my-field" not in message
+    assert "doc.get or" not in message
+
+
+def test_missing_dunder_keeps_the_plain_attribute_error() -> None:
+    doc = Document({"_id": "doc-1", "title": "Rome"})
+    with pytest.raises(AttributeError) as exc_info:
+        _ = doc.__array__
+    assert "include_fields" not in str(exc_info.value)
 
 
 def test_equality_compares_underlying_data() -> None:
@@ -154,6 +333,8 @@ def test_property_get_to_dict_and_attribute_access_agree(data: dict[str, object]
     assert doc.to_dict() == data
     for key, value in data.items():
         assert doc.get(key) == value
+        assert doc[key] == value
+        assert key in doc
         assert doc.to_dict()[key] == value
         if key.isidentifier() and not hasattr(Document, key):
             assert getattr(doc, key) == value
@@ -206,5 +387,6 @@ def test_docstring_says_how_to_read_a_shadowed_field() -> None:
 def test_method_wins_over_a_same_named_field_but_get_reads_it(name: str) -> None:
     doc = Document({"_id": "1", name: "field-value"})
     assert callable(getattr(doc, name))
+    assert doc[name] == "field-value"
     assert doc.get(name) == "field-value"
     assert doc.to_dict()[name] == "field-value"

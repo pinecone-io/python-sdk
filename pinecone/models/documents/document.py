@@ -18,6 +18,7 @@ Two conventions run through the whole package, and they are easy to conflate:
 
 from __future__ import annotations
 
+import difflib
 import re
 from typing import Any
 
@@ -67,17 +68,18 @@ class Document:
     ``doc.score`` over ``doc._score``. The underscore forms belong to the JSON, not to
     your Python.
 
-    Your own fields are reachable as attributes (``doc.title``) and through
-    :meth:`get`; which of them are present depends on the ``include_fields`` the
+    Your own fields are reachable as attributes (``doc.title``), by key
+    (``doc["title"]``) and through :meth:`get`; ``"title" in doc`` tells you whether one
+    is present. Which of them are present depends on the ``include_fields`` the
     operation asked for. An absent field raises :exc:`AttributeError` on attribute
-    access, so use :meth:`get` when a field is optional.
+    access and :exc:`KeyError` by key, so use :meth:`get` when a field is optional.
 
     Seven attributes always win over a document field of the same name: the properties
     ``id``, ``_id``, ``score`` and ``_score``, and the methods ``get``, ``to_dict`` and
     ``to_json``. Python resolves a field through attribute access only when nothing else
     has that name, so ``doc.get`` on a document with a ``get`` field is the method, not
-    your value. Read such a field with ``doc.get("name")`` or ``doc.to_dict()["name"]``,
-    for example ``doc.get("_score")`` for a field called ``_score``.
+    your value. Read such a field with ``doc["name"]``, ``doc.get("name")`` or
+    ``doc.to_dict()["name"]``, for example ``doc["_score"]`` for a field called ``_score``.
 
     Attributes:
         id (str): The document's identifier, the value the document was upserted under.
@@ -93,10 +95,12 @@ class Document:
         >>> doc = Document({"_id": "article-42", "_score": 0.891, "title": "Rome"})
         >>> doc.id, doc.score
         ('article-42', 0.891)
-        >>> doc.title
-        'Rome'
-        >>> doc.get("subtitle", "n/a")
-        'n/a'
+        >>> doc.title, doc["title"]
+        ('Rome', 'Rome')
+        >>> "subtitle" in doc, doc.get("subtitle", "n/a")
+        (False, 'n/a')
+        >>> doc
+        Document(id='article-42', score=0.891, fields=['title'])
 
         A fetched document has no score:
 
@@ -183,7 +187,25 @@ class Document:
         data = object.__getattribute__(self, "_data")
         if name in data:
             return data[name]
-        raise AttributeError(f"{type(self).__name__!r} has no attribute {name!r}")
+        if name.startswith("__") and name.endswith("__"):
+            raise AttributeError(f"{type(self).__name__!r} has no attribute {name!r}")
+        raise AttributeError(_missing_field_message(name, data, by_key=False))
+
+    def __getitem__(self, key: str) -> Any:
+        try:
+            return self._data[key]
+        except KeyError:
+            raise KeyError(_missing_field_message(key, self._data, by_key=True)) from None
+
+    def __contains__(self, key: object) -> bool:
+        return key in self._data
+
+    # With __getitem__ alone, iter(doc) would probe doc[0], doc[1], ... and fail with a
+    # KeyError. A Document is not a sequence, so make iteration a plain TypeError.
+    __iter__ = None
+
+    def __dir__(self) -> list[str]:
+        return sorted(set(super().__dir__()) | set(_field_names(self._data)))
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Document):
@@ -193,10 +215,52 @@ class Document:
     def __repr__(self) -> str:
         _id = self._data.get("_id", "")
         score = self._data.get("_score")
-        extras = {k: v for k, v in self._data.items() if k not in ("_id", "_score")}
-        if extras:
-            return f"Document(_id={_id!r}, score={score!r}, ...)"
-        return f"Document(_id={_id!r}, score={score!r})"
+        return f"Document(id={_id!r}, score={score!r}, fields={_field_names(self._data)!r})"
+
+
+def _field_names(data: dict[str, Any]) -> list[str]:
+    return [key for key in data if key not in ("_id", "_score")]
+
+
+_RESERVED_READS = {"id": "the document ID", "score": "the match score"}
+
+
+def _missing_field_message(name: Any, data: dict[str, Any], *, by_key: bool) -> str:
+    # No trailing period: CPython appends ". Did you mean: ...?" to an uncaught
+    # AttributeError when dir() has a close match.
+    if name in _RESERVED_READS:
+        return (
+            f"'Document' has no field {name!r}; {_RESERVED_READS[name]} is not a field. "
+            f"Read it as doc.{name}"
+        )
+    fields = _field_names(data)
+    is_search_match = "_score" in data
+    if not fields:
+        if is_search_match:
+            return (
+                f"'Document' has no field {name!r}: this search match carries only its ID "
+                f"and score. Pass include_fields=[{name!r}] (or ['*']) to search() to return it"
+            )
+        return (
+            f"'Document' has no field {name!r}: this document carries only its ID. "
+            f"It does not store {name!r}, or the fetch's include_fields left it out"
+        )
+    readable = next((f for f in fields if f.isidentifier() and not hasattr(Document, f)), None)
+    how = f"doc.{readable} or doc.get({readable!r})" if readable else f"doc.get({fields[0]!r})"
+    message = f"'Document' has no field {name!r}. This document has: {fields!r}; read one as {how}"
+    close = difflib.get_close_matches(name, fields, n=1) if isinstance(name, str) else []
+    if close:
+        # CPython suggests the close match itself for an AttributeError, not a KeyError.
+        return f"{message}. Did you mean {close[0]!r}?" if by_key else message
+    if is_search_match:
+        return (
+            f"{message}. A search returns only the fields named in include_fields: "
+            f"add {name!r} there if the document stores it"
+        )
+    return (
+        f"{message}. This document does not store {name!r}, "
+        "or the fetch's include_fields left it out"
+    )
 
 
 class DocumentRecord:

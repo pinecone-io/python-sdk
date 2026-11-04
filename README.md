@@ -51,7 +51,7 @@ results = index.documents.search(
     include_fields=["title"],
 )
 for doc in results.matches:
-    print(doc.id, doc.score)
+    print(doc.id, doc.score, doc.title)  # or doc["title"], doc.get("title")
 ```
 
 Upserts apply asynchronously, so a document may not be visible to the next search
@@ -87,7 +87,7 @@ async def main():
                 include_fields=["title"],
             )
             for doc in results.matches:
-                print(doc.id, doc.score)
+                print(doc.id, doc.score, doc.title)
 
 
 asyncio.run(main())

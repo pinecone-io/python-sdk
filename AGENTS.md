@@ -27,8 +27,8 @@ index = pc.index("movie-recommendations")
 index.documents.upsert(
     namespace="movies-en",
     documents=[
-        {"_id": "movie-42", "your_vector": [0.012, -0.087, 0.153]},  # 1536-dim vector
-        {"_id": "movie-43", "your_vector": [0.045, 0.021, -0.064]},  # 1536-dim vector
+        {"_id": "movie-42", "your_vector": [0.012, -0.087, 0.153], "title": "Arrival"},  # 1536-dim vector
+        {"_id": "movie-43", "your_vector": [0.045, 0.021, -0.064], "title": "Interstellar"},  # 1536-dim vector
     ],
 )
 
@@ -37,9 +37,10 @@ results = index.documents.search(
     namespace="movies-en",
     top_k=5,
     score_by=[DenseVectorQuery(field="your_vector", values=[0.012, -0.087, 0.153])],  # 1536-dim vector
+    include_fields=["title"],
 )
 for doc in results.matches:
-    print(doc.id, doc.score)
+    print(doc.id, doc.score, doc.title)  # or doc["title"], doc.get("title")
 ```
 
 Upserts apply asynchronously, so a document may not be visible to the next search immediately.
@@ -346,6 +347,14 @@ for match in results.matches:
     print(match.id, match.score)    # id and similarity score
     print(match.values)             # vector values (if include_values=True)
     print(match.metadata)           # metadata dict (if include_metadata=True)
+
+# SearchDocumentsResponse — from index.documents.search() on a document index
+results = index.documents.search(namespace="movies-en", top_k=5, score_by=[...],
+                                 include_fields=["title"])
+for doc in results.matches:
+    print(doc.id, doc.score)        # id and similarity score
+    print(doc.title)                # a field named in include_fields; also doc["title"]
+    print(doc.get("year"))          # None if absent (fields not in include_fields are absent)
 
 # SearchRecordsResponse — from index.search() on a legacy integrated index
 results = index.search(namespace="products", top_k=5, inputs={"text": "..."})

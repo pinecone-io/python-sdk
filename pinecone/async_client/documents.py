@@ -467,7 +467,7 @@ class AsyncDocuments:
                     filter={"category": {"$eq": "tech"}},
                 )
                 for doc in response.matches:
-                    print(doc.id, doc.score)
+                    print(doc.id, doc.score, doc.title)
 
             Filter on a schema field with a text-match operator (here ``title``
             is a string field declared with ``full_text_search``):
