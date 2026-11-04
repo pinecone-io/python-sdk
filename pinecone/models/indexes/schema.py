@@ -278,10 +278,14 @@ class FieldEmbedConfig(Struct, kw_only=True):
             <https://docs.pinecone.io/guides/index-data/processing-locations>`_.
             ``None`` on create takes the model's default.
         write_parameters: Model parameters used when embedding document text,
-            e.g. ``{"dimension": 1024}``. Describe reports them merged with the
+            e.g. ``{"truncate": "NONE"}``. Set the embedding width with
+            ``dimension``, not here; the server rejects ``dimension`` in
+            ``write_parameters``. Describe reports them merged with the
             model's defaults.
         read_parameters: Model parameters used when embedding query text,
-            e.g. ``{"dimension": 1024}``. Describe reports them merged with the
+            e.g. ``{"truncate": "NONE"}``. Set the embedding width with
+            ``dimension``, not here; the server rejects ``dimension`` in
+            ``read_parameters``. Describe reports them merged with the
             model's defaults.
 
     Examples:
