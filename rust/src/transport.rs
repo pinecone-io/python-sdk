@@ -1,10 +1,10 @@
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use base64::prelude::{Engine as _, BASE64_STANDARD};
 use http::header::HeaderValue;
 use hyper_util::client::legacy::connect::{proxy::Tunnel, HttpConnector};
-use pyo3::exceptions::PyRuntimeError;
+use pyo3::exceptions::{PyConnectionError, PyRuntimeError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use tonic::service::interceptor::InterceptedService;
@@ -257,7 +257,9 @@ fn grpc_code_to_http_status(code: tonic::Code) -> Option<i32> {
 ///
 /// For ApiError subclasses the exception is constructed with:
 ///   (message,) positional + {status_code, body, error_code, request_id} kwargs.
-/// For non-ApiError subclasses only (message,) is passed.
+/// For non-ApiError subclasses only (message,) is passed. A PineconeConnectionError
+/// also gets `grpc_status = "UNAVAILABLE"` and, when the status wraps a transport
+/// error, a builtin `ConnectionError` naming that error as its `__cause__`.
 ///
 /// Trailer extraction (x-request-id / x-pinecone-request-id) and body synthesis
 /// are best-effort: any failure falls back to raising the typed exception without
@@ -277,6 +279,12 @@ fn status_to_py_err(status: tonic::Status) -> PyErr {
         .and_then(|v| v.to_str().ok())
         .filter(|s| !s.is_empty())
         .map(|s| s.to_string());
+
+    let cause_text = if code == tonic::Code::Unavailable {
+        transport_cause_text(&status)
+    } else {
+        None
+    };
 
     Python::attach(|py| {
         let errors_mod = match py.import("pinecone.errors") {
@@ -341,10 +349,45 @@ fn status_to_py_err(status: tonic::Status) -> PyErr {
         };
 
         match exc_instance {
-            Ok(inst) => PyErr::from_value(inst.into_any()),
+            Ok(inst) => {
+                if code == tonic::Code::Unavailable {
+                    let _ = inst.setattr("grpc_status", error_code);
+                }
+                let err = PyErr::from_value(inst.into_any());
+                if let Some(chain) = cause_text {
+                    err.set_cause(py, Some(PyConnectionError::new_err(chain)));
+                }
+                err
+            }
             Err(_) => PyRuntimeError::new_err(msg),
         }
     })
+}
+
+/// The transport errors beneath a status, outermost first, joined by `": "`.
+///
+/// tonic builds a connect failure's status from the transport error, so its
+/// message is only the outermost layer ("tcp connect error") while the reason,
+/// such as "Connection refused (os error 61)", sits further down the chain.
+/// A layer whose text repeats the status message or the layer above is skipped.
+fn transport_cause_text(status: &tonic::Status) -> Option<String> {
+    let mut parts: Vec<String> = Vec::new();
+    let mut next = std::error::Error::source(status);
+    while let Some(err) = next {
+        let text = err.to_string();
+        let repeated = text.is_empty()
+            || text == status.message()
+            || parts.last().is_some_and(|prev| *prev == text);
+        if !repeated {
+            parts.push(text);
+        }
+        next = err.source();
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(": "))
+    }
 }
 
 /// Raise a `pinecone.errors.PineconeValueError` for client-side validation failures.
@@ -661,12 +704,29 @@ fn py_dict_to_metadata_schema(dict: &Bound<'_, PyDict>) -> PyResult<proto::Metad
     Ok(proto::MetadataSchema { fields })
 }
 
+type VectorClient = VectorServiceClient<InterceptedService<Channel, MetadataInterceptor>>;
+
 /// A gRPC channel wrapper exposed to Python.
 #[pyclass]
 pub struct GrpcChannel {
-    client: VectorServiceClient<InterceptedService<Channel, MetadataInterceptor>>,
+    /// `None` once `close()` has run; the channel's connection closes when the
+    /// last clone of the client drops.
+    client: RwLock<Option<VectorClient>>,
     runtime: tokio::runtime::Runtime,
     retry_config: RetryConfig,
+}
+
+impl GrpcChannel {
+    fn client(&self, py: Python<'_>) -> PyResult<VectorClient> {
+        let guard = self.client.read().unwrap_or_else(|e| e.into_inner());
+        guard.clone().ok_or_else(|| {
+            pinecone_error(
+                py,
+                "This client has been closed, so it cannot send requests. Create a new \
+                 client instead of reusing one after close() or after its with block exits.",
+            )
+        })
+    }
 }
 
 #[pymethods]
@@ -793,12 +853,25 @@ impl GrpcChannel {
         };
 
         Ok(Self {
-            client: VectorServiceClient::with_interceptor(channel, interceptor)
-                .max_decoding_message_size(MAX_MESSAGE_SIZE)
-                .max_encoding_message_size(MAX_MESSAGE_SIZE),
+            client: RwLock::new(Some(
+                VectorServiceClient::with_interceptor(channel, interceptor)
+                    .max_decoding_message_size(MAX_MESSAGE_SIZE)
+                    .max_encoding_message_size(MAX_MESSAGE_SIZE),
+            )),
             runtime,
             retry_config,
         })
+    }
+
+    /// Close the channel's connection. Later calls raise `PineconeError`.
+    ///
+    /// Calls already in flight finish first: each holds its own clone of the
+    /// client, and the connection closes when the last clone drops.
+    fn close(&self) {
+        self.client
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
     }
 
     /// Upsert vectors.
@@ -854,7 +927,7 @@ impl GrpcChannel {
         let timeout = timeout_s
             .map(|secs| secs_to_duration(py, secs, "timeout_s"))
             .transpose()?;
-        let client = self.client.clone();
+        let client = self.client(py)?;
         let retry_config = self.retry_config.clone();
         // result_large_err: this closure's return type is `Result<Response<_>, tonic::Status>`
         // (from `retry_on_transient_request`); the lint fires on the closure itself, not just
@@ -943,7 +1016,7 @@ impl GrpcChannel {
         let timeout = timeout_s
             .map(|secs| secs_to_duration(py, secs, "timeout_s"))
             .transpose()?;
-        let client = self.client.clone();
+        let client = self.client(py)?;
         let retry_config = self.retry_config.clone();
         // result_large_err: same closure-return pattern as the first site in `upsert` above.
         #[allow(clippy::result_large_err)]
@@ -1005,7 +1078,7 @@ impl GrpcChannel {
         let timeout = timeout_s
             .map(|secs| secs_to_duration(py, secs, "timeout_s"))
             .transpose()?;
-        let client = self.client.clone();
+        let client = self.client(py)?;
         let retry_config = self.retry_config.clone();
         // result_large_err: same closure-return pattern as the first site in `upsert` above.
         #[allow(clippy::result_large_err)]
@@ -1074,7 +1147,7 @@ impl GrpcChannel {
         let timeout = timeout_s
             .map(|secs| secs_to_duration(py, secs, "timeout_s"))
             .transpose()?;
-        let client = self.client.clone();
+        let client = self.client(py)?;
         let retry_config = self.retry_config.clone();
         // result_large_err: same closure-return pattern as the first site in `upsert` above.
         #[allow(clippy::result_large_err)]
@@ -1143,7 +1216,7 @@ impl GrpcChannel {
         let timeout = timeout_s
             .map(|secs| secs_to_duration(py, secs, "timeout_s"))
             .transpose()?;
-        let client = self.client.clone();
+        let client = self.client(py)?;
         let retry_config = self.retry_config.clone();
         // result_large_err: same closure-return pattern as the first site in `upsert` above.
         #[allow(clippy::result_large_err)]
@@ -1202,7 +1275,7 @@ impl GrpcChannel {
         let timeout = timeout_s
             .map(|secs| secs_to_duration(py, secs, "timeout_s"))
             .transpose()?;
-        let client = self.client.clone();
+        let client = self.client(py)?;
         let retry_config = self.retry_config.clone();
         // result_large_err: same closure-return pattern as the first site in `upsert` above.
         #[allow(clippy::result_large_err)]
@@ -1276,7 +1349,7 @@ impl GrpcChannel {
         let timeout = timeout_s
             .map(|secs| secs_to_duration(py, secs, "timeout_s"))
             .transpose()?;
-        let client = self.client.clone();
+        let client = self.client(py)?;
         let retry_config = self.retry_config.clone();
         // result_large_err: same closure-return pattern as the first site in `upsert` above.
         #[allow(clippy::result_large_err)]
@@ -1355,7 +1428,7 @@ impl GrpcChannel {
         let timeout = timeout_s
             .map(|secs| secs_to_duration(py, secs, "timeout_s"))
             .transpose()?;
-        let client = self.client.clone();
+        let client = self.client(py)?;
         let retry_config = self.retry_config.clone();
         // result_large_err: same closure-return pattern as the first site in `upsert` above.
         #[allow(clippy::result_large_err)]
@@ -1416,7 +1489,7 @@ impl GrpcChannel {
         let timeout = timeout_s
             .map(|secs| secs_to_duration(py, secs, "timeout_s"))
             .transpose()?;
-        let client = self.client.clone();
+        let client = self.client(py)?;
         let retry_config = self.retry_config.clone();
         // result_large_err: same closure-return pattern as the first site in `upsert` above.
         #[allow(clippy::result_large_err)]
@@ -1462,7 +1535,7 @@ impl GrpcChannel {
         let timeout = timeout_s
             .map(|secs| secs_to_duration(py, secs, "timeout_s"))
             .transpose()?;
-        let client = self.client.clone();
+        let client = self.client(py)?;
         let retry_config = self.retry_config.clone();
         // result_large_err: same closure-return pattern as the first site in `upsert` above.
         #[allow(clippy::result_large_err)]
@@ -1514,7 +1587,7 @@ impl GrpcChannel {
         let timeout = timeout_s
             .map(|secs| secs_to_duration(py, secs, "timeout_s"))
             .transpose()?;
-        let client = self.client.clone();
+        let client = self.client(py)?;
         let retry_config = self.retry_config.clone();
         // result_large_err: same closure-return pattern as the first site in `upsert` above.
         #[allow(clippy::result_large_err)]
@@ -1572,7 +1645,7 @@ impl GrpcChannel {
         let timeout = timeout_s
             .map(|secs| secs_to_duration(py, secs, "timeout_s"))
             .transpose()?;
-        let client = self.client.clone();
+        let client = self.client(py)?;
         let retry_config = self.retry_config.clone();
         // result_large_err: same closure-return pattern as the first site in `upsert` above.
         #[allow(clippy::result_large_err)]
@@ -2523,5 +2596,78 @@ for _name in (
             assert_eq!(mapped.args, vec![msg.clone()], "{msg}");
             assert!(mapped.kwargs.is_empty(), "{msg}: {:?}", mapped.kwargs);
         }
+    }
+
+    #[derive(Debug)]
+    struct Layer(&'static str, Option<Box<Layer>>);
+
+    impl std::fmt::Display for Layer {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(self.0)
+        }
+    }
+
+    impl std::error::Error for Layer {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.1.as_deref().map(|e| e as _)
+        }
+    }
+
+    fn unavailable_with_source(source: Layer) -> tonic::Status {
+        let mut status = tonic::Status::unavailable("tcp connect error");
+        status.set_source(Arc::new(source));
+        status
+    }
+
+    #[test]
+    fn transport_cause_text_walks_the_chain_and_skips_repeats() {
+        let status = unavailable_with_source(Layer(
+            "transport error",
+            Some(Box::new(Layer(
+                "tcp connect error",
+                Some(Box::new(Layer(
+                    "Connection refused (os error 61)",
+                    Some(Box::new(Layer("Connection refused (os error 61)", None))),
+                ))),
+            ))),
+        ));
+        assert_eq!(
+            transport_cause_text(&status).as_deref(),
+            Some("transport error: Connection refused (os error 61)")
+        );
+    }
+
+    #[test]
+    fn transport_cause_text_is_none_without_a_source() {
+        assert_eq!(
+            transport_cause_text(&tonic::Status::unavailable("down")),
+            None
+        );
+    }
+
+    #[test]
+    fn unavailable_maps_to_connection_error_with_grpc_status_and_cause() {
+        Python::initialize();
+        let status = unavailable_with_source(Layer("Connection refused (os error 61)", None));
+        let mapped = map_status(status);
+        assert_eq!(mapped.class_name, "PineconeConnectionError");
+        Python::attach(|py| {
+            let err = status_to_py_err(unavailable_with_source(Layer(
+                "Connection refused (os error 61)",
+                None,
+            )));
+            let value = err.value(py);
+            let grpc_status: String = value
+                .getattr("grpc_status")
+                .and_then(|v| v.extract())
+                .expect("grpc_status is set");
+            assert_eq!(grpc_status, "UNAVAILABLE");
+            let cause = err.cause(py).expect("cause is set");
+            assert!(cause.is_instance_of::<PyConnectionError>(py));
+            assert_eq!(
+                cause.value(py).to_string(),
+                "Connection refused (os error 61)"
+            );
+        });
     }
 }

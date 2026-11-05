@@ -540,9 +540,15 @@ class PineconeConnectionError(PineconeError):
     so one reaching your code means the retry budget was spent — look at DNS,
     egress rules, and any proxy between you and Pinecone rather than at the
     request.
+
+    ``__cause__`` holds the underlying failure: the ``httpx`` transport error
+    over REST, or over gRPC a builtin :exc:`ConnectionError` naming the
+    transport error beneath the status, such as a refused connection.
+    ``grpc_status`` is ``"UNAVAILABLE"`` when the gRPC transport raised the
+    error and ``None`` over REST.
     """
 
-    pass
+    grpc_status: str | None = None
 
 
 class PineconeValueError(PineconeError, ValueError):

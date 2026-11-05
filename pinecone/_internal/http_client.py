@@ -35,6 +35,7 @@ from pinecone.errors.exceptions import (
     PayloadTooLargeError,
     PaymentRequiredError,
     PineconeConnectionError,
+    PineconeError,
     PineconeTimeoutError,
     PineconeTypeError,
     PineconeValueError,
@@ -985,12 +986,20 @@ def _raise_transport_error(exc: httpx.TransportError) -> NoReturn:
     raise PineconeConnectionError(f"{message}{where}") from exc
 
 
+def _closed_client_error() -> PineconeError:
+    return PineconeError(
+        "This client has been closed, so it cannot send requests. Create a new client "
+        "instead of reusing one after close() or after its with block exits."
+    )
+
+
 class HTTPClient:
     """Synchronous HTTP client wrapping httpx."""
 
     def __init__(self, config: PineconeConfig, api_version: str) -> None:
         self._config = config
         self._headers = _build_headers(config, api_version)
+        self._closed = False
         verify = _build_ssl_verify(config)
         pool_size = (
             config.connection_pool_maxsize
@@ -1063,6 +1072,8 @@ class HTTPClient:
     def get(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
+        if self._closed:
+            raise _closed_client_error()
         path = _prepare_path(path)
         _log_curl("GET", self._build_url(path), dict(self._headers))
         effective_timeout = timeout if timeout is not None else self._config.timeout
@@ -1077,6 +1088,8 @@ class HTTPClient:
     def post(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
+        if self._closed:
+            raise _closed_client_error()
         path = _prepare_path(path)
         # Fast path: callers only pass json= (and rarely timeout=). When
         # nothing else is in kwargs we can construct the httpx.Request
@@ -1160,6 +1173,8 @@ class HTTPClient:
     def put(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
+        if self._closed:
+            raise _closed_client_error()
         path = _prepare_path(path)
         kwargs = _prepare_json_kwargs(kwargs)
         body = kwargs.get("content") if isinstance(kwargs.get("content"), bytes) else None
@@ -1177,6 +1192,8 @@ class HTTPClient:
     def patch(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
+        if self._closed:
+            raise _closed_client_error()
         path = _prepare_path(path)
         kwargs = _prepare_json_kwargs(kwargs)
         body = kwargs.get("content") if isinstance(kwargs.get("content"), bytes) else None
@@ -1196,6 +1213,8 @@ class HTTPClient:
     def delete(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
+        if self._closed:
+            raise _closed_client_error()
         path = _prepare_path(path)
         _log_curl("DELETE", self._build_url(path), dict(self._headers))
         effective_timeout = timeout if timeout is not None else self._config.timeout
@@ -1228,6 +1247,8 @@ class HTTPClient:
         connection time or during response iteration are caught and re-raised as
         :exc:`PineconeTimeoutError` or :exc:`PineconeConnectionError`.
         """
+        if self._closed:
+            raise _closed_client_error()
         path = _prepare_path(path)
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
@@ -1246,6 +1267,7 @@ class HTTPClient:
             _raise_transport_error(exc)
 
     def close(self) -> None:
+        self._closed = True
         self._client.close()
 
 
@@ -1256,15 +1278,45 @@ class AsyncHTTPClient:
     async method call rather than in ``__init__``.  This allows the
     client to be instantiated in a synchronous context (e.g. module
     scope) and used later inside an async event loop.
+
+    Its pooled connections belong to the event loop that opened them. When
+    that loop has stopped, as it has between two ``asyncio.run()`` calls, the
+    next call opens a fresh pool on the running loop; a call made while the
+    original loop is still running elsewhere raises :exc:`PineconeError`.
     """
 
     def __init__(self, config: PineconeConfig, api_version: str) -> None:
         self._config = config
         self._headers = _build_headers(config, api_version)
         self._client: httpx.AsyncClient | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._closed = False
 
     def _ensure_client(self) -> httpx.AsyncClient:
-        """Return the underlying client, creating it on first use."""
+        """Return the underlying client, creating it on first use.
+
+        A client whose loop has stopped is discarded rather than closed:
+        its connections can only be closed on that loop, and using them on
+        another raises ``RuntimeError: Event loop is closed``.
+        """
+        if self._closed:
+            raise _closed_client_error()
+        try:
+            loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        if (
+            self._client is not None
+            and loop is not None
+            and self._loop is not None
+            and self._loop is not loop
+        ):
+            if self._loop.is_running():
+                raise PineconeError(
+                    "This async client is already in use on another running event loop. "
+                    "Create one client per event loop."
+                )
+            self._client = None
         if self._client is None:
             verify = _build_ssl_verify(self._config)
             pool_size = (
@@ -1292,6 +1344,7 @@ class AsyncHTTPClient:
                 timeout=self._config.timeout,
                 transport=transport,
             )
+            self._loop = loop
         return self._client
 
     async def get(
@@ -1406,5 +1459,7 @@ class AsyncHTTPClient:
             _raise_transport_error(exc)
 
     async def close(self) -> None:
-        if self._client is not None:
-            await self._client.aclose()
+        self._closed = True
+        client, self._client = self._client, None
+        if client is not None and self._loop in (None, asyncio.get_running_loop()):
+            await client.aclose()

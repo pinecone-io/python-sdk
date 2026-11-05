@@ -34,6 +34,7 @@ from pinecone._internal.data_plane_helpers import (
     _validate_host,
 )
 from pinecone._internal.dataframe import _resolve_on_error, extract_records
+from pinecone._internal.http_client import _closed_client_error
 from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.validation import (
     DELETE_EMPTY_FILTER_MESSAGE,
@@ -580,6 +581,7 @@ class GrpcIndex:
         )
 
         self._executor = ThreadPoolExecutor()
+        self._closed = False
 
         # REST HTTP client for records operations (legacy Records API).
         # upsert_records and search use REST endpoints with no gRPC equivalent.
@@ -590,6 +592,11 @@ class GrpcIndex:
         self._imports_adapter = ImportsAdapter()
 
         logger.info("GrpcIndex client created for host %s", self._host)
+
+    def _submit(self, fn: Callable[..., Any], /, **kwargs: Any) -> Any:
+        if self._closed:
+            raise _closed_client_error()
+        return self._executor.submit(fn, **kwargs)
 
     @property
     def host(self) -> str:
@@ -1876,9 +1883,7 @@ class GrpcIndex:
                 print(future.result().upserted_count)
         """
         future: PineconeFuture[UpsertResponse] = PineconeFuture(
-            self._executor.submit(
-                self.upsert, vectors=vectors, namespace=namespace, timeout=timeout
-            )
+            self._submit(self.upsert, vectors=vectors, namespace=namespace, timeout=timeout)
         )
         return future
 
@@ -1921,7 +1926,7 @@ class GrpcIndex:
                     print(match.id, match.score)
         """
         future: PineconeFuture[QueryResponse] = PineconeFuture(
-            self._executor.submit(
+            self._submit(
                 self.query,
                 top_k=top_k,
                 vector=vector,
@@ -1967,7 +1972,7 @@ class GrpcIndex:
                     print(vid, len(vec.values))
         """
         future: PineconeFuture[FetchResponse] = PineconeFuture(
-            self._executor.submit(self.fetch, ids=ids, namespace=namespace, timeout=timeout)
+            self._submit(self.fetch, ids=ids, namespace=namespace, timeout=timeout)
         )
         return future
 
@@ -2004,7 +2009,7 @@ class GrpcIndex:
                 future.result()
         """
         future: PineconeFuture[None] = PineconeFuture(
-            self._executor.submit(
+            self._submit(
                 self.delete,
                 ids=ids,
                 delete_all=delete_all,
@@ -2049,7 +2054,7 @@ class GrpcIndex:
                 future.result()
         """
         return PineconeFuture(
-            self._executor.submit(
+            self._submit(
                 self.update,
                 id=id,
                 values=values,
@@ -2103,7 +2108,7 @@ class GrpcIndex:
                     print(match.id, match.score)
         """
         return PineconeFuture(
-            self._executor.submit(
+            self._submit(
                 self.query_namespaces,
                 vector=vector,
                 namespaces=namespaces,
@@ -3002,8 +3007,10 @@ class GrpcIndex:
         """Close the connection to the index and release background resources.
 
         Waits for any in-flight ``*_async`` submissions to finish, then closes
-        the network connection. Call this when you are done issuing requests
-        through this client and are not using it as a context manager.
+        the network connection. Later calls raise
+        :exc:`~pinecone.errors.exceptions.PineconeError`. Call
+        this when you are done issuing requests through this client and are not
+        using it as a context manager.
 
         Examples:
             .. code-block:: python
@@ -3016,10 +3023,10 @@ class GrpcIndex:
            :meth:`__enter__`: using the client as a context manager closes it
            for you, including on the way out of an exception.
         """
+        self._closed = True
         self._executor.shutdown(wait=True)
         self._http.close()
-        if hasattr(self._channel, "close"):
-            self._channel.close()
+        self._channel.close()
 
     def __enter__(self) -> GrpcIndex:
         """Enter a context manager block, returning this client unchanged.
