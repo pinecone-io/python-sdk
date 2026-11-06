@@ -72,8 +72,8 @@ validates everything else and reports a rejection as an `ApiError`:
 
 | Raised by | Class | Cause |
 |-----------|-------|-------|
-| The SDK, before the request | `PineconeValueError` | An argument's value is unusable, such as an empty name, two mutually exclusive arguments passed together, or a NaN or infinite float in a request body |
-| The SDK, before the request | `PineconeTypeError` | An argument has the wrong type, such as non-dict metadata or a request body that cannot be JSON-encoded |
+| The SDK, before the request | `PineconeValueError` | An argument's value is unusable, such as an empty name, two mutually exclusive arguments passed together, a NaN or infinite float in a request body, or a request body nested too deep to encode |
+| The SDK, before the request | `PineconeTypeError` | An argument has the wrong type, such as non-dict metadata or a request body value of a type that cannot be JSON-encoded |
 | The transport | `PineconeConnectionError` | DNS failure, connection refused, TLS failure, or a reset mid-stream: the request never got an answer |
 | The transport or a readiness wait | `PineconeTimeoutError` | A request deadline elapsed, or a call that waits for an index or assistant to become ready or be deleted ran past its `timeout` |
 | The server | `ApiError` and its subclasses | The request reached Pinecone and came back with an error status |

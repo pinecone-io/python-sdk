@@ -210,14 +210,24 @@ def _locate_unencodable(body: Any, path_prefix: str = "") -> tuple[str, str] | N
     return None
 
 
-def _encode_error(body: Any, exc: TypeError, path_prefix: str = "") -> PineconeTypeError:
+def _encode_error(
+    body: Any, exc: TypeError, path_prefix: str = ""
+) -> PineconeTypeError | PineconeValueError:
     """Build the Pinecone-typed replacement for an orjson encode ``TypeError``.
 
     ``PineconeTypeError`` subclasses both ``PineconeError`` and the built-in
     ``TypeError``, so this swap is strictly additive: callers who were catching
     the bare ``TypeError`` still catch it, and ``except PineconeError`` now
-    works too.
+    works too. A body nested past orjson's depth limit is the exception: every
+    value in it has an encodable type, so it is a ``PineconeValueError``.
     """
+    if str(exc) == "Recursion limit reached":
+        return PineconeValueError(
+            "Request body cannot be JSON-encoded: it nests dicts and lists more than "
+            "254 levels deep. Flatten the structure, for example a filter's nested "
+            "'$and'/'$or' clauses",
+            path_prefix or None,
+        )
     located = _locate_unencodable(body, path_prefix)
     if located is None:
         return PineconeTypeError(f"Request body cannot be JSON-encoded: {exc}", path_prefix or None)

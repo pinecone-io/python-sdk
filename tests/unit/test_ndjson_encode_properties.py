@@ -29,7 +29,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from pinecone._internal.http_client import _JSON_INT_MAX, _JSON_INT_MIN, _encode_ndjson
-from pinecone.errors.exceptions import PineconeError, PineconeTypeError
+from pinecone.errors.exceptions import PineconeError, PineconeTypeError, PineconeValueError
 
 _SAFE_KEYS = st.text(alphabet="abcdefghijklmnopqrstuvwxyz_", min_size=1, max_size=8)
 _IN_RANGE = st.integers(min_value=_JSON_INT_MIN, max_value=_JSON_INT_MAX)
@@ -192,14 +192,13 @@ def test_non_string_key_in_a_record_names_the_container(index: int) -> None:
 
 
 def test_deeply_nested_record_still_names_the_record() -> None:
-    """Nesting depth is not attributable to one value, so #195 reports no path.
-    The record index is still known, and stays on the error."""
+    """Nesting depth is not attributable to one value, but the record index is known."""
     node: dict[str, Any] = {}
     deep: dict[str, Any] = {"_id": "deep", "n": node}
     for _ in range(400):
         node["n"] = {}
         node = node["n"]
-    with pytest.raises(PineconeTypeError) as excinfo:
+    with pytest.raises(PineconeValueError) as excinfo:
         _encode_ndjson([{"_id": "ok"}, deep])
     assert excinfo.value.path == "records[1]"
 

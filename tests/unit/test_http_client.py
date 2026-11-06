@@ -458,18 +458,20 @@ class TestEncodeJsonErrors:
             _encode_json({"n": 10**5000})
         assert "bit integer" in str(excinfo.value)
 
-    def test_deeply_nested_body_falls_back_without_a_path(self) -> None:
-        """Nesting depth is not attributable to one value, and the walk must not
-        blow the Python stack while discovering that."""
+    def test_deeply_nested_body_is_a_value_error_without_a_path(self) -> None:
+        """Nesting depth is not attributable to one value, and every value in the
+        body has an encodable type, so it is a value error rather than a type error."""
         root: dict[str, Any] = {}
         node = root
         for _ in range(400):
             node["n"] = {}
             node = node["n"]
-        with pytest.raises(PineconeTypeError) as excinfo:
+        with pytest.raises(PineconeValueError) as excinfo:
             _encode_json(root)
+        assert not isinstance(excinfo.value, TypeError)
         assert excinfo.value.path is None
-        assert "Recursion limit" in str(excinfo.value)
+        assert "254 levels deep" in str(excinfo.value)
+        assert isinstance(excinfo.value.__cause__, TypeError)
 
 
 class TestEncodeJsonErrorsOnTheWire:
