@@ -251,8 +251,9 @@ class FieldEmbedConfig(Struct, kw_only=True):
     The configuration is fixed at creation.
 
     The parameter defaults are chosen per model and are rarely worth changing.
-    ``pc.inference.get_model(model).supported_parameters`` lists the keys a
-    model accepts, and the `model guide
+    ``pc.inference.get_model(model=...).supported_parameters`` lists the keys a
+    model accepts, except that ``processing_location`` goes on the ``embed``
+    configuration itself, not in ``write_parameters``. The `model guide
     <https://docs.pinecone.io/guides/index-data/create-an-index#embedding-models>`_ describes
     each model.
 
@@ -315,7 +316,7 @@ class FieldSparseEmbedConfig(Struct, kw_only=True):
     embedding has no dimension and no metric, so there is nothing to set but
     the model and its parameters. As with :class:`FieldEmbedConfig`, the
     parameter defaults are chosen per model and are rarely worth changing;
-    ``pc.inference.get_model(model).supported_parameters`` lists the keys a
+    ``pc.inference.get_model(model=...).supported_parameters`` lists the keys a
     model accepts, and the `model guide
     <https://docs.pinecone.io/guides/index-data/create-an-index#embedding-models>`_ describes
     each model.
