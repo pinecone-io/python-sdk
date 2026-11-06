@@ -694,7 +694,8 @@ class Documents:
         """Delete documents from a namespace by ID, filter, or delete-all flag.
 
         Exactly one of ``ids``, ``filter``, or ``delete_all`` must be
-        provided. Deleting IDs that do not exist does not raise an error.
+        provided. Deleting IDs that do not exist does not raise an error, but
+        a namespace that has never been written raises :exc:`NotFoundError`.
 
         Pinecone applies the delete asynchronously. For a filtered delete,
         ``response.matched_records`` is the point-in-time count of matching
@@ -733,6 +734,7 @@ class Documents:
                 ``.to_dict()`` on a filter-builder
                 :class:`~pinecone.utils.filter_builder.Condition`), or
                 ``ids`` is a bare ``str`` rather than a list.
+            :exc:`NotFoundError`: If ``namespace`` does not exist in the index.
 
         Examples:
             Delete specific documents by ID:
@@ -755,11 +757,18 @@ class Documents:
 
             Or empty a namespace outright. ``delete_all`` removes every
             document in the namespace named; it takes no ``ids`` or
-            ``filter`` to narrow it:
+            ``filter`` to narrow it. A namespace that was never written
+            raises :exc:`NotFoundError`, so catch it when the namespace may
+            not exist:
 
             .. code-block:: python
 
-                idx.documents.delete(namespace="drafts", delete_all=True)
+                from pinecone import NotFoundError
+
+                try:
+                    idx.documents.delete(namespace="drafts", delete_all=True)
+                except NotFoundError:
+                    pass
 
         .. seealso::
            - :meth:`~pinecone.index.Index.delete_namespace`: to remove the
@@ -794,7 +803,8 @@ class Documents:
         with ``filter`` plus ``set_fields`` and/or ``remove_fields``. The two
         shapes are mutually exclusive. Fields that are not mentioned are left
         unchanged, and an update naming a document that does not exist is
-        accepted as a no-op rather than raising.
+        accepted as a no-op rather than raising. An update in a namespace
+        that has never been written raises :exc:`NotFoundError`.
 
         Pinecone applies the update asynchronously. For a filtered update,
         ``response.matched_records`` is the point-in-time count of matching
@@ -850,6 +860,7 @@ class Documents:
                 ``.to_dict()`` on a filter-builder
                 :class:`~pinecone.utils.filter_builder.Condition`), or
                 ``remove_fields`` is a bare ``str`` rather than a list.
+            :exc:`NotFoundError`: If ``namespace`` does not exist in the index.
 
         Warns:
             UserWarning: If a patch or ``set_fields`` holds an integer above
