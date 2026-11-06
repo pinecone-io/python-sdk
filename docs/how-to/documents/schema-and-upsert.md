@@ -231,6 +231,8 @@ async with AsyncPinecone(api_key="your-api-key") as pc:
                     "body_vector": [0.045, 0.021, -0.064],  # 1536 floats in practice
                     "title": "Gravity-fed irrigation today",
                     "body": "Farms still move water downhill without pumps",
+                    "category": "engineering",
+                    "year": 2023,
                 },
             ],
         )
