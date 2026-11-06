@@ -168,7 +168,7 @@ class Document:
         A shallow copy, so mutating it does not touch the document. The reserved keys come
         back under their JSON names, ``_id`` and ``_score``, alongside your own fields,
         which makes this the form to re-serialize or to feed to a
-        :class:`DocumentRecord`.
+        :class:`DocumentRecord`, which drops ``_score``.
 
         Returns:
             A ``dict`` of every key the document carries.
@@ -294,7 +294,8 @@ class DocumentRecord:
     upsert, as a 400 naming the field.
 
     Only the ``_id`` is validated on construction, as a non-empty ASCII string within the
-    ID length limit, so a bad ID is reported at the line that wrote it.
+    ID length limit, so a bad ID is reported at the line that wrote it. A ``_score`` key
+    is dropped, so the ``to_dict()`` of a search match can be upserted as it stands.
 
     Args:
         data (dict[str, Any] | None): The record as a dict, positional-only. Must carry
@@ -331,6 +332,7 @@ class DocumentRecord:
     def __init__(self, data: dict[str, Any] | None = None, /, **fields: Any) -> None:
         merged: dict[str, Any] = {**(data or {}), **fields}
         _validate_document_id(merged.get("_id"))
+        merged.pop("_score", None)
         object.__setattr__(self, "_data", merged)
 
     @property
