@@ -24,6 +24,8 @@ from typing import Any
 
 import orjson
 
+from pinecone.errors.exceptions import PineconeValueError
+
 __all__ = ["Document", "DocumentRecord", "UpdateDocumentRecord"]
 
 _MAX_ID_LENGTH = 512
@@ -37,22 +39,24 @@ def _validate_document_id(value: Any) -> str:
     ``^[\\x01-\\x7F]+$``: no NUL byte and no non-ASCII characters.
 
     Raises:
-        ValueError: If *value* is not a string, is empty, is too long, or contains a
+        PineconeValueError: If *value* is not a string, is empty, is too long, or contains a
             character outside that range. The message names the constraint violated.
     """
     if not isinstance(value, str):
-        raise ValueError(
+        raise PineconeValueError(
             "Document '_id' is required and must be a string of 1-512 ASCII characters."
         )
     if len(value) == 0:
-        raise ValueError("Document '_id' must not be empty (1-512 ASCII characters required).")
+        raise PineconeValueError(
+            "Document '_id' must not be empty (1-512 ASCII characters required)."
+        )
     if len(value) > _MAX_ID_LENGTH:
-        raise ValueError(
+        raise PineconeValueError(
             f"Document '_id' exceeds the maximum length of {_MAX_ID_LENGTH} characters "
             f"(got {len(value)})."
         )
     if not _ID_PATTERN.fullmatch(value):
-        raise ValueError(
+        raise PineconeValueError(
             f"Document '_id' {value!r} is invalid: IDs must contain only ASCII "
             "characters in the range \\x01-\\x7F (no NUL byte, no non-ASCII characters)."
         )
@@ -298,7 +302,7 @@ class DocumentRecord:
         **fields (Any): Fields given as keyword arguments, including ``_id``.
 
     Raises:
-        ValueError: If ``_id`` is missing, is not a string, is empty, is too long, or
+        PineconeValueError: If ``_id`` is missing, is not a string, is empty, is too long, or
             contains a non-ASCII character or NUL.
 
     Examples:
@@ -395,7 +399,7 @@ class UpdateDocumentRecord:
             ``_remove_fields`` may be passed this way too.
 
     Raises:
-        ValueError: If ``_id`` is missing or invalid, if ``_remove_fields`` is not a list
+        PineconeValueError: If ``_id`` is missing or invalid, if ``_remove_fields`` is not a list
             of strings, or if a field appears both as a new value and in
             ``_remove_fields``. The message names the overlapping fields.
 
@@ -430,12 +434,14 @@ class UpdateDocumentRecord:
             if not isinstance(remove_fields, list) or not all(
                 isinstance(name, str) for name in remove_fields
             ):
-                raise ValueError("'_remove_fields' must be a list of field names (strings).")
+                raise PineconeValueError(
+                    "'_remove_fields' must be a list of field names (strings)."
+                )
             overlap = sorted(
                 set(remove_fields) & {k for k in merged if k not in ("_id", "_remove_fields")}
             )
             if overlap:
-                raise ValueError(
+                raise PineconeValueError(
                     f"Fields cannot be both set and removed in the same update: {overlap!r}. "
                     "Remove each name from '_remove_fields' or drop its new value."
                 )
