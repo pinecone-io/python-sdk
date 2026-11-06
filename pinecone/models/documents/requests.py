@@ -59,6 +59,37 @@ def _check_score_by_item(index: int, item: object) -> None:
     )
 
 
+_CLAUSES_BY_TAG = {
+    clause.__struct_config__.tag: clause for clause in get_args(DocumentScoringMethod)
+}
+# Keys a clause defines only to reject them, or only as a deprecated spelling.
+_UNADVERTISED_KEYS = {"query_string": {"field", "fields"}, "text": {"field"}}
+
+
+def _convert_score_by_item(index: int, item: dict[str, Any]) -> DocumentScoringMethod:
+    """Convert a dict clause, naming its position, type and accepted keys on failure."""
+    try:
+        clause_struct: DocumentScoringMethod = msgspec.convert(item, type=DocumentScoringMethod)
+    except msgspec.ValidationError as exc:
+        tag = item.get("type")
+        tag = tag if isinstance(tag, str) else ""
+        clause = _CLAUSES_BY_TAG.get(tag)
+        if clause is None:
+            types = ", ".join(repr(name) for name in _CLAUSES_BY_TAG)
+            raise msgspec.ValidationError(
+                f"'score_by[{index}]': {exc}. A dict clause's 'type' must be one of {types}."
+            ) from exc
+        hidden = _UNADVERTISED_KEYS.get(tag, set())
+        keys = ", ".join(
+            ["type", *(name for name in clause.__struct_fields__ if name not in hidden)]
+        )
+        raise msgspec.ValidationError(
+            f"'score_by[{index}]' (type {tag!r}): {exc}. Clauses of type {tag!r} accept the "
+            f"keys: {keys}."
+        ) from exc
+    return clause_struct
+
+
 _MAX_FETCH_LIMIT = 10000
 _MAX_LIST_LIMIT = 100
 _MAX_PREFIX_LENGTH = 512
@@ -183,10 +214,8 @@ class SearchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
         for position, item in enumerate(self.score_by):
             _check_score_by_item(position, item)
         normalized: list[DocumentScoringMethod | dict[str, Any]] = [
-            item
-            if not isinstance(item, dict)
-            else msgspec.convert(item, type=DocumentScoringMethod)
-            for item in self.score_by
+            item if not isinstance(item, dict) else _convert_score_by_item(position, item)
+            for position, item in enumerate(self.score_by)
         ]
         if len(normalized) > 1 and any(
             isinstance(item, _STANDALONE_CLAUSES) for item in normalized

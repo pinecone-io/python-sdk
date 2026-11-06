@@ -103,7 +103,8 @@ index.documents.search(
     top_k=5,
     score_by=[{"type": "text", "fields": ["title"], "query": "arrival", "boost": 2}],
 )
-# PineconeValueError: Object contains unknown field `boost`
+# PineconeValueError: 'score_by[0]' (type 'text'): Object contains unknown field `boost`.
+# Clauses of type 'text' accept the keys: type, query, fields.
 ```
 
 A bare `str` where a list of names belongs now raises `PineconeTypeError`.
