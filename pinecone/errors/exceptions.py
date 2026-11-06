@@ -45,6 +45,18 @@ class PineconeError(Exception):
         self.message = message
         super().__init__(message)
 
+    def __reduce__(self) -> tuple[Any, ...]:
+        # The default rebuilds by calling cls(*self.args), which fails for a subclass
+        # whose __init__ takes arguments other than the message, so an error raised in
+        # a ProcessPoolExecutor worker could not be sent back to the parent.
+        return (_restore_error, (type(self), self.args), self.__dict__)
+
+
+def _restore_error(cls: type[PineconeError], args: tuple[Any, ...]) -> PineconeError:
+    error = cls.__new__(cls)
+    error.args = args
+    return error
+
 
 class ApiError(PineconeError):
     """The server answered with an HTTP error status.
