@@ -443,10 +443,13 @@ def _log_curl(
     url: str,
     headers: dict[str, str],
     body: bytes | None = None,
+    params: Any = None,
 ) -> None:
     """Log a curl-equivalent command for debugging when PINECONE_DEBUG_CURL is set."""
     if not os.environ.get("PINECONE_DEBUG_CURL"):
         return
+    if params:
+        url = str(httpx.URL(url).copy_merge_params(params))
     safe_headers = _redact_headers(headers)
     parts = [f"curl -X {method} {_shell_single_quote(url)}"]
     for key, value in safe_headers.items():
@@ -1085,10 +1088,11 @@ class HTTPClient:
         if self._closed:
             raise _closed_client_error()
         path = _prepare_path(path)
-        _log_curl("GET", self._build_url(path), dict(self._headers))
+        kwargs = _prepare_params(kwargs)
+        _log_curl("GET", self._build_url(path), dict(self._headers), params=kwargs.get("params"))
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
-            response = self._client.get(path, timeout=effective_timeout, **_prepare_params(kwargs))
+            response = self._client.get(path, timeout=effective_timeout, **kwargs)
         except httpx.TransportError as exc:
             _raise_transport_error(exc)
         _raise_for_status(response)
@@ -1163,7 +1167,9 @@ class HTTPClient:
         kwargs = _prepare_params(_prepare_json_kwargs(kwargs))
         body = kwargs.get("content") if isinstance(kwargs.get("content"), bytes) else None
         merged_headers = {**self._headers, **kwargs.get("headers", {})}
-        _log_curl("POST", self._build_url(path), merged_headers, body=body)
+        _log_curl(
+            "POST", self._build_url(path), merged_headers, body=body, params=kwargs.get("params")
+        )
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
             request = self._client.build_request("POST", path, timeout=effective_timeout, **kwargs)
@@ -1186,13 +1192,15 @@ class HTTPClient:
         if self._closed:
             raise _closed_client_error()
         path = _prepare_path(path)
-        kwargs = _prepare_json_kwargs(kwargs)
+        kwargs = _prepare_params(_prepare_json_kwargs(kwargs))
         body = kwargs.get("content") if isinstance(kwargs.get("content"), bytes) else None
         merged_headers = {**self._headers, **kwargs.get("headers", {})}
-        _log_curl("PUT", self._build_url(path), merged_headers, body=body)
+        _log_curl(
+            "PUT", self._build_url(path), merged_headers, body=body, params=kwargs.get("params")
+        )
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
-            response = self._client.put(path, timeout=effective_timeout, **_prepare_params(kwargs))
+            response = self._client.put(path, timeout=effective_timeout, **kwargs)
         except httpx.TransportError as exc:
             _raise_transport_error(exc)
         _raise_for_status(response)
@@ -1205,15 +1213,15 @@ class HTTPClient:
         if self._closed:
             raise _closed_client_error()
         path = _prepare_path(path)
-        kwargs = _prepare_json_kwargs(kwargs)
+        kwargs = _prepare_params(_prepare_json_kwargs(kwargs))
         body = kwargs.get("content") if isinstance(kwargs.get("content"), bytes) else None
         merged_headers = {**self._headers, **kwargs.get("headers", {})}
-        _log_curl("PATCH", self._build_url(path), merged_headers, body=body)
+        _log_curl(
+            "PATCH", self._build_url(path), merged_headers, body=body, params=kwargs.get("params")
+        )
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
-            response = self._client.patch(
-                path, timeout=effective_timeout, **_prepare_params(kwargs)
-            )
+            response = self._client.patch(path, timeout=effective_timeout, **kwargs)
         except httpx.TransportError as exc:
             _raise_transport_error(exc)
         _raise_for_status(response)
@@ -1226,12 +1234,11 @@ class HTTPClient:
         if self._closed:
             raise _closed_client_error()
         path = _prepare_path(path)
-        _log_curl("DELETE", self._build_url(path), dict(self._headers))
+        kwargs = _prepare_params(kwargs)
+        _log_curl("DELETE", self._build_url(path), dict(self._headers), params=kwargs.get("params"))
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
-            response = self._client.delete(
-                path, timeout=effective_timeout, **_prepare_params(kwargs)
-            )
+            response = self._client.delete(path, timeout=effective_timeout, **kwargs)
         except httpx.TransportError as exc:
             _raise_transport_error(exc)
         _raise_for_status(response)
