@@ -234,7 +234,9 @@ class Documents:
         passing ``result.failed_items`` back in.
 
         Requests are limited by encoded size as well as document count. When
-        the server rejects a batch as too large (HTTP 413), the batch is
+        the server rejects a batch as too large (HTTP 413, or on an index
+        that embeds text, a 400 saying the request size, which counts the
+        vectors derived from that text, exceeds the limit), the batch is
         halved and each half resent, recursively, so documents of any size
         are sent without choosing a *batch_size* by trial and error. A single
         document that is itself over the limit cannot be split: it is
