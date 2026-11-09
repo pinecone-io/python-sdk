@@ -8,6 +8,7 @@ import os
 import warnings
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote
 
@@ -360,10 +361,10 @@ class GrpcIndex:
     differences are visible in the code you write: the ``*_async`` methods here
     return a :class:`~pinecone.grpc.future.PineconeFuture` rather than
     something you ``await``; ``retry_config.retryable_status_codes`` has no
-    effect, since this transport retries gRPC status codes rather than HTTP
-    ones; and :meth:`upsert_records` and :meth:`search` still travel over REST,
-    because the gRPC API has no records operations. See
-    `Using the gRPC client <https://sdk.pinecone.io/python/guides/grpc.html>`__.
+    effect on the gRPC calls, since that transport retries gRPC status codes
+    rather than HTTP ones; and the records and bulk-import methods still travel
+    over REST, because the gRPC API exposes neither. See `Using the gRPC client
+    <https://sdk.pinecone.io/python/guides/grpc.html>`__.
 
     Args:
         host (str): The index-specific data plane host, e.g.
@@ -394,14 +395,18 @@ class GrpcIndex:
             ``timeout=`` does not replace it: the channel keeps this one too, so the
             shorter of the two governs.
         connect_timeout (float): Connection timeout in seconds. Defaults to ``1.0``.
-        retry_config (RetryConfig | None): Retry policy for transient gRPC errors.
-            Accepts the same :class:`~pinecone._internal.config.RetryConfig` REST
-            uses. ``None`` (default) uses the gRPC defaults (``max_retries=5``,
-            ``backoff_factor=0.1``, ``max_wait=60.0``), which differ from REST's, so
-            a ``retry_config`` you leave unset on :class:`~pinecone.Pinecone` does
-            not carry over here. Its ``retryable_status_codes`` field is **ignored
-            on this transport**: it carries HTTP statuses, and the codes retried
-            here are gRPC ones. See
+        retry_config (RetryConfig | None): Retry policy for transient errors on both
+            halves of this client: the gRPC channel, and the REST calls the records
+            and import methods make. Accepts the same
+            :class:`~pinecone._internal.config.RetryConfig` REST uses. ``None``
+            (default) keeps each transport's defaults: gRPC uses ``max_retries=5``
+            and ``backoff_factor=0.1``, REST uses ``max_retries=3`` and
+            ``backoff_factor=0.25``, and both use ``max_wait=60.0``. A
+            ``retry_config`` you leave unset on :class:`~pinecone.Pinecone` does not
+            carry over here. Its ``on_throttle`` reaches only the gRPC channel. Its
+            ``retryable_status_codes`` field is **ignored on the gRPC channel**,
+            since it carries HTTP statuses and the codes retried there are gRPC
+            ones, but it does apply to the REST-backed methods. See
             `Retries and resilience <https://sdk.pinecone.io/python/guides/retries.html>`__.
         proxy_url (str | None): HTTP proxy URL, e.g.
             ``"http://proxy.internal:3128"``. gRPC traffic is tunnelled through it
@@ -527,6 +532,15 @@ class GrpcIndex:
         self._limiter_registry = limiter_registry or _AdaptiveLimiterRegistry()
         self._source_tag = source_tag
 
+        # `retryable_status_codes` is deliberately not forwarded to the gRPC channel: it
+        # carries HTTP statuses, and the channel retries a fixed set of tonic::Code values.
+        # Forcing HTTP statuses through a gRPC channel would be meaningless.
+        self._retry_config = retry_config or RetryConfig(
+            max_retries=_GRPC_DEFAULT_MAX_RETRIES,
+            backoff_factor=_GRPC_DEFAULT_BACKOFF_FACTOR,
+            max_wait=_GRPC_DEFAULT_MAX_WAIT,
+        )
+
         # Built before the channel and executor so an invalid timeout raises
         # before anything that needs closing exists.
         rest_config = PineconeConfig(
@@ -535,6 +549,12 @@ class GrpcIndex:
             timeout=timeout,
             source_tag=source_tag or "",
             ssl_verify=secure,
+            # Forward retry policy, not the gRPC notification hook. REST already
+            # reports to the bulk gate; adding this hook would change adaptive
+            # limiter and user-callback behavior on existing construction paths.
+            retry_config=replace(retry_config, on_throttle=None)
+            if retry_config is not None
+            else RetryConfig(),
         )
 
         # Build gRPC endpoint and create the Rust-backed channel
@@ -545,14 +565,6 @@ class GrpcIndex:
         from pinecone import __version__
         from pinecone._grpc import GrpcChannel  # type: ignore[import-not-found]
 
-        # `retryable_status_codes` is deliberately not forwarded: it carries HTTP
-        # statuses, and this transport retries a fixed set of tonic::Code values.
-        # Forcing HTTP statuses through a gRPC channel would be meaningless.
-        self._retry_config = retry_config or RetryConfig(
-            max_retries=_GRPC_DEFAULT_MAX_RETRIES,
-            backoff_factor=_GRPC_DEFAULT_BACKOFF_FACTOR,
-            max_wait=_GRPC_DEFAULT_MAX_WAIT,
-        )
         # The bulk gate must always hear throttles — it is how admission adapts —
         # so the transport callback feeds the process-global registry first and
         # any caller-supplied hook (explicit argument, or threaded through a
@@ -2140,7 +2152,9 @@ class GrpcIndex:
         Upserts apply asynchronously, so a record may not be searchable immediately.
 
         ``GrpcIndex`` sends this call over REST, because the gRPC API has no records
-        operations.
+        operations. The ``retry_config`` passed to :class:`~pinecone.grpc.GrpcIndex`
+        governs it all the same, retryable HTTP status codes included; see
+        `Retries and resilience <https://sdk.pinecone.io/python/guides/retries.html>`__.
 
         Args:
             records (list[dict[str, Any]]): Records to write, each with an ``_id``
@@ -2241,8 +2255,8 @@ class GrpcIndex:
         :attr:`Index.documents <pinecone.index.Index.documents>` instead.
 
         ``GrpcIndex`` sends this call over REST, because the gRPC API has no records
-        search, so it retries on the REST data plane's fixed terms rather than the
-        ``retry_config`` passed to :class:`~pinecone.grpc.GrpcIndex`; see
+        search. The ``retry_config`` passed to :class:`~pinecone.grpc.GrpcIndex`
+        governs it all the same, retryable HTTP status codes included; see
         `Retries and resilience <https://sdk.pinecone.io/python/guides/retries.html>`__.
 
         Args:

@@ -97,7 +97,7 @@ does not apply here. The defaults are `max_retries=5` and `backoff_factor=0.1`. 
 `Pinecone()` created without `retry_config` does not pass REST's defaults to
 `GrpcIndex`; pass a `RetryConfig` to `Pinecone()` or `GrpcIndex()` and it applies.
 
-**`DEADLINE_EXCEEDED` is not retried.** A call whose deadline expires raises
+**`DEADLINE_EXCEEDED` is not retried.** A gRPC call whose deadline expires raises
 `PineconeTimeoutError` after one attempt, so raising `max_retries` does nothing for it.
 Set a longer deadline:
 
@@ -107,7 +107,7 @@ from pinecone.grpc import GrpcIndex
 
 host = "product-search-abc123.svc.pinecone.io"
 
-# No effect on deadlines: a timed-out call is never retried.
+# No effect on deadlines: a timed-out gRPC call is never retried.
 index = GrpcIndex(host=host, retry_config=RetryConfig(max_retries=20))
 
 # `timeout` is the per-attempt deadline in seconds (default 20).
@@ -127,8 +127,12 @@ call fails at once.
 **Each `GrpcIndex` has its own retry budget.** Sustained retrying drains it, after which
 retryable errors fail immediately instead of adding load to a struggling server.
 
-**`retry_config` reaches only the gRPC channel.** The REST methods listed above keep
-REST's default retry settings.
+**`retry_config` also governs the REST methods listed above**, and there
+`retryable_status_codes` does apply. Without a `retry_config`, each transport keeps its own
+defaults; see [the REST-backed methods](retries.md#the-rest-backed-grpcindex-methods).
+Unlike the gRPC calls, those methods retry connection errors and timeouts, so `max_retries`
+multiplies the per-call `timeout` there: with `max_retries=20`, a `search` against a stalled
+server can wait through 21 timeouts plus backoff before it raises.
 
 ## Non-blocking calls with PineconeFuture
 
