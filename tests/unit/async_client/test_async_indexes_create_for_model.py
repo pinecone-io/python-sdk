@@ -245,6 +245,25 @@ async def test_create_for_model_sends_unlisted_embed_keys_as_given(
 
 
 @respx.mock
+@pytest.mark.parametrize(
+    "falsy",
+    [{"dimension": 0}, {"metric": ""}, {"write_parameters": {}}, {"read_parameters": {}}],
+    ids=["dimension_0", "metric_empty", "write_parameters_empty", "read_parameters_empty"],
+)
+async def test_create_for_model_sends_falsy_embed_values_as_given(
+    indexes: AsyncIndexes, falsy: dict[str, object]
+) -> None:
+    route = _mock_route()
+
+    await indexes.create_for_model(
+        name="semantic-index", cloud="aws", region="us-east-1", embed={**EMBED, **falsy}, timeout=-1
+    )
+
+    body = json.loads(route.calls.last.request.content)
+    assert body["embed"] == {**EMBED, **falsy}
+
+
+@respx.mock
 async def test_create_for_model_unlisted_embed_key_surfaces_server_422(
     indexes: AsyncIndexes,
 ) -> None:

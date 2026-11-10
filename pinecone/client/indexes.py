@@ -1183,7 +1183,7 @@ class Indexes:
         optional = ("metric", "dimension", "read_parameters", "write_parameters")
         for key in optional:
             value = raw.get(key)
-            if value:
+            if value is not None:
                 body[key] = resolve_enum_value(value) if key == "metric" else value
         for key, value in raw.items():
             if key not in body and key not in optional:
