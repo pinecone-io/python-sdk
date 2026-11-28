@@ -16,7 +16,7 @@ from collections import OrderedDict
 from collections.abc import AsyncGenerator, Generator, Mapping, Sequence
 from enum import Enum
 from typing import Any, NoReturn
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 import httpx
 import orjson
@@ -299,6 +299,58 @@ def _prepare_params(kwargs: dict[str, Any]) -> dict[str, Any]:
     elif isinstance(params, (list, tuple)):
         kwargs["params"] = [(key, _resolve_query_value(value)) for key, value in params]
     return kwargs
+
+
+def _encode_query_params(params: Any) -> str:
+    """Encode query parameters with RFC 3986 percent-encoding (%20 for spaces).
+
+    httpx encodes spaces as '+' via quote_plus, but Pinecone interprets '+' as a literal
+    plus sign, causing searches and fetches on namespaces or IDs containing spaces to fail (#705).
+    Encoding spaces as '%20' via quote ensures Pinecone servers decode the exact ID/namespace.
+    """
+    if isinstance(params, (str, bytes)):
+        return params if isinstance(params, str) else params.decode("utf-8")
+
+    def _format_val(val: Any) -> str:
+        if isinstance(val, bool):
+            return "true" if val else "false"
+        return "" if val is None else str(val)
+
+    if isinstance(params, httpx.QueryParams):
+        items = params.multi_items()
+    elif isinstance(params, Mapping):
+        items = []
+        for key, value in params.items():
+            resolved = _resolve_query_value(value)
+            if isinstance(resolved, (list, tuple)):
+                for item in resolved:
+                    items.append((key, _format_val(item)))
+            else:
+                items.append((key, _format_val(resolved)))
+    elif isinstance(params, (list, tuple)):
+        items = []
+        for key, value in params:
+            resolved = _resolve_query_value(value)
+            if isinstance(resolved, (list, tuple)):
+                for item in resolved:
+                    items.append((key, _format_val(item)))
+            else:
+                items.append((key, _format_val(resolved)))
+    else:
+        return str(params)
+
+    return urlencode(items, doseq=True, quote_via=quote)
+
+
+def _prepare_path_and_kwargs(path: str, kwargs: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    path = _prepare_path(path)
+    kwargs = dict(kwargs)
+    params = kwargs.pop("params", None)
+    if params is not None:
+        encoded = _encode_query_params(params)
+        if encoded:
+            path = f"{path}&{encoded}" if "?" in path else f"{path}?{encoded}"
+    return path, kwargs
 
 
 _DOT_SEGMENT_WIRE_FORMS = {".": "%2E", "..": "%2E%2E"}
@@ -1015,11 +1067,11 @@ class HTTPClient:
     def get(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
-        path = _prepare_path(path)
+        path, kwargs = _prepare_path_and_kwargs(path, kwargs)
         _log_curl("GET", self._build_url(path), dict(self._headers))
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
-            response = self._client.get(path, timeout=effective_timeout, **_prepare_params(kwargs))
+            response = self._client.get(path, timeout=effective_timeout, **kwargs)
         except httpx.TransportError as exc:
             _raise_transport_error(exc)
         _raise_for_status(response)
@@ -1089,7 +1141,8 @@ class HTTPClient:
             return response
 
         # Slow path: caller passed params=, files=, headers=, content=, etc.
-        kwargs = _prepare_params(_prepare_json_kwargs(kwargs))
+        path, kwargs = _prepare_path_and_kwargs(path, kwargs)
+        kwargs = _prepare_json_kwargs(kwargs)
         body = kwargs.get("content") if isinstance(kwargs.get("content"), bytes) else None
         merged_headers = {**self._headers, **kwargs.get("headers", {})}
         _log_curl("POST", self._build_url(path), merged_headers, body=body)
@@ -1112,14 +1165,14 @@ class HTTPClient:
     def put(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
-        path = _prepare_path(path)
+        path, kwargs = _prepare_path_and_kwargs(path, kwargs)
         kwargs = _prepare_json_kwargs(kwargs)
         body = kwargs.get("content") if isinstance(kwargs.get("content"), bytes) else None
         merged_headers = {**self._headers, **kwargs.get("headers", {})}
         _log_curl("PUT", self._build_url(path), merged_headers, body=body)
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
-            response = self._client.put(path, timeout=effective_timeout, **_prepare_params(kwargs))
+            response = self._client.put(path, timeout=effective_timeout, **kwargs)
         except httpx.TransportError as exc:
             _raise_transport_error(exc)
         _raise_for_status(response)
@@ -1129,16 +1182,14 @@ class HTTPClient:
     def patch(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
-        path = _prepare_path(path)
+        path, kwargs = _prepare_path_and_kwargs(path, kwargs)
         kwargs = _prepare_json_kwargs(kwargs)
         body = kwargs.get("content") if isinstance(kwargs.get("content"), bytes) else None
         merged_headers = {**self._headers, **kwargs.get("headers", {})}
         _log_curl("PATCH", self._build_url(path), merged_headers, body=body)
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
-            response = self._client.patch(
-                path, timeout=effective_timeout, **_prepare_params(kwargs)
-            )
+            response = self._client.patch(path, timeout=effective_timeout, **kwargs)
         except httpx.TransportError as exc:
             _raise_transport_error(exc)
         _raise_for_status(response)
@@ -1148,13 +1199,11 @@ class HTTPClient:
     def delete(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
-        path = _prepare_path(path)
+        path, kwargs = _prepare_path_and_kwargs(path, kwargs)
         _log_curl("DELETE", self._build_url(path), dict(self._headers))
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
-            response = self._client.delete(
-                path, timeout=effective_timeout, **_prepare_params(kwargs)
-            )
+            response = self._client.delete(path, timeout=effective_timeout, **kwargs)
         except httpx.TransportError as exc:
             _raise_transport_error(exc)
         _raise_for_status(response)
@@ -1249,12 +1298,10 @@ class AsyncHTTPClient:
     async def get(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
-        path = _prepare_path(path)
+        path, kwargs = _prepare_path_and_kwargs(path, kwargs)
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
-            response = await self._ensure_client().get(
-                path, timeout=effective_timeout, **_prepare_params(kwargs)
-            )
+            response = await self._ensure_client().get(path, timeout=effective_timeout, **kwargs)
         except httpx.TransportError as exc:
             _raise_transport_error(exc)
         _raise_for_status(response)
@@ -1264,11 +1311,11 @@ class AsyncHTTPClient:
     async def post(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
-        path = _prepare_path(path)
+        path, kwargs = _prepare_path_and_kwargs(path, kwargs)
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
             response = await self._ensure_client().post(
-                path, timeout=effective_timeout, **_prepare_params(_prepare_json_kwargs(kwargs))
+                path, timeout=effective_timeout, **_prepare_json_kwargs(kwargs)
             )
         except httpx.TransportError as exc:
             _raise_transport_error(exc)
@@ -1279,11 +1326,11 @@ class AsyncHTTPClient:
     async def put(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
-        path = _prepare_path(path)
+        path, kwargs = _prepare_path_and_kwargs(path, kwargs)
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
             response = await self._ensure_client().put(
-                path, timeout=effective_timeout, **_prepare_params(_prepare_json_kwargs(kwargs))
+                path, timeout=effective_timeout, **_prepare_json_kwargs(kwargs)
             )
         except httpx.TransportError as exc:
             _raise_transport_error(exc)
@@ -1294,11 +1341,11 @@ class AsyncHTTPClient:
     async def patch(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
-        path = _prepare_path(path)
+        path, kwargs = _prepare_path_and_kwargs(path, kwargs)
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
             response = await self._ensure_client().patch(
-                path, timeout=effective_timeout, **_prepare_params(_prepare_json_kwargs(kwargs))
+                path, timeout=effective_timeout, **_prepare_json_kwargs(kwargs)
             )
         except httpx.TransportError as exc:
             _raise_transport_error(exc)
@@ -1309,12 +1356,10 @@ class AsyncHTTPClient:
     async def delete(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
-        path = _prepare_path(path)
+        path, kwargs = _prepare_path_and_kwargs(path, kwargs)
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
-            response = await self._ensure_client().delete(
-                path, timeout=effective_timeout, **_prepare_params(kwargs)
-            )
+            response = await self._ensure_client().delete(path, timeout=effective_timeout, **kwargs)
         except httpx.TransportError as exc:
             _raise_transport_error(exc)
         _raise_for_status(response)
