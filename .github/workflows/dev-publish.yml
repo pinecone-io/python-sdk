@@ -177,10 +177,10 @@ jobs:
             target: aarch64-unknown-linux-musl
             manylinux: musllinux_1_2
           # macOS x86_64 (cross-compiled on arm64 runner)
-          - os: macos-14
+          - os: macos-15
             target: x86_64-apple-darwin
           # macOS arm64
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
           # Windows x86_64
           - os: windows-latest
