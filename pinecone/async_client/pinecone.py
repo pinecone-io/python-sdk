@@ -161,23 +161,28 @@ class AsyncPinecone:
                             "metric": "cosine"}}},
                     )
 
-        :meth:`index` hands back a separate data-plane client scoped to one index,
-        which is what reads and writes vectors. It manages its own connections, so
-        it gets its own ``async with`` block. A query vector has to be as wide as
-        the index's dense field — the three floats below stand in for a full
-        1536-dimensional embedding:
+        :meth:`index` hands back a separate data-plane client scoped to one index.
+        It manages its own connections, so it gets its own ``async with`` block.
+        An index created with a ``schema`` holds documents, so search it through
+        ``documents``, naming the dense field to score against. The query vector
+        has to be as wide as that field — the three floats below stand in for a
+        full 1536-dimensional embedding:
 
         .. code-block:: python
+
+            from pinecone import AsyncPinecone, DenseVectorQuery
 
             async with AsyncPinecone(api_key="your-api-key") as pc:
                 idx = await pc.index(name="product-search")
                 async with idx:
-                    results = await idx.query(
-                        vector=[0.012, -0.087, 0.153],
+                    results = await idx.documents.search(
+                        namespace="products-en",
                         top_k=10,
+                        score_by=[DenseVectorQuery(field="your_vector",
+                                                   values=[0.012, -0.087, 0.153])],
                     )
-                    for match in results.matches:
-                        print(match.id, match.score)
+                    for doc in results.matches:
+                        print(doc.id, doc.score)
     """
 
     def __init__(

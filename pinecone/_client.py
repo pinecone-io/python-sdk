@@ -216,16 +216,24 @@ class Pinecone:
                 )
 
         :meth:`index` hands back a separate data-plane client scoped to one
-        index, which is what reads and writes vectors. A query vector has to
-        be as wide as the index's dense field — the three floats below stand
-        in for a full 1536-dimensional embedding:
+        index. An index created with a ``schema`` holds documents, so search it
+        through ``documents``, naming the dense field to score against. The
+        query vector has to be as wide as that field — the three floats below
+        stand in for a full 1536-dimensional embedding:
 
         .. code-block:: python
 
+            from pinecone import DenseVectorQuery
+
             idx = pc.index(name="product-search")
-            results = idx.query(vector=[0.012, -0.087, 0.153], top_k=10)
-            for match in results.matches:
-                print(match.id, match.score)
+            results = idx.documents.search(
+                namespace="products-en",
+                top_k=10,
+                score_by=[DenseVectorQuery(field="your_vector",
+                                           values=[0.012, -0.087, 0.153])],
+            )
+            for doc in results.matches:
+                print(doc.id, doc.score)
     """
 
     def __init__(
