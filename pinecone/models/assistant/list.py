@@ -56,7 +56,7 @@ class ListAssistantsResponse(StructDictMixin, Struct, kw_only=True):
         Pass a non-``None`` value back as the ``pagination_token`` argument of
         the same ``*_page`` method to fetch the following page.
         """
-        return self.pagination.next if self.pagination is not None else None
+        return (self.pagination.next or None) if self.pagination is not None else None
 
     @property
     def next_token(self) -> str | None:
@@ -140,7 +140,7 @@ class ListFilesResponse(StructDictMixin, Struct, kw_only=True):
         Pass a non-``None`` value back as the ``pagination_token`` argument of
         the same ``*_page`` method to fetch the following page.
         """
-        return self.pagination.next if self.pagination is not None else None
+        return (self.pagination.next or None) if self.pagination is not None else None
 
     @property
     def next_token(self) -> str | None:
@@ -227,7 +227,7 @@ class ListOperationsResponse(StructDictMixin, Struct, kw_only=True):
         Pass a non-``None`` value back as the ``pagination_token`` argument of
         the same ``*_page`` method to fetch the following page.
         """
-        return self.pagination.next if self.pagination is not None else None
+        return (self.pagination.next or None) if self.pagination is not None else None
 
     @property
     def next_token(self) -> str | None:

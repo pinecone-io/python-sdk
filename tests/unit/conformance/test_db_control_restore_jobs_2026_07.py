@@ -36,7 +36,7 @@ from pinecone import Pinecone
 from pinecone._internal.adapters.restore_jobs_adapter import _RestoreJobListEnvelope
 from pinecone._internal.constants import DEFAULT_BASE_URL
 from pinecone.models.backups.model import RestoreJobModel
-from tests.unit.conformance import api_op, tracked_gap
+from tests.unit.conformance import api_op
 
 BASE_URL = DEFAULT_BASE_URL
 JOB_ID = "rj-conformance-123"
@@ -54,11 +54,29 @@ RESTORE_JOB: dict[str, Any] = {
 
 RESTORE_JOB_OPTIONALS = ["completed_at", "percent_complete"]
 
-RESTORE_JOB_LIST: dict[str, Any] = {"data": [RESTORE_JOB], "pagination": {"next": "page-2"}}
+INCOMPATIBLE_RESTORE_JOB: dict[str, Any] = {
+    "restore_job_id": "rj-2027",
+    "minimum_api_version": "2027-04",
+    "preview_api_version": None,
+    "message": "Restore job 'rj-2027' uses features that API version 2026-10 can't represent.",
+}
 
-RESTORE_JOB_LIST_FINAL_PAGE: dict[str, Any] = {"data": [RESTORE_JOB], "pagination": None}
+RESTORE_JOB_LIST: dict[str, Any] = {
+    "data": [RESTORE_JOB],
+    "pagination": {"next": "page-2"},
+    "incompatible_data": [INCOMPATIBLE_RESTORE_JOB],
+}
 
-RESTORE_JOB_LIST_NO_PAGINATION_KEY: dict[str, Any] = {"data": [RESTORE_JOB]}
+RESTORE_JOB_LIST_FINAL_PAGE: dict[str, Any] = {
+    "data": [RESTORE_JOB],
+    "pagination": None,
+    "incompatible_data": [],
+}
+
+RESTORE_JOB_LIST_NO_PAGINATION_KEY: dict[str, Any] = {
+    "data": [RESTORE_JOB],
+    "incompatible_data": [],
+}
 
 
 @pytest.fixture
@@ -81,7 +99,6 @@ def _conforms(
     claim.assert_roundtrip(model, payload, optional_absent=optional_absent)
 
 
-@tracked_gap("the incompatible_* list")
 @api_op("db_control:list_restore_jobs")
 def test_list_restore_jobs(claim: Any, pc: Pinecone, respx_mock: respx.MockRouter) -> None:
     route = respx_mock.get(f"{BASE_URL}/restore-jobs").mock(
@@ -89,13 +106,13 @@ def test_list_restore_jobs(claim: Any, pc: Pinecone, respx_mock: respx.MockRoute
     )
     result = pc.restore_jobs.list(limit=5)
     assert result[0].restore_job_id == JOB_ID
+    assert [entry.to_dict() for entry in result.incompatible] == [INCOMPATIBLE_RESTORE_JOB]
     assert result.pagination is not None
     assert result.pagination.next == "page-2"
     assert route.calls.last.request.url.params["limit"] == "5"
     _conforms(claim, route, _RestoreJobListEnvelope, RESTORE_JOB_LIST, ["pagination"])
 
 
-@tracked_gap("the incompatible_* list")
 @api_op("db_control:list_restore_jobs")
 def test_list_restore_jobs_final_page_null_pagination(
     claim: Any, pc: Pinecone, respx_mock: respx.MockRouter
@@ -112,7 +129,6 @@ def test_list_restore_jobs_final_page_null_pagination(
     _conforms(claim, route, _RestoreJobListEnvelope, RESTORE_JOB_LIST_FINAL_PAGE, ["pagination"])
 
 
-@tracked_gap("the incompatible_* list")
 @api_op("db_control:list_restore_jobs")
 def test_list_restore_jobs_pagination_key_absent(
     claim: Any, pc: Pinecone, respx_mock: respx.MockRouter

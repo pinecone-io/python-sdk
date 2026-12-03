@@ -160,6 +160,10 @@ class SemanticTextField(Struct, tag="semantic_text", tag_field="type", kw_only=T
             ``"multilingual-e5-large"``.
         metric: How similarity is scored, or ``None`` when the field uses the
             model's own default.
+        dimension: Width of the dense vectors the model produces, such as
+            ``1024``. ``None`` for a model that produces sparse vectors, and on
+            older indexes that do not report it: the API sends ``0`` or
+            ``null`` there, and both read as ``None``.
         description: Free-text note about the field, or ``None``.
         read_parameters: Extra arguments passed to the model when embedding a
             query, e.g. ``{"input_type": "query"}``, or ``None``.
@@ -169,9 +173,14 @@ class SemanticTextField(Struct, tag="semantic_text", tag_field="type", kw_only=T
 
     model: str
     metric: str | None = None
+    dimension: int | None = None
     description: str | None = None
     read_parameters: dict[str, Any] | None = None
     write_parameters: dict[str, Any] | None = None
+
+    def __post_init__(self) -> None:
+        if self.dimension == 0:
+            self.dimension = None
 
 
 class NgramConfig(Struct, kw_only=True):
@@ -622,6 +631,8 @@ class IndexSchema(Struct, kw_only=True):
 
     Attributes:
         fields: Field name to its typed definition, one of the types above.
+            A field whose ``type`` this SDK version does not know is left
+            out, so an index created by a newer API still describes.
 
     Examples:
         >>> idx = pc.indexes.describe("semantic-search")

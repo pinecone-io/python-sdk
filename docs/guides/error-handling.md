@@ -229,7 +229,7 @@ Whether an exception is worth a second attempt depends on its class, and for
 | `RateLimitError` with `reason` `MONTHLY_LIMIT_EXCEEDED` | No. It keeps failing until the monthly limit resets or the plan changes |
 | `RateLimitError` with any other `reason`, or none | Yes, after `retry_after` if it is set |
 | `ServiceError` | Yes |
-| `FailedPreconditionError` | Yes, once you satisfy the precondition; `message` names what is in the way |
+| `FailedPreconditionError` | Yes, once you satisfy the precondition; `message` names what is in the way. Not for a resource only a newer API version can describe: see {doc}`/migration/incompatible-resources` |
 | `PayloadTooLargeError` | Only after shrinking the request; a bare retry answers 413 again |
 | `ConflictError` | Only after resolving the conflict; a bare retry answers 409 again |
 | `NotFoundError` | No, with one exception: see [When 404 does not mean "not found"](#when-404-does-not-mean-not-found) |

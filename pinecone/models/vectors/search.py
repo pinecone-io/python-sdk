@@ -212,6 +212,9 @@ class SearchRecordsResponse(StructDictMixin, Struct, kw_only=True):
     Attributes:
         result (SearchResult): The wrapper holding ``hits``.
         usage (SearchUsage): What the search cost, broken out by stage.
+        namespace (str | None): The namespace that served the search: the one you
+            named, or the target namespace when you named a namespace alias. ``None``
+            if the server did not report it.
         response_info (ResponseInfo | None): HTTP response metadata (request ID, LSN
             values), or ``None`` if not populated.
 
@@ -236,6 +239,7 @@ class SearchRecordsResponse(StructDictMixin, Struct, kw_only=True):
 
     result: SearchResult
     usage: SearchUsage
+    namespace: str | None = None
     response_info: ResponseInfo | None = None
 
     @overload

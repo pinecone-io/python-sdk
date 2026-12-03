@@ -1094,7 +1094,7 @@ class Pinecone:
 
         :meta private:
         """
-        return IndexList(self.indexes.list().to_list())
+        return IndexList._collect(self.indexes.list())
 
     def has_index(self, name: str) -> bool:
         """Backwards-compatibility shim for :meth:`Pinecone.indexes.exists`.

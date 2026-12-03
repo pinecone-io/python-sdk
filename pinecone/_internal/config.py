@@ -74,12 +74,22 @@ def resolve_grpc_scheme(scheme: str | None) -> GrpcScheme | None:
     )
 
 
+def _split_scheme(host: str) -> tuple[str | None, str]:
+    """Split a leading ``http://`` or ``https://``, matched in any case, off *host*."""
+    for scheme in ("https://", "http://"):
+        if host[: len(scheme)].lower() == scheme:
+            return scheme, host[len(scheme) :]
+    return None, host
+
+
 def normalize_host(host: str | None) -> str:
     """Normalize a host string by ensuring it has an https:// prefix.
 
     - If host is None or empty, return "".
     - If host doesn't start with http:// or https://, prepend https://.
-    - Existing http:// or https:// prefixes are preserved as-is.
+    - An existing http:// or https:// prefix is kept, matched in any case and
+      written in lowercase, so "HTTP://localhost:5081" becomes
+      "http://localhost:5081".
     - Stacked-scheme patterns (e.g. "https://https://foo.io") are repaired by
       stripping outer schemes and keeping the innermost one.
 
@@ -87,22 +97,13 @@ def normalize_host(host: str | None) -> str:
     """
     if not host:
         return ""
-    # Strip outer schemes until at most one remains, so any depth of stacking
-    # collapses to a single scheme and the result is idempotent.
-    while True:
-        stripped = False
-        for outer in ("https://", "http://"):
-            if host.startswith(outer):
-                remainder = host[len(outer) :]
-                if remainder.startswith(("http://", "https://")):
-                    host = remainder
-                    stripped = True
-                break
-        if not stripped:
+    scheme, rest = _split_scheme(host)
+    while scheme is not None:
+        inner, inner_rest = _split_scheme(rest)
+        if inner is None:
             break
-    if not host.startswith(("http://", "https://")):
-        return f"https://{host}"
-    return host
+        scheme, rest = inner, inner_rest
+    return f"{scheme or 'https://'}{rest}"
 
 
 def normalize_source_tag(tag: str | None) -> str:

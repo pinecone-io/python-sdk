@@ -926,6 +926,30 @@ class ResponseParsingError(PineconeError):
             return self.message if isinstance(self.message, str) else super().__str__()
 
 
+class IncompatibleResourceWarning(UserWarning):
+    """A list response left out resources this API version can't describe.
+
+    A resource created with features a newer API version added still exists
+    in the project, but this SDK's API version cannot represent it, so list
+    results leave it out. The skipped resources are on the result's
+    ``incompatible`` attribute, each with the API versions that can describe
+    it.
+
+    Emitted once per resource type (indexes, collections, backups, restore
+    jobs, backup schedules) per process, the first time a list response
+    includes one; changing the warning filters lets it show again, as with
+    Python's own once-only warnings. Silence it with
+    ``warnings.simplefilter("ignore", IncompatibleResourceWarning)``, or make
+    every such list call raise with
+    ``warnings.simplefilter("error", IncompatibleResourceWarning)``.
+
+    Examples:
+        >>> import warnings
+        >>> from pinecone import IncompatibleResourceWarning
+        >>> warnings.simplefilter("ignore", IncompatibleResourceWarning)
+    """
+
+
 # Backwards-compatible alias — most validation is value validation
 ValidationError = PineconeValueError  # Deprecated: use PineconeValueError instead
 

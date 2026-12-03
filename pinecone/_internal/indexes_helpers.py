@@ -14,7 +14,7 @@ import warnings
 from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Any, TypedDict, cast
 
-from pinecone._internal.validation import require_non_empty
+from pinecone._internal.validation import require_non_empty, require_str
 
 if TYPE_CHECKING:
     from pinecone.models.indexes.index import IndexModel
@@ -22,16 +22,9 @@ from pinecone.errors.exceptions import PineconeValueError, ValidationError
 from pinecone.models.enums import DeletionProtection, Metric, VectorType
 from pinecone.models.indexes.specs import ByocSpec, IntegratedSpec
 
-_VALID_DELETION_PROTECTION = frozenset({"enabled", "disabled"})
-
 
 def _validate_deletion_protection(deletion_protection: DeletionProtection | str) -> None:
-    resolved = resolve_enum_value(deletion_protection)
-    if resolved not in _VALID_DELETION_PROTECTION:
-        raise ValidationError(
-            f"deletion_protection must be one of {sorted(_VALID_DELETION_PROTECTION)}, "
-            f"got {resolved!r}"
-        )
+    require_str("deletion_protection", resolve_enum_value(deletion_protection))
 
 
 class IndexKwargs(TypedDict):
@@ -305,6 +298,44 @@ def _normalize_schema(raw: dict[str, Any]) -> dict[str, Any]:
     if list(raw.keys()) == ["fields"] and isinstance(raw.get("fields"), dict):
         return raw
     return {"fields": raw}
+
+
+def require_semantic_text_keys(index: IndexModel, schema: Any) -> None:
+    """Refuse a configure ``semantic_text`` entry keyed by a name the index lacks.
+
+    On a legacy integrated index the API does not reject such a key: it
+    renames the semantic_text field, and its field map, to that key, so a
+    typo silently stops records from being embedded. Entries of any other
+    type, an index with no semantic_text field, and a schema whose fields
+    cannot be read are left for the server to judge.
+    """
+    from pinecone.models.indexes.schema import IndexSchema, SemanticTextField
+
+    semantic_text = sorted(
+        name for name, field in index.schema.fields.items() if isinstance(field, SemanticTextField)
+    )
+    if not semantic_text:
+        return
+    if isinstance(schema, IndexSchema):
+        keys = [name for name, f in schema.fields.items() if isinstance(f, SemanticTextField)]
+    elif isinstance(schema, Mapping) and isinstance(schema.get("fields"), Mapping):
+        keys = [
+            name
+            for name, f in schema["fields"].items()
+            if isinstance(f, SemanticTextField)
+            or (isinstance(f, Mapping) and f.get("type") == "semantic_text")
+        ]
+    else:
+        return
+    for key in sorted(k for k in keys if k not in semantic_text):
+        if len(semantic_text) == 1:
+            named = f"its semantic_text field is {semantic_text[0]!r}"
+        else:
+            named = f"its semantic_text fields are {', '.join(map(repr, semantic_text))}"
+        raise PineconeValueError(
+            f"schema field {key!r} isn't a semantic_text field of index {index.name!r}; "
+            f"{named}. The API would rename the field to {key!r}, so the index was not changed."
+        )
 
 
 def validate_wait_timeout(timeout: int | None) -> None:

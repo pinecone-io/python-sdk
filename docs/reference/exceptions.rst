@@ -121,6 +121,16 @@ Error reasons and details
    :no-members:
    :no-special-members:
 
+Warnings
+--------
+
+Warnings are not exceptions and do not derive from ``PineconeError``. The
+standard :mod:`warnings` filters control them: ``"ignore"`` silences one and
+``"error"`` turns it into a raised exception.
+
+.. autoexception:: pinecone.errors.exceptions.IncompatibleResourceWarning
+   :show-inheritance:
+
 Deprecated aliases
 ------------------
 

@@ -15,6 +15,7 @@ from pinecone.models.inference.embed import (
     EmbeddingsList,
     EmbedUsage,
     SparseEmbedding,
+    UnknownEmbedding,
 )
 from pinecone.models.inference.model_list import ModelInfoList
 from pinecone.models.inference.models import ModelInfo
@@ -53,12 +54,21 @@ class InferenceAdapter:
         """
         envelope = decode_response(data, _EmbedEnvelope)
 
+        embeddings: list[DenseEmbedding] | list[SparseEmbedding] | list[UnknownEmbedding]
         if envelope.vector_type == "sparse":
-            embeddings: list[DenseEmbedding] | list[SparseEmbedding] = [
-                convert_response(item, SparseEmbedding) for item in envelope.data
-            ]
-        else:
+            embeddings = [convert_response(item, SparseEmbedding) for item in envelope.data]
+        elif envelope.vector_type == "dense":
             embeddings = [convert_response(item, DenseEmbedding) for item in envelope.data]
+        else:
+            embeddings = [
+                UnknownEmbedding(
+                    vector_type=str(item.get("vector_type", envelope.vector_type))
+                    if isinstance(item, dict)
+                    else envelope.vector_type,
+                    raw=item if isinstance(item, dict) else {"value": item},
+                )
+                for item in envelope.data
+            ]
 
         return EmbeddingsList(
             model=envelope.model,

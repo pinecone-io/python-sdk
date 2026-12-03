@@ -219,6 +219,11 @@ Paging walks a live result set rather than a fixed snapshot, so rows created or
 deleted between requests can shift later pages. De-duplicate on the row's own
 identifier rather than relying on page order.
 
+A listing leaves out resources this API version can't describe. The paginator,
+and each page, lists them in its `incompatible` attribute, which fills in as
+pages arrive; {doc}`/migration/incompatible-resources` shows how to check it
+after a loop.
+
 ## What `limit` means
 
 `limit` is the page size the SDK asks the server for. On *some* paginators it
@@ -391,5 +396,6 @@ page.
 ## See also
 
 - {doc}`/guides/error-handling`: what a failed page request raises.
+- {doc}`/migration/incompatible-resources`: resources a listing leaves out.
 - {doc}`/guides/sync-vs-async`: choosing between `Pinecone` and `AsyncPinecone`.
 - {doc}`/guides/retries`: a page request retries like any other request.

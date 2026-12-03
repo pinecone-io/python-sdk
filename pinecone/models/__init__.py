@@ -158,6 +158,14 @@ if TYPE_CHECKING:
     )
     from pinecone.models.imports.list import ImportList  # noqa: F401
     from pinecone.models.imports.model import ImportModel, StartImportResponse  # noqa: F401
+    from pinecone.models.incompatible import (  # noqa: F401
+        IncompatibleBackup,
+        IncompatibleBackupSchedule,
+        IncompatibleCollection,
+        IncompatibleIndex,
+        IncompatibleResource,
+        IncompatibleRestoreJob,
+    )
     from pinecone.models.indexes.deployment import (  # noqa: F401
         ByocDeployment,
         IndexDeployment,
@@ -347,6 +355,13 @@ _LAZY_IMPORTS: dict[str, str] = {
     "CreateIndexFromBackupRequest": "pinecone.models.backups.model",
     "CreateIndexFromBackupResponse": "pinecone.models.backups.model",
     "RestoreJobModel": "pinecone.models.backups.model",
+    # Resources this API version cannot describe
+    "IncompatibleBackup": "pinecone.models.incompatible",
+    "IncompatibleBackupSchedule": "pinecone.models.incompatible",
+    "IncompatibleCollection": "pinecone.models.incompatible",
+    "IncompatibleIndex": "pinecone.models.incompatible",
+    "IncompatibleResource": "pinecone.models.incompatible",
+    "IncompatibleRestoreJob": "pinecone.models.incompatible",
     # Backup schedules
     "BackupScheduleHistoryList": "pinecone.models.backups.list",
     "BackupScheduleList": "pinecone.models.backups.list",

@@ -78,6 +78,28 @@ class TestMessageExtraction:
         assert msg == "Something went wrong"
         assert error_code is None
 
+    @pytest.mark.parametrize(
+        ("code", "expected"),
+        [
+            (3, "INVALID_ARGUMENT"),
+            (5, "NOT_FOUND"),
+            (16, "UNAUTHENTICATED"),
+            ("ABORTED", "ABORTED"),
+        ],
+    )
+    def test_rpc_status_body_names_its_code(self, code: object, expected: str) -> None:
+        body = {"code": code, "message": "Invalid URI: bad", "details": []}
+        response = _make_response(400, json=body)
+        msg, error_code = _extract_message_and_error_code(body, response)
+        assert msg == "Invalid URI: bad"
+        assert error_code == expected
+
+    @pytest.mark.parametrize("code", [17, -1, True, 3.0, None])
+    def test_rpc_status_body_with_unnamed_code_has_no_error_code(self, code: object) -> None:
+        body = {"code": code, "message": "Invalid URI: bad"}
+        response = _make_response(400, json=body)
+        assert _extract_message_and_error_code(body, response) == ("Invalid URI: bad", None)
+
     def test_priority_canonical_beats_top_level(self) -> None:
         body = {"error": {"code": "X", "message": "from error"}, "message": "from top"}
         response = _make_response(400, json=body)

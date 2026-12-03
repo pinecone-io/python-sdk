@@ -116,6 +116,7 @@ if TYPE_CHECKING:
         FailedPreconditionError,
         ForbiddenError,
         ForbiddenException,
+        IncompatibleResourceWarning,
         IndexInitFailedError,
         IndexTerminatedError,
         ListConversionException,
@@ -267,6 +268,14 @@ if TYPE_CHECKING:
     from pinecone.models.imports.error_mode import ImportErrorMode
     from pinecone.models.imports.list import ImportList
     from pinecone.models.imports.model import ImportModel, StartImportResponse
+    from pinecone.models.incompatible import (
+        IncompatibleBackup,
+        IncompatibleBackupSchedule,
+        IncompatibleCollection,
+        IncompatibleIndex,
+        IncompatibleResource,
+        IncompatibleRestoreJob,
+    )
     from pinecone.models.indexes.deployment import (
         ByocDeployment,
         IndexDeployment,
@@ -463,6 +472,13 @@ __all__ = [
     "ImportErrorMode",
     "ImportList",
     "ImportModel",
+    "IncompatibleBackup",
+    "IncompatibleBackupSchedule",
+    "IncompatibleCollection",
+    "IncompatibleIndex",
+    "IncompatibleResource",
+    "IncompatibleResourceWarning",
+    "IncompatibleRestoreJob",
     "Index",
     "IndexDeployment",
     "IndexEmbed",
@@ -733,6 +749,13 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "ImportErrorMode": ("pinecone.models.imports.error_mode", "ImportErrorMode"),
     "ImportList": ("pinecone.models.imports.list", "ImportList"),
     "ImportModel": ("pinecone.models.imports.model", "ImportModel"),
+    "IncompatibleBackup": ("pinecone.models.incompatible", "IncompatibleBackup"),
+    "IncompatibleBackupSchedule": ("pinecone.models.incompatible", "IncompatibleBackupSchedule"),
+    "IncompatibleCollection": ("pinecone.models.incompatible", "IncompatibleCollection"),
+    "IncompatibleIndex": ("pinecone.models.incompatible", "IncompatibleIndex"),
+    "IncompatibleResource": ("pinecone.models.incompatible", "IncompatibleResource"),
+    "IncompatibleResourceWarning": ("pinecone.errors.exceptions", "IncompatibleResourceWarning"),
+    "IncompatibleRestoreJob": ("pinecone.models.incompatible", "IncompatibleRestoreJob"),
     "Index": ("pinecone.index", "Index"),
     "IndexDeployment": ("pinecone.models.indexes.deployment", "IndexDeployment"),
     "IndexEmbed": ("pinecone.inference.models.index_embed", "IndexEmbed"),

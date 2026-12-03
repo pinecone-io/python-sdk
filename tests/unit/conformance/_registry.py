@@ -18,6 +18,7 @@ from typing import Any, TypeVar
 
 import jsonschema
 import msgspec
+import orjson
 import pytest
 
 EXPECTED_API_VERSION = "2026-10"
@@ -370,6 +371,7 @@ class ClaimRecorder:
 
         decoded = msgspec.convert(payload, type=model_cls, strict=not lax)
         _assert_subset(payload, msgspec.to_builtins(decoded), crumb=model_cls.__name__, lax=lax)
+        _assert_open(op_id, model_cls, payload, lax=lax)
 
         if optional_absent:
             reduced = {k: v for k, v in payload.items() if k not in set(optional_absent)}
@@ -468,3 +470,28 @@ class ClaimRecorder:
                 + ", ".join(missing)
                 + " (see tests/unit/conformance/README.md)"
             )
+
+
+def _assert_open(
+    op_id: str, model_cls: type[msgspec.Struct], payload: dict[str, Any], *, lax: bool
+) -> None:
+    from pinecone._internal.adapters._decode import decode_response, decode_response_lax
+    from pinecone.errors.exceptions import ResponseParsingError
+    from tests.unit.open_fuzz import closed_positions, with_unknown_fields, with_unknown_value
+
+    decode = decode_response_lax if lax else decode_response
+
+    def decoded(value: Any) -> Any:
+        return orjson.loads(msgspec.json.encode(decode(orjson.dumps(value), model_cls)))
+
+    mutated = with_unknown_fields(payload, model_cls)
+    if decoded(mutated) != decoded(payload):
+        raise ConformanceError(f"{op_id}: unknown fields changed what {model_cls.__name__} reads")
+    for path in closed_positions(payload, model_cls):
+        try:
+            decode(orjson.dumps(with_unknown_value(mutated, path)), model_cls)
+        except ResponseParsingError as exc:
+            where = ".".join(map(str, path))
+            raise ConformanceError(
+                f"{op_id}: an unknown value at {where} fails the whole response: {exc}"
+            ) from exc

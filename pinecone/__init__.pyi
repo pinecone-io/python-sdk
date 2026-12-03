@@ -8,7 +8,7 @@ from pinecone._internal.config import PineconeConfig as PineconeConfig, RetryCon
 from pinecone.admin import Admin as Admin
 from pinecone.async_client.async_index import AsyncIndex as AsyncIndex
 from pinecone.async_client.pinecone import AsyncPinecone as AsyncPinecone, AsyncPinecone as PineconeAsyncio
-from pinecone.errors.exceptions import ApiError as ApiError, ConflictError as ConflictError, ErrorDetails as ErrorDetails, ErrorReason as ErrorReason, FailedPreconditionError as FailedPreconditionError, ForbiddenError as ForbiddenError, ForbiddenException as ForbiddenException, IndexInitFailedError as IndexInitFailedError, IndexTerminatedError as IndexTerminatedError, ListConversionException as ListConversionException, NotFoundError as NotFoundError, NotFoundException as NotFoundException, PayloadTooLargeError as PayloadTooLargeError, PaymentRequiredError as PaymentRequiredError, PineconeApiAttributeError as PineconeApiAttributeError, PineconeApiException as PineconeApiException, PineconeApiKeyError as PineconeApiKeyError, PineconeApiTypeError as PineconeApiTypeError, PineconeApiValueError as PineconeApiValueError, PineconeConfigurationError as PineconeConfigurationError, PineconeConnectionError as PineconeConnectionError, PineconeError as PineconeError, PineconeException as PineconeException, PineconeProtocolError as PineconeProtocolError, PineconeTimeoutError as PineconeTimeoutError, PineconeTypeError as PineconeTypeError, PineconeValueError as PineconeValueError, RateLimitError as RateLimitError, RateLimitException as RateLimitException, ResponseParsingError as ResponseParsingError, ServiceError as ServiceError, ServiceException as ServiceException, UnauthorizedError as UnauthorizedError, UnauthorizedException as UnauthorizedException
+from pinecone.errors.exceptions import ApiError as ApiError, ConflictError as ConflictError, ErrorDetails as ErrorDetails, ErrorReason as ErrorReason, FailedPreconditionError as FailedPreconditionError, ForbiddenError as ForbiddenError, ForbiddenException as ForbiddenException, IncompatibleResourceWarning as IncompatibleResourceWarning, IndexInitFailedError as IndexInitFailedError, IndexTerminatedError as IndexTerminatedError, ListConversionException as ListConversionException, NotFoundError as NotFoundError, NotFoundException as NotFoundException, PayloadTooLargeError as PayloadTooLargeError, PaymentRequiredError as PaymentRequiredError, PineconeApiAttributeError as PineconeApiAttributeError, PineconeApiException as PineconeApiException, PineconeApiKeyError as PineconeApiKeyError, PineconeApiTypeError as PineconeApiTypeError, PineconeApiValueError as PineconeApiValueError, PineconeConfigurationError as PineconeConfigurationError, PineconeConnectionError as PineconeConnectionError, PineconeError as PineconeError, PineconeException as PineconeException, PineconeProtocolError as PineconeProtocolError, PineconeTimeoutError as PineconeTimeoutError, PineconeTypeError as PineconeTypeError, PineconeValueError as PineconeValueError, RateLimitError as RateLimitError, RateLimitException as RateLimitException, ResponseParsingError as ResponseParsingError, ServiceError as ServiceError, ServiceException as ServiceException, UnauthorizedError as UnauthorizedError, UnauthorizedException as UnauthorizedException
 from pinecone.grpc import GrpcIndex as GrpcIndex
 from pinecone.grpc.future import PineconeFuture as PineconeFuture
 from pinecone.index import Index as Index
@@ -47,6 +47,7 @@ from pinecone.models.enums import AwsRegion as AwsRegion, AzureRegion as AzureRe
 from pinecone.models.imports.error_mode import ImportErrorMode as ImportErrorMode
 from pinecone.models.imports.list import ImportList as ImportList
 from pinecone.models.imports.model import ImportModel as ImportModel, StartImportResponse as StartImportResponse
+from pinecone.models.incompatible import IncompatibleBackup as IncompatibleBackup, IncompatibleBackupSchedule as IncompatibleBackupSchedule, IncompatibleCollection as IncompatibleCollection, IncompatibleIndex as IncompatibleIndex, IncompatibleResource as IncompatibleResource, IncompatibleRestoreJob as IncompatibleRestoreJob
 from pinecone.models.indexes.deployment import ByocDeployment as ByocDeployment, IndexDeployment as IndexDeployment, ManagedDeployment as ManagedDeployment, PodDeployment as PodDeployment
 from pinecone.models.indexes.index import ByocSpecInfo as ByocSpecInfo, IndexModel as IndexModel, IndexSpec as IndexSpec, IndexStatus as IndexStatus, IndexTags as IndexTags, ModelIndexEmbed as ModelIndexEmbed, PodSpecInfo as PodSpecInfo, ServerlessSpecInfo as ServerlessSpecInfo
 from pinecone.models.indexes.list import IndexList as IndexList
@@ -161,6 +162,13 @@ __all__ = [
     "ImportErrorMode",
     "ImportList",
     "ImportModel",
+    "IncompatibleBackup",
+    "IncompatibleBackupSchedule",
+    "IncompatibleCollection",
+    "IncompatibleIndex",
+    "IncompatibleResource",
+    "IncompatibleResourceWarning",
+    "IncompatibleRestoreJob",
     "Index",
     "IndexDeployment",
     "IndexEmbed",

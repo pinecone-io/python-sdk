@@ -49,6 +49,7 @@ inference/inference-api.html
 maintainers/debugging.html
 maintainers/releasing.html
 maintainers/testing-guide.html
+migration/incompatible-resources.html
 migration/v10-1-upgrade.html
 migration/v10-grpc-partial-failures.html
 migration/v10-migration.html

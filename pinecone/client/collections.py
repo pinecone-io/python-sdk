@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import logging
 from typing import TYPE_CHECKING
 from urllib.parse import quote
@@ -10,6 +11,7 @@ from pinecone._internal.adapters.collections_adapter import CollectionsAdapter
 from pinecone._internal.validation import require_non_empty, require_valid_resource_name
 from pinecone.models.collections.list import CollectionList
 from pinecone.models.collections.model import CollectionModel
+from pinecone.models.incompatible import IncompatibleCollection
 
 if TYPE_CHECKING:
     from pinecone._internal.http_client import HTTPClient
@@ -126,6 +128,11 @@ class Collections:
     def list(self) -> CollectionList:
         """List every collection in the project.
 
+        Collections this API version can't describe are left out and listed in
+        the returned list's ``incompatible`` attribute; the first response that
+        includes any emits a one-time
+        :class:`~pinecone.errors.IncompatibleResourceWarning`.
+
         There's no filtering, sorting, or pagination; all collections come
         back at once.
 
@@ -153,6 +160,33 @@ class Collections:
         result = self._adapter.to_collection_list(response.content)
         logger.debug("Listed %d collections", len(result))
         return result
+
+    def list_incompatible(self) -> builtins.list[IncompatibleCollection]:
+        """List the collections this API version can't describe.
+
+        :meth:`list` leaves such a collection out, because it uses features a
+        newer API version added, and collects it on its result's
+        ``incompatible`` attribute with a one-time warning. This method fetches
+        only these, and does not warn, since the caller is asking for them.
+
+        Such a collection still exists and counts toward project limits.
+        Describing it raises :exc:`~pinecone.errors.FailedPreconditionError`;
+        deleting it still works.
+
+        Returns:
+            list[:class:`~pinecone.models.incompatible.IncompatibleCollection`]:
+            Each entry names the collection and the earliest generally
+            available and early-access API versions that can describe it, when
+            there are any. Empty when every collection can be described.
+
+        Examples:
+            >>> for entry in pc.collections.list_incompatible():
+            ...     print(entry.name, entry.minimum_api_version)
+            archive-2025 2027-04
+        """
+        logger.info("Listing incompatible collections")
+        response = self._http.get("/collections")
+        return self._adapter.to_incompatible_collection_list(response.content)
 
     def describe(self, name: str) -> CollectionModel:
         """Get details about a collection.

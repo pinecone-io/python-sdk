@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from msgspec import Struct
 
@@ -50,6 +50,14 @@ class APIKeyRole(str, Enum):
     DATA_PLANE_VIEWER = "DataPlaneViewer"
 
 
+if TYPE_CHECKING:
+    _Role = APIKeyRole | str
+else:
+    _Role = str
+
+_KNOWN_ROLES = {role.value: role for role in APIKeyRole}
+
+
 class APIKeyModel(StructDictMixin, Struct, kw_only=True):
     """Response model for a Pinecone API key. The secret is not included.
 
@@ -60,8 +68,10 @@ class APIKeyModel(StructDictMixin, Struct, kw_only=True):
             no name.
         project_id (str): Identifier of the project the key belongs to. A key's
             authority never reaches outside that project.
-        roles (list[APIKeyRole]): List of roles assigned to the key
-            (see :class:`APIKeyRole`).
+        roles (list[APIKeyRole | str]): List of roles assigned to the key
+            (see :class:`APIKeyRole`). A role this SDK version does not know
+            is kept as the plain ``str`` the API sent, so a newer server's
+            key still decodes.
 
     Examples:
         >>> from pinecone import Admin
@@ -83,14 +93,18 @@ class APIKeyModel(StructDictMixin, Struct, kw_only=True):
     id: str
     name: str | None = None
     project_id: str
-    roles: list[APIKeyRole]
+    roles: list[_Role]
+
+    def __post_init__(self) -> None:
+        self.roles = [_KNOWN_ROLES.get(role, role) for role in self.roles]
 
     @property
-    def role(self) -> APIKeyRole:
+    def role(self) -> APIKeyRole | str:
         """Singular alias for ``roles`` when the key has exactly one role.
 
         Returns:
-            :class:`APIKeyRole`: The single role assigned to this key.
+            :class:`APIKeyRole` | str: The single role assigned to this key,
+            as a plain ``str`` when this SDK version does not know it.
 
         Raises:
             :exc:`ValueError`: If the key has no roles or more than one role.

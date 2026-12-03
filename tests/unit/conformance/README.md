@@ -149,6 +149,14 @@ test ends; the `claim` fixture fails the test at teardown otherwise:
    as required — needs no `optional_absent`, because decoding it has already
    proved every optional field tolerates absence.
 
+   The round-trip also checks the open-response contract (C6) on the same
+   payload, through the SDK's own decode: adding an unknown key to every
+   object the model decodes as a struct changes nothing it reads, and an
+   unknown value at any enum or tagged-union tag position still decodes.
+   The mutations come from `tests/unit/open_fuzz.py`;
+   `tests/unit/test_open_response_fuzz.py` applies them to every response
+   model, with payloads synthesized from the model's type.
+
    `lax=True` decodes with `strict=False` and accepts a string-encoded integer
    that comes back as the same `int`. Use it only where the operation's adapter
    decodes lax: the namespace operations, whose 2026-10 counts are

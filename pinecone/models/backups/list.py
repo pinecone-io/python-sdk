@@ -5,20 +5,31 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
+from pinecone.models._display import IncompatibleDisplay
 from pinecone.models.backups.model import BackupModel, RestoreJobModel
 from pinecone.models.backups.schedules import BackupScheduleHistoryItem, BackupScheduleModel
+from pinecone.models.incompatible import (
+    IncompatibleBackup,
+    IncompatibleBackupSchedule,
+    IncompatibleRestoreJob,
+)
 
 if TYPE_CHECKING:
     from pinecone.models.vectors.responses import Pagination
 
 
-class BackupList:
+class BackupList(IncompatibleDisplay):
     """One page of backups, plus the token for the next page.
 
     Returned by :meth:`~pinecone.client.backups.Backups.list`; not constructed
     directly. Iteration, ``len()`` and index access all read the page in hand
     only; :meth:`~pinecone.client.indexes.Indexes.list_backups` is the shape
     that walks every page for you.
+
+    Backups this API version cannot describe are left out of the items and
+    listed in :attr:`incompatible`. They count toward the page size, so a
+    page can hold fewer backups than ``limit``, or none, while
+    :attr:`pagination` still points to more.
     """
 
     def __init__(
@@ -26,6 +37,7 @@ class BackupList:
         backups: list[BackupModel],
         *,
         pagination: Pagination | None = None,
+        incompatible: list[IncompatibleBackup] | None = None,
     ) -> None:
         """Initialize a BackupList.
 
@@ -34,14 +46,33 @@ class BackupList:
                 index backups.
             pagination: Optional :class:`Pagination` token for fetching
                 additional pages of results.
+            incompatible: Backups on this page that this API version
+                cannot describe.
         """
         self._backups = backups
         self.pagination = pagination
+        self._incompatible = incompatible if incompatible is not None else []
 
     @property
     def data(self) -> list[BackupModel]:
         """Return the list of backups."""
         return self._backups
+
+    @property
+    def incompatible(self) -> list[IncompatibleBackup]:
+        """Backups on this page that this API version cannot describe.
+
+        Each one names the API versions that can. Empty when every backup on
+        the page can be described.
+
+        Examples:
+            >>> from pinecone import Pinecone
+            >>> pc = Pinecone(api_key="your-api-key")
+            >>> page = pc.backups.list(index_name="product-search")
+            >>> [(b.backup_id, b.minimum_api_version) for b in page.incompatible]
+            [('bk-2027', '2027-04')]
+        """
+        return self._incompatible
 
     def __getattr__(self, name: str) -> object:
         """Raise AttributeError for unknown attributes (legacy dict-style delegation)."""
@@ -63,7 +94,9 @@ class BackupList:
             dict[str, Any]: A dict with a ``"data"`` key containing a list of
             backup dicts, each produced by :meth:`BackupModel.to_dict`. When the
             wrapper has a pagination token, the dict also includes a
-            ``"pagination"`` key with the token for fetching the next page.
+            ``"pagination"`` key with the token for fetching the next page,
+            and when :attr:`incompatible` is not empty, an ``"incompatible"``
+            key with one dict per entry.
 
         Examples:
             >>> from pinecone import Pinecone
@@ -77,6 +110,8 @@ class BackupList:
         result: dict[str, Any] = {"data": [b.to_dict() for b in self._backups]}
         if self.pagination is not None:
             result["pagination"] = self.pagination.to_dict()
+        if self._incompatible:
+            result["incompatible"] = [b.to_dict() for b in self._incompatible]
         return result
 
     def names(self) -> list[str]:
@@ -96,22 +131,27 @@ class BackupList:
         """
         return [b.name or b.backup_id for b in self._backups]
 
-    def __repr__(self) -> str:
+    def _items_repr(self) -> str:
         summaries = ", ".join(
             f"<name={(b.name or b.backup_id)!r}, status={b.status!r}, "
             f"source={b.source_index_name!r}>"
             for b in self._backups
         )
-        return f"BackupList([{summaries}])"
+        return f"[{summaries}]"
 
 
-class RestoreJobList:
+class RestoreJobList(IncompatibleDisplay):
     """One page of restore jobs, plus the token for the next page.
 
     Returned by :meth:`~pinecone.client.restore_jobs.RestoreJobs.list`; not
     constructed directly. Iteration, ``len()`` and index access all read the
     page in hand only, and the listing itself is best-effort; see that
     method's warning before treating it as an inventory.
+
+    Restore jobs this API version cannot describe are left out of the items
+    and listed in :attr:`incompatible`. They count toward the page size,
+    so a page can hold fewer jobs than ``limit``, or none, while
+    :attr:`pagination` still points to more.
     """
 
     def __init__(
@@ -119,6 +159,7 @@ class RestoreJobList:
         restore_jobs: list[RestoreJobModel],
         *,
         pagination: Pagination | None = None,
+        incompatible: list[IncompatibleRestoreJob] | None = None,
     ) -> None:
         """Initialize a RestoreJobList.
 
@@ -127,14 +168,33 @@ class RestoreJobList:
                 representing restore operations.
             pagination: Optional :class:`Pagination` token for fetching
                 additional pages of results.
+            incompatible: Restore jobs on this page that this API
+                version cannot describe.
         """
         self._restore_jobs = restore_jobs
         self.pagination = pagination
+        self._incompatible = incompatible if incompatible is not None else []
 
     @property
     def data(self) -> list[RestoreJobModel]:
         """Return the list of restore jobs."""
         return self._restore_jobs
+
+    @property
+    def incompatible(self) -> list[IncompatibleRestoreJob]:
+        """Restore jobs on this page that this API version cannot describe.
+
+        Each one names the API versions that can. Empty when every job on the
+        page can be described.
+
+        Examples:
+            >>> from pinecone import Pinecone
+            >>> pc = Pinecone(api_key="your-api-key")
+            >>> page = pc.restore_jobs.list()
+            >>> [job.restore_job_id for job in page.incompatible]
+            ['rj-2027']
+        """
+        return self._incompatible
 
     def __getattr__(self, name: str) -> object:
         """Raise AttributeError for unknown attributes (legacy dict-style delegation)."""
@@ -156,7 +216,9 @@ class RestoreJobList:
             dict[str, Any]: A dict with a ``"data"`` key containing a list of
             restore job dicts, each produced by :meth:`RestoreJobModel.to_dict`.
             When the wrapper has a pagination token, the dict also includes a
-            ``"pagination"`` key with the token for fetching the next page.
+            ``"pagination"`` key with the token for fetching the next page,
+            and when :attr:`incompatible` is not empty, an ``"incompatible"``
+            key with one dict per entry.
 
         Examples:
             .. code-block:: python
@@ -170,17 +232,19 @@ class RestoreJobList:
         result: dict[str, Any] = {"data": [r.to_dict() for r in self._restore_jobs]}
         if self.pagination is not None:
             result["pagination"] = self.pagination.to_dict()
+        if self._incompatible:
+            result["incompatible"] = [r.to_dict() for r in self._incompatible]
         return result
 
-    def __repr__(self) -> str:
+    def _items_repr(self) -> str:
         summaries = ", ".join(
             f"<id={r.restore_job_id!r}, status={r.status!r}, target={r.target_index_name!r}>"
             for r in self._restore_jobs
         )
-        return f"RestoreJobList([{summaries}])"
+        return f"[{summaries}]"
 
 
-class BackupScheduleList:
+class BackupScheduleList(IncompatibleDisplay):
     """One page of an index's backup schedules, plus its next-page token.
 
     Returned by
@@ -189,6 +253,11 @@ class BackupScheduleList:
     :meth:`enabled_schedules` all read the page in hand only;
     :meth:`~pinecone.client.backup_schedules.BackupSchedules.iter_schedules`
     walks every page instead.
+
+    Schedules this API version cannot describe are left out of the items and
+    listed in :attr:`incompatible`. They count toward the page size, so a
+    page can hold fewer schedules than ``limit``, or none, while
+    :attr:`pagination` still points to more.
     """
 
     def __init__(
@@ -196,6 +265,7 @@ class BackupScheduleList:
         schedules: list[BackupScheduleModel],
         *,
         pagination: Pagination | None = None,
+        incompatible: list[IncompatibleBackupSchedule] | None = None,
     ) -> None:
         """Initialize a BackupScheduleList.
 
@@ -204,14 +274,33 @@ class BackupScheduleList:
                 representing the backup schedules on an index.
             pagination: Optional :class:`Pagination` token for fetching
                 additional pages of results.
+            incompatible: Schedules on this page that this API version
+                cannot describe.
         """
         self._schedules = schedules
         self.pagination = pagination
+        self._incompatible = incompatible if incompatible is not None else []
 
     @property
     def data(self) -> list[BackupScheduleModel]:
         """Return the list of backup schedules."""
         return self._schedules
+
+    @property
+    def incompatible(self) -> list[IncompatibleBackupSchedule]:
+        """Schedules on this page that this API version cannot describe.
+
+        Each one names the API versions that can. Empty when every schedule on
+        the page can be described.
+
+        Examples:
+            >>> from pinecone import Pinecone
+            >>> pc = Pinecone(api_key="your-api-key")
+            >>> page = pc.backup_schedules.list(index_name="product-search")
+            >>> [(s.schedule_id, s.minimum_api_version) for s in page.incompatible]
+            [('sched-2027', '2027-04')]
+        """
+        return self._incompatible
 
     def __getattr__(self, name: str) -> object:
         """Raise AttributeError for attributes this wrapper does not define."""
@@ -234,7 +323,9 @@ class BackupScheduleList:
             of schedule dicts, each produced by
             :meth:`BackupScheduleModel.to_dict`. When the wrapper has a
             pagination token, the dict also includes a ``"pagination"``
-            key with the token for fetching the next page.
+            key with the token for fetching the next page, and when
+            :attr:`incompatible` is not empty, an ``"incompatible"`` key
+            with one dict per entry.
 
         Examples:
             >>> from pinecone import Pinecone
@@ -246,6 +337,8 @@ class BackupScheduleList:
         result: dict[str, Any] = {"data": [s.to_dict() for s in self._schedules]}
         if self.pagination is not None:
             result["pagination"] = self.pagination.to_dict()
+        if self._incompatible:
+            result["incompatible"] = [s.to_dict() for s in self._incompatible]
         return result
 
     def names(self) -> list[str]:
@@ -277,15 +370,15 @@ class BackupScheduleList:
         """
         return [s for s in self._schedules if s.enabled]
 
-    def __repr__(self) -> str:
+    def _items_repr(self) -> str:
         summaries = ", ".join(
             f"<name={s.name!r}, frequency={s.frequency!r}, enabled={s.enabled!r}>"
             for s in self._schedules
         )
-        return f"BackupScheduleList([{summaries}])"
+        return f"[{summaries}]"
 
 
-class BackupScheduleHistoryList:
+class BackupScheduleHistoryList(IncompatibleDisplay):
     """One page of the backups a schedule has produced, plus its next-page token.
 
     Returned by
@@ -294,6 +387,11 @@ class BackupScheduleHistoryList:
     the page in hand only;
     :meth:`~pinecone.client.backup_schedules.BackupSchedules.iter_history`
     walks every page instead.
+
+    Backups this API version cannot describe are left out of the items and
+    listed in :attr:`incompatible`. They count toward the page size, so a
+    page can hold fewer rows than ``limit``, or none, while :attr:`pagination`
+    still points to more.
     """
 
     def __init__(
@@ -301,6 +399,7 @@ class BackupScheduleHistoryList:
         items: list[BackupScheduleHistoryItem],
         *,
         pagination: Pagination | None = None,
+        incompatible: list[IncompatibleBackup] | None = None,
     ) -> None:
         """Initialize a BackupScheduleHistoryList.
 
@@ -309,14 +408,35 @@ class BackupScheduleHistoryList:
                 representing backups produced by one schedule.
             pagination: Optional :class:`Pagination` token for fetching
                 additional pages of results.
+            incompatible: Backups on this page that this API version
+                cannot describe.
         """
         self._items = items
         self.pagination = pagination
+        self._incompatible = incompatible if incompatible is not None else []
 
     @property
     def data(self) -> list[BackupScheduleHistoryItem]:
         """Return the list of history rows."""
         return self._items
+
+    @property
+    def incompatible(self) -> list[IncompatibleBackup]:
+        """Backups on this page that this API version cannot describe.
+
+        Each one names the API versions that can. Empty when every backup on
+        the page can be described.
+
+        Examples:
+            >>> from pinecone import Pinecone
+            >>> pc = Pinecone(api_key="your-api-key")
+            >>> runs = pc.backup_schedules.history(
+            ...     schedule_id="e88f7273-42aa-47e9-af73-593827136867"
+            ... )
+            >>> [b.backup_id for b in runs.incompatible]
+            ['bk-2027']
+        """
+        return self._incompatible
 
     def __getattr__(self, name: str) -> object:
         """Raise AttributeError for attributes this wrapper does not define."""
@@ -339,7 +459,9 @@ class BackupScheduleHistoryList:
             of history-row dicts, each produced by
             :meth:`BackupScheduleHistoryItem.to_dict`. When the wrapper has
             a pagination token, the dict also includes a ``"pagination"``
-            key with the token for fetching the next page.
+            key with the token for fetching the next page, and when
+            :attr:`incompatible` is not empty, an ``"incompatible"`` key
+            with one dict per entry.
 
         Examples:
             >>> from pinecone import Pinecone
@@ -353,6 +475,8 @@ class BackupScheduleHistoryList:
         result: dict[str, Any] = {"data": [item.to_dict() for item in self._items]}
         if self.pagination is not None:
             result["pagination"] = self.pagination.to_dict()
+        if self._incompatible:
+            result["incompatible"] = [b.to_dict() for b in self._incompatible]
         return result
 
     def scheduled(self) -> list[BackupScheduleHistoryItem]:
@@ -364,9 +488,9 @@ class BackupScheduleHistoryList:
         """
         return [item for item in self._items if item.is_scheduled]
 
-    def __repr__(self) -> str:
+    def _items_repr(self) -> str:
         summaries = ", ".join(
             f"<backup_id={item.backup_id!r}, status={item.status!r}, name={item.name!r}>"
             for item in self._items
         )
-        return f"BackupScheduleHistoryList([{summaries}])"
+        return f"[{summaries}]"

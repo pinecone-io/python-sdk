@@ -38,7 +38,7 @@ from pinecone._internal.adapters.restore_jobs_adapter import _RestoreJobListEnve
 from pinecone._internal.constants import DEFAULT_BASE_URL
 from pinecone.async_client.pinecone import AsyncPinecone
 from pinecone.models.backups.model import RestoreJobModel
-from tests.unit.conformance import api_op, tracked_gap
+from tests.unit.conformance import api_op
 
 BASE_URL = DEFAULT_BASE_URL
 JOB_ID = "670e8400-e29b-41d4-a716-446655440001"
@@ -59,6 +59,7 @@ RESTORE_JOB_OPTIONALS = ["completed_at", "percent_complete"]
 RESTORE_JOB_LIST: dict[str, Any] = {
     "data": [RESTORE_JOB],
     "pagination": {"next": "dXNlcl9pZD11c2VyXzE="},
+    "incompatible_data": [],
 }
 
 
@@ -82,7 +83,6 @@ def _conforms(
     claim.assert_roundtrip(model, payload, optional_absent=optional_absent)
 
 
-@tracked_gap("the incompatible_* list")
 @api_op("db_control:list_restore_jobs")
 async def test_async_list_restore_jobs(
     claim: Any, async_pc: AsyncPinecone, respx_mock: respx.MockRouter

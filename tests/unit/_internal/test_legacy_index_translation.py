@@ -364,28 +364,10 @@ class TestLegacyVectorSchema:
                 id="sparse-with-dimension",
             ),
             pytest.param(
-                {"dimension": 1536, "metric": "manhattan", "vector_type": "dense"},
-                PineconeValueError,
-                "metric must be one of ['cosine', 'dotproduct', 'euclidean'], got 'manhattan'",
-                id="unknown-metric",
-            ),
-            pytest.param(
                 {"dimension": "1536", "metric": "cosine", "vector_type": "dense"},
                 PineconeTypeError,
                 "dimension must be an integer, got 'str'",
                 id="non-integer-dimension",
-            ),
-            pytest.param(
-                {"dimension": 8, "metric": "cosine", "vector_type": "SPARSE"},
-                PineconeValueError,
-                "vector_type must be one of ['dense', 'sparse'], got 'SPARSE'",
-                id="mis-cased-vector-type",
-            ),
-            pytest.param(
-                {"dimension": 8, "metric": "cosine", "vector_type": "sparce"},
-                PineconeValueError,
-                "vector_type must be one of ['dense', 'sparse'], got 'sparce'",
-                id="misspelled-vector-type",
             ),
         ],
     )
@@ -396,14 +378,40 @@ class TestLegacyVectorSchema:
             legacy_vector_schema(**kwargs)
         assert str(exc.value) == message
 
-    def test_metric_is_validated_before_dimension(self) -> None:
-        """9.x checked metric first; a call wrong in both ways must not change error."""
-        with pytest.raises(PineconeValueError, match="metric must be one of"):
-            legacy_vector_schema(
-                dimension="1536",  # type: ignore[arg-type]  # untyped 9.x callers can pass a str
-                metric="manhattan",
-                vector_type="dense",
-            )
+    def test_an_unknown_metric_is_sent_as_written(self) -> None:
+        schema = legacy_vector_schema(dimension=8, metric="hamming", vector_type="dense")
+
+        assert schema == {
+            "fields": {"_values": {"type": "dense_vector", "dimension": 8, "metric": "hamming"}}
+        }
+
+    @pytest.mark.parametrize(
+        ("kwargs", "field"),
+        [
+            pytest.param(
+                {"dimension": 8, "metric": "hamming", "vector_type": "binary"},
+                {"type": "binary", "dimension": 8, "metric": "hamming"},
+                id="with-dimension-and-metric",
+            ),
+            pytest.param(
+                {"dimension": None, "metric": None, "vector_type": "SPARSE"},
+                {"type": "SPARSE"},
+                id="mis-cased-and-bare",
+            ),
+        ],
+    )
+    def test_an_unknown_vector_type_becomes_the_field_type_unchanged(
+        self, kwargs: dict[str, Any], field: dict[str, Any]
+    ) -> None:
+        assert legacy_vector_schema(**kwargs) == {"fields": {"_values": field}}
+
+    @pytest.mark.parametrize("name", ["metric", "vector_type"])
+    def test_a_metric_or_vector_type_that_is_not_a_string_is_refused(self, name: str) -> None:
+        kwargs: dict[str, Any] = {"dimension": 8, "metric": "cosine", "vector_type": "dense"}
+        kwargs[name] = 7
+
+        with pytest.raises(PineconeTypeError, match=f"{name} must be a string"):
+            legacy_vector_schema(**kwargs)
 
 
 class TestLegacyPodScaling:

@@ -20,20 +20,22 @@ class ModelInfoSupportedParameter(Struct, kw_only=True):
         type: How the value is constrained (e.g. ``"one_of"`` for a fixed set).
         value_type: The value type (e.g. ``"string"``).
         required: Whether the parameter must be sent.
-        allowed_values: The values accepted, when the set is fixed.
+        allowed_values: The values accepted, when the set is fixed. Usually
+            strings or numbers; a value can also be a list or an object.
         min: Minimum value, for numeric parameters.
         max: Maximum value, for numeric parameters.
-        default: What the model uses when the key is omitted.
+        default: What the model uses when the key is omitted, of any JSON
+            type.
     """
 
     parameter: str
     type: str
     value_type: str
     required: bool
-    allowed_values: list[str | int] | None = None
+    allowed_values: list[Any] | None = None
     min: int | float | None = None
     max: int | float | None = None
-    default: str | int | float | bool | None = None
+    default: Any = None
 
     def __getitem__(self, key: str) -> Any:
         """Support bracket access (e.g. param['parameter'])."""

@@ -9,8 +9,11 @@ import msgspec
 import orjson
 
 from pinecone._internal.adapters._decode import convert_response, decode_response
+from pinecone._internal.adapters._incompatible import pop_incompatible
+from pinecone._internal.incompatible_warning import warn_incompatible
 from pinecone._internal.indexes_helpers import lowercase_schema_metrics
 from pinecone.errors.exceptions import ResponseParsingError
+from pinecone.models.incompatible import IncompatibleIndex
 from pinecone.models.indexes.index import IndexModel
 from pinecone.models.indexes.list import IndexList
 from pinecone.models.indexes.requests import ConfigureIndexRequest, CreateIndexRequest
@@ -22,17 +25,12 @@ from pinecone.models.indexes.schema import (
 
 _logger = logging.getLogger(__name__)
 
-_DISCRIMINATOR_HINTS: dict[str, str] = {
-    "deployment_type": "Expected one of: 'managed', 'pod', 'byoc'.",
-}
-
-_KNOWN_READ_CAPACITY_MODES = frozenset({"OnDemand", "Dedicated"})
-
 
 class _IndexListEnvelope(msgspec.Struct, kw_only=True):
     """Internal envelope for the list-indexes response."""
 
     indexes: list[IndexModel] = []
+    incompatible_indexes: Any = None
 
 
 class _RawIndexListEnvelope(msgspec.Struct, kw_only=True):
@@ -40,31 +38,37 @@ class _RawIndexListEnvelope(msgspec.Struct, kw_only=True):
     succeeds even when individual items fail to decode."""
 
     indexes: list[msgspec.Raw] = []
+    incompatible_indexes: Any = None
 
 
-def _enrich_parse_error(exc: ResponseParsingError) -> ResponseParsingError:
-    message = exc.message if isinstance(exc.message, str) else str(exc)
-    for discriminator, hint in _DISCRIMINATOR_HINTS.items():
-        if discriminator in message and hint not in message:
-            return ResponseParsingError(f"{message} {hint}", cause=exc.cause)
-    return exc
+def _incompatible_indexes(raw: Any) -> list[IncompatibleIndex]:
+    return pop_incompatible(
+        {"incompatible_indexes": raw}, "incompatible_indexes", IncompatibleIndex
+    )
 
 
-def _drop_unknown_read_capacity_mode(obj: Any) -> Any:
-    if not isinstance(obj, dict):
-        return obj
-    read_capacity = obj.get("read_capacity")
-    if isinstance(read_capacity, dict) and read_capacity.get("mode") not in (
-        _KNOWN_READ_CAPACITY_MODES
-    ):
-        _logger.debug(
-            "Index %r reports read_capacity mode %r, which this SDK does not know; "
-            "reading read_capacity as None.",
-            obj.get("name"),
-            read_capacity.get("mode"),
-        )
-        return {**obj, "read_capacity": None}
-    return obj
+_DENSE_KEYS = ("dimension", "metric", "embed")
+
+
+def _skipped_dense_field(obj: Any, model: IndexModel) -> str | None:
+    """Name a schema field the decode skipped that may be a dense vector, if any.
+
+    A skipped ``_values`` field, or one carrying a dense vector's keys, could
+    be the index's dense vector, so the deprecated vector accessors must not
+    resolve from the fields that remain.
+    """
+    schema = obj.get("schema") if isinstance(obj, dict) else None
+    fields = schema.get("fields") if isinstance(schema, dict) else None
+    if not isinstance(fields, dict):
+        return None
+    for name, field in fields.items():
+        if name in model.schema.fields:
+            continue
+        if name == "_values" or (
+            isinstance(field, dict) and any(key in field for key in _DENSE_KEYS)
+        ):
+            return str(name)
+    return None
 
 
 def _drop_none(obj: Any) -> Any:
@@ -105,35 +109,51 @@ class IndexesAdapter:
 
     @staticmethod
     def to_index_model(data: bytes) -> IndexModel:
-        """Decode raw JSON bytes into an IndexModel."""
+        """Decode raw JSON bytes into an IndexModel.
+
+        A schema field of a type this SDK does not know is skipped, and a
+        ``deployment`` or ``read_capacity`` naming an unknown
+        ``deployment_type`` or ``mode`` reads as ``None``, so a newer server's
+        index still describes. Untyped legacy metadata fields decode as
+        :class:`LegacyMetadataField`.
+        """
         try:
+            return msgspec.json.decode(data, type=IndexModel)
+        except (msgspec.ValidationError, msgspec.DecodeError):
+            pass
+        try:
+            obj = orjson.loads(data)
+        except orjson.JSONDecodeError:
             return decode_response(data, IndexModel)
-        except ResponseParsingError as first_error:
-            try:
-                obj = orjson.loads(data)
-            except orjson.JSONDecodeError:
-                raise _enrich_parse_error(first_error) from first_error
-            try:
-                return convert_response(
-                    _drop_unknown_read_capacity_mode(_tag_untyped_schema_fields(obj)),
-                    IndexModel,
-                )
-            except ResponseParsingError as exc:
-                raise _enrich_parse_error(exc) from exc
+        model = convert_response(_tag_untyped_schema_fields(obj), IndexModel)
+        skipped = _skipped_dense_field(obj, model)
+        if skipped is not None:
+            model._mark_skipped_dense_field(skipped)
+        return model
 
     @staticmethod
     def to_index_list(data: bytes) -> IndexList:
         """Decode raw JSON bytes from a list-indexes response into an IndexList.
 
-        Falls back to parsing each index independently so a single
-        malformed index (e.g. a schema field with an unrecognised type)
-        does not fail the entire list call; such indexes are skipped with
-        a warning naming the index.
+        Falls back to parsing each index independently, which tolerates
+        unknown variants the same way describe does. An index that still
+        cannot be decoded is skipped with a warning naming it, so it does
+        not fail the entire list call. Indexes this API version cannot
+        describe go to ``incompatible``, with a one-time
+        :class:`~pinecone.errors.IncompatibleResourceWarning`.
         """
+        result = IndexesAdapter._decode_index_list(data)
+        warn_incompatible("indexes", result.incompatible)
+        return result
+
+    @staticmethod
+    def _decode_index_list(data: bytes) -> IndexList:
         try:
-            envelope = decode_response(data, _IndexListEnvelope)
-            return IndexList(envelope.indexes)
-        except ResponseParsingError:
+            envelope = msgspec.json.decode(data, type=_IndexListEnvelope)
+            return IndexList(
+                envelope.indexes, incompatible=_incompatible_indexes(envelope.incompatible_indexes)
+            )
+        except (msgspec.ValidationError, msgspec.DecodeError):
             pass
 
         raw_envelope = decode_response(data, _RawIndexListEnvelope)
@@ -155,4 +175,16 @@ class IndexesAdapter:
                     name,
                     exc,
                 )
-        return IndexList(result)
+        return IndexList(
+            result, incompatible=_incompatible_indexes(raw_envelope.incompatible_indexes)
+        )
+
+    @staticmethod
+    def to_incompatible_index_list(data: bytes) -> list[IncompatibleIndex]:
+        """Decode the ``incompatible_indexes`` of a list-indexes response, without warning.
+
+        Raises:
+            ResponseParsingError: If the response is not a JSON object.
+        """
+        obj = decode_response(data, dict)
+        return pop_incompatible(obj, "incompatible_indexes", IncompatibleIndex)

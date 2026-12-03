@@ -7,8 +7,13 @@ narrative version, with async examples, is
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
-from typing import Generic, TypeVar
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Sequence
+from typing import TYPE_CHECKING, Generic, TypeVar
+
+from pinecone.models._display import IncompatibleDisplay, incompatible_suffix
+
+if TYPE_CHECKING:
+    from pinecone.models.incompatible import IncompatibleResource
 
 T = TypeVar("T")
 
@@ -28,6 +33,9 @@ class Page(Generic[T]):
             by the paginator's ``limit`` also reports ``None`` here even though
             the server had more — resume from
             :attr:`Paginator.pagination_token` instead.
+        incompatible (list): Resources on this page that this API version
+            cannot describe, left out of ``items``. Empty for listings that
+            never carry any.
 
     Examples:
         >>> pages = pc.backup_schedules.iter_history(
@@ -47,9 +55,11 @@ class Page(Generic[T]):
         *,
         items: list[T],
         pagination_token: str | None,
+        incompatible: Sequence[IncompatibleResource] = (),
     ) -> None:
         self.items = items
-        self.pagination_token = pagination_token
+        self.pagination_token = pagination_token or None
+        self.incompatible: list[IncompatibleResource] = list(incompatible)
 
     @property
     def has_more(self) -> bool:
@@ -57,10 +67,11 @@ class Page(Generic[T]):
         return self.pagination_token is not None
 
     def __repr__(self) -> str:
-        return f"Page(items={self.items!r}, pagination_token={self.pagination_token!r})"
+        extra = f", incompatible={self.incompatible!r}" if self.incompatible else ""
+        return f"Page(items={self.items!r}, pagination_token={self.pagination_token!r}{extra})"
 
 
-class Paginator(Generic[T]):
+class Paginator(IncompatibleDisplay, Generic[T]):
     """Lazy cursor over a listing endpoint that returns its results in pages.
 
     Returned by the SDK's sync list methods; not constructed directly. Nothing
@@ -107,6 +118,7 @@ class Paginator(Generic[T]):
         self._limit = limit
         self._pagination_token: str | None = initial_token
         self._fetched = False
+        self._incompatible: list[IncompatibleResource] = []
 
     @property
     def pagination_token(self) -> str | None:
@@ -122,19 +134,37 @@ class Paginator(Generic[T]):
         """
         return self._pagination_token
 
+    @property
+    def incompatible(self) -> list[IncompatibleResource]:
+        """Resources this API version cannot describe, from the pages fetched so far.
+
+        Iteration leaves them out. The list fills in as pages are fetched and
+        starts over with each new walk, so read it after iterating. Empty, never
+        ``None``, before the first page and for listings that never carry any.
+
+        Examples:
+            >>> indexes = pc.indexes.list()
+            >>> names = [index.name for index in indexes]
+            >>> [entry.resource_id for entry in indexes.incompatible]
+            ['docs-v2']
+        """
+        return self._incompatible
+
     def __iter__(self) -> Generator[T, None, None]:
         count = 0
         token: str | None = self._initial_token
+        self._incompatible = []
         while True:
             page = self._fetch_page(token)
-            self._pagination_token = page.pagination_token
+            self._pagination_token = page.pagination_token or None
             self._fetched = True
+            self._incompatible.extend(page.incompatible)
             for item in page.items:
                 if self._limit is not None and count >= self._limit:
                     return
                 yield item
                 count += 1
-            if page.pagination_token is None:
+            if not page.pagination_token:
                 return
             token = page.pagination_token
 
@@ -160,20 +190,26 @@ class Paginator(Generic[T]):
         """
         count = 0
         token: str | None = self._initial_token
+        self._incompatible = []
         while True:
             page = self._fetch_page(token)
-            self._pagination_token = page.pagination_token
+            self._pagination_token = page.pagination_token or None
             self._fetched = True
+            self._incompatible.extend(page.incompatible)
             if self._limit is not None:
                 remaining = self._limit - count
                 if remaining <= 0:
                     return
                 if len(page.items) > remaining:
-                    yield Page(items=page.items[:remaining], pagination_token=None)
+                    yield Page(
+                        items=page.items[:remaining],
+                        pagination_token=None,
+                        incompatible=page.incompatible,
+                    )
                     return
                 count += len(page.items)
             yield page
-            if page.pagination_token is None:
+            if not page.pagination_token:
                 return
             token = page.pagination_token
 
@@ -205,10 +241,15 @@ class Paginator(Generic[T]):
         parts = [f"has_more={has_more!r}"]
         if self._limit is not None:
             parts.append(f"limit={self._limit!r}")
-        return f"Paginator({', '.join(parts)})"
+        return f"Paginator({', '.join(parts)}{incompatible_suffix(self._incompatible)})"
+
+    def _items_count(self) -> int | None:
+        return None
+
+    _repr_pretty_ = IncompatibleDisplay._repr_pretty_
 
 
-class AsyncPaginator(Generic[T]):
+class AsyncPaginator(IncompatibleDisplay, Generic[T]):
     """Lazy cursor over a paged listing, for use with ``async for``.
 
     What :class:`Paginator` is on :class:`~pinecone.Pinecone`, this is on
@@ -251,6 +292,7 @@ class AsyncPaginator(Generic[T]):
         self._limit = limit
         self._pagination_token: str | None = initial_token
         self._fetched = False
+        self._incompatible: list[IncompatibleResource] = []
 
     @property
     def pagination_token(self) -> str | None:
@@ -266,19 +308,39 @@ class AsyncPaginator(Generic[T]):
         """
         return self._pagination_token
 
+    @property
+    def incompatible(self) -> list[IncompatibleResource]:
+        """Resources this API version cannot describe, from the pages fetched so far.
+
+        Iteration leaves them out. The list fills in as pages are fetched and
+        starts over with each new walk, so read it after iterating. Empty, never
+        ``None``, before the first page and for listings that never carry any.
+
+        Examples:
+            .. code-block:: python
+
+                async with AsyncPinecone(api_key="your-api-key") as pc:
+                    indexes = pc.indexes.list()
+                    names = [index.name async for index in indexes]
+                    skipped = [entry.resource_id for entry in indexes.incompatible]
+        """
+        return self._incompatible
+
     async def __aiter__(self) -> AsyncGenerator[T, None]:
         count = 0
         token: str | None = self._initial_token
+        self._incompatible = []
         while True:
             page = await self._fetch_page(token)
-            self._pagination_token = page.pagination_token
+            self._pagination_token = page.pagination_token or None
             self._fetched = True
+            self._incompatible.extend(page.incompatible)
             for item in page.items:
                 if self._limit is not None and count >= self._limit:
                     return
                 yield item
                 count += 1
-            if page.pagination_token is None:
+            if not page.pagination_token:
                 return
             token = page.pagination_token
 
@@ -305,20 +367,26 @@ class AsyncPaginator(Generic[T]):
         """
         count = 0
         token: str | None = self._initial_token
+        self._incompatible = []
         while True:
             page = await self._fetch_page(token)
-            self._pagination_token = page.pagination_token
+            self._pagination_token = page.pagination_token or None
             self._fetched = True
+            self._incompatible.extend(page.incompatible)
             if self._limit is not None:
                 remaining = self._limit - count
                 if remaining <= 0:
                     return
                 if len(page.items) > remaining:
-                    yield Page(items=page.items[:remaining], pagination_token=None)
+                    yield Page(
+                        items=page.items[:remaining],
+                        pagination_token=None,
+                        incompatible=page.incompatible,
+                    )
                     return
                 count += len(page.items)
             yield page
-            if page.pagination_token is None:
+            if not page.pagination_token:
                 return
             token = page.pagination_token
 
@@ -349,4 +417,9 @@ class AsyncPaginator(Generic[T]):
         parts = [f"has_more={has_more!r}"]
         if self._limit is not None:
             parts.append(f"limit={self._limit!r}")
-        return f"AsyncPaginator({', '.join(parts)})"
+        return f"AsyncPaginator({', '.join(parts)}{incompatible_suffix(self._incompatible)})"
+
+    def _items_count(self) -> int | None:
+        return None
+
+    _repr_pretty_ = IncompatibleDisplay._repr_pretty_

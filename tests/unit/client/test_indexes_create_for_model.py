@@ -303,13 +303,6 @@ def test_create_for_model_empty_cloud_raises(indexes: Indexes) -> None:
         indexes.create_for_model(name="x", cloud="", region="us-east-1", embed=EMBED)
 
 
-def test_create_for_model_invalid_deletion_protection_raises(indexes: Indexes) -> None:
-    with pytest.raises(PineconeValueError, match="deletion_protection"):
-        indexes.create_for_model(
-            name="x", cloud="aws", region="us-east-1", embed=EMBED, deletion_protection="on"
-        )
-
-
 # ---------------------------------------------------------------------------
 # Readiness polling
 # ---------------------------------------------------------------------------

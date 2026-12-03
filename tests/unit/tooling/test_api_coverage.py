@@ -804,13 +804,6 @@ TRACKED_GAP_OPS = (
     "admin:fetch_api_key",
     "admin:list_project_api_keys",
     "admin:update_api_key",
-    "db_control:list_backup_schedule_history",
-    "db_control:list_backup_schedules",
-    "db_control:list_collections",
-    "db_control:list_index_backups",
-    "db_control:list_indexes",
-    "db_control:list_project_backups",
-    "db_control:list_restore_jobs",
     "db_data:searchRecordsNamespace",
     "inference:get_model",
     "inference:list_models",
@@ -1398,10 +1391,11 @@ def test_coverage_counting_excludes_non_passing_tests() -> None:
 
 
 def test_an_xfailed_tracked_gap_claim_is_not_a_problem_and_not_coverage() -> None:
+    tracked_op = sorted(cov.TRACKED_GAPS)[0]
     results = {
         "tests": {
             "t::gap": {
-                "ops": ["db_control:list_indexes"],
+                "ops": [tracked_op],
                 "outcome": "xfailed",
                 "tracked_gap": True,
             },
@@ -1410,7 +1404,7 @@ def test_an_xfailed_tracked_gap_claim_is_not_a_problem_and_not_coverage() -> Non
     assert cov.unverified_claimed_tests(results) == {}
     assert cov.verified_ops(results) == set()
     assert cov.firm_claims(results) == {}
-    assert "db_control:list_indexes" not in cov.untracked_gaps(results)
+    assert tracked_op not in cov.untracked_gaps(results)
 
 
 def test_an_xfail_outside_the_tracked_gaps_is_still_a_problem() -> None:

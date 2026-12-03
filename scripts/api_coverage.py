@@ -132,10 +132,6 @@ _NAMESPACE_ALIASES = (
 _AWAITING_API_KEY_CREATED_AT = (
     "the 2026-10 APIKey requires created_at; the model adds it in a follow-up"
 )
-_AWAITING_INCOMPATIBLE_LISTS = (
-    "the 2026-10 list responses require their incompatible_* lists; the models add them "
-    "in a follow-up"
-)
 _AWAITING_SEARCH_NAMESPACE = (
     "the 2026-10 SearchRecordsResponse requires namespace; the model adds it in a follow-up"
 )
@@ -149,13 +145,6 @@ TRACKED_GAPS: dict[str, str] = {
     "admin:fetch_api_key": _AWAITING_API_KEY_CREATED_AT,
     "admin:list_project_api_keys": _AWAITING_API_KEY_CREATED_AT,
     "admin:update_api_key": _AWAITING_API_KEY_CREATED_AT,
-    "db_control:list_indexes": _AWAITING_INCOMPATIBLE_LISTS,
-    "db_control:list_collections": _AWAITING_INCOMPATIBLE_LISTS,
-    "db_control:list_project_backups": _AWAITING_INCOMPATIBLE_LISTS,
-    "db_control:list_index_backups": _AWAITING_INCOMPATIBLE_LISTS,
-    "db_control:list_restore_jobs": _AWAITING_INCOMPATIBLE_LISTS,
-    "db_control:list_backup_schedules": _AWAITING_INCOMPATIBLE_LISTS,
-    "db_control:list_backup_schedule_history": _AWAITING_INCOMPATIBLE_LISTS,
     "db_data:searchRecordsNamespace": _AWAITING_SEARCH_NAMESPACE,
     "inference:list_models": _AWAITING_MODALITIES,
     "inference:get_model": _AWAITING_MODALITIES,

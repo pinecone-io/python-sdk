@@ -561,9 +561,13 @@ Being views, they can only report what `2026-07` carries:
   schema as a dict. In `9.x` that key held the metadata-indexing schema and
   defaulted to `None`; the `2026-07` schema declares every field, vector
   fields included.
-- `embed.dimension` and `embed.vector_type` are always `None`. A
-  `semantic_text` field reports neither the width of the vectors it produces
-  nor whether its model is dense or sparse.
+- `embed.dimension` is the `semantic_text` field's `dimension`, and
+  `embed.vector_type` is `"dense"` when that is set. Both are `None` for a
+  sparse model, whose width the API reports as `0`, and for an older index
+  that reports no width. The deprecated `index.dimension`, `index.metric`
+  and `index.vector_type` read the same field. 10.3 and earlier returned
+  `None` for `embed.dimension` and raised `AttributeError` for the other
+  three.
 - `index.embed` is `None` for an index with no semantic text field, which is
   what `9.x` reported for a non-integrated index. A schema with more than one
   raises an `AttributeError` naming them: as with `metric`, there is no single

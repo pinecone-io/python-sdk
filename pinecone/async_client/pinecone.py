@@ -888,7 +888,7 @@ class AsyncPinecone:
 
         :meta private:
         """
-        return IndexList(await self.indexes.list().to_list())
+        return await IndexList._collect_async(self.indexes.list())
 
     async def has_index(self, name: str) -> bool:
         """Backwards-compatibility shim for :meth:`AsyncPinecone.indexes.exists`.

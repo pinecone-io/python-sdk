@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import httpx
 import pytest
+import respx
 
+from pinecone import Index
 from pinecone._internal.config import normalize_host
 
 
@@ -28,7 +31,23 @@ from pinecone._internal.config import normalize_host
         ("http://https://foo.io", "https://foo.io"),
         # Double scheme — outer http, inner http
         ("http://http://localhost:8080", "http://localhost:8080"),
+        # Scheme matched in any case and written in lowercase
+        ("HTTP://localhost:5081", "http://localhost:5081"),
+        ("Https://Foo.io", "https://Foo.io"),
+        ("HTTPS://HTTP://localhost:8080", "http://localhost:8080"),
+        ("https://HTTP://localhost:8080", "http://localhost:8080"),
     ],
 )
 def test_normalize_host(input_host: str | None, expected: str) -> None:
     assert normalize_host(input_host) == expected
+
+
+@respx.mock
+def test_uppercase_http_index_host_sends_plain_http() -> None:
+    route = respx.post("http://localhost:5081/vectors/upsert").mock(
+        return_value=httpx.Response(200, json={"upsertedCount": 1})
+    )
+    index = Index(host="HTTP://localhost:5081", api_key="test-key")
+    index.upsert(vectors=[("a", [0.1])], namespace="ns")
+    assert index.host == "http://localhost:5081"
+    assert route.called

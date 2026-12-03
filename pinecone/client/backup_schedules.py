@@ -176,6 +176,11 @@ class BackupSchedules:
     ) -> BackupScheduleList:
         """List one page of an index's backup schedules.
 
+        Schedules this API version can't describe are left out and listed in
+        the returned page's ``incompatible`` attribute; the first response that
+        includes any emits a one-time
+        :class:`~pinecone.errors.IncompatibleResourceWarning`.
+
         Disabled schedules are included, so an index can list several
         schedules even though at most one is enabled. To walk every page, use
         :meth:`iter_schedules`; see
@@ -242,6 +247,11 @@ class BackupSchedules:
     ) -> Paginator[BackupScheduleModel]:
         """Iterate every backup schedule on an index, fetching pages on demand.
 
+        Schedules this API version can't describe are left out and listed in
+        the paginator's ``incompatible`` attribute; the first response that
+        includes any emits a one-time
+        :class:`~pinecone.errors.IncompatibleResourceWarning`.
+
         The auto-paginating twin of :meth:`list`.
 
         Args:
@@ -287,7 +297,9 @@ class BackupSchedules:
                 )
             result = self._adapter.to_schedule_list(response.content)
             next_token = result.pagination.next if result.pagination is not None else None
-            return Page(items=list(result), pagination_token=next_token)
+            return Page(
+                items=list(result), pagination_token=next_token, incompatible=result.incompatible
+            )
 
         return Paginator(fetch_page=fetch_page, initial_token=pagination_token, limit=limit)
 
@@ -492,6 +504,11 @@ class BackupSchedules:
     ) -> BackupScheduleHistoryList:
         """List one page of the backups a schedule has produced.
 
+        Backups this API version can't describe are left out and listed in
+        the returned page's ``incompatible`` attribute; the first response that
+        includes any emits a one-time
+        :class:`~pinecone.errors.IncompatibleResourceWarning`.
+
         Each row is a backup. The schedule's next run is listed as soon as it
         is planned, before it starts, so check each row's ``status``. To walk
         every page, use :meth:`iter_history`; see
@@ -565,6 +582,11 @@ class BackupSchedules:
     ) -> Paginator[BackupScheduleHistoryItem]:
         """Iterate every backup a schedule has produced, fetching pages on demand.
 
+        Backups this API version can't describe are left out and listed in
+        the paginator's ``incompatible`` attribute; the first response that
+        includes any emits a one-time
+        :class:`~pinecone.errors.IncompatibleResourceWarning`.
+
         The auto-paginating twin of :meth:`history`.
 
         Args:
@@ -613,6 +635,8 @@ class BackupSchedules:
                 )
             result = self._adapter.to_history_list(response.content)
             next_token = result.pagination.next if result.pagination is not None else None
-            return Page(items=list(result), pagination_token=next_token)
+            return Page(
+                items=list(result), pagination_token=next_token, incompatible=result.incompatible
+            )
 
         return Paginator(fetch_page=fetch_page, initial_token=pagination_token, limit=limit)

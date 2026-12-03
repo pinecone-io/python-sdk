@@ -9,6 +9,8 @@ import orjson
 from msgspec import Struct
 
 from pinecone._internal.adapters._decode import convert_response, decode_response
+from pinecone._internal.adapters._incompatible import pop_incompatible
+from pinecone._internal.incompatible_warning import warn_incompatible
 from pinecone.errors.exceptions import ResponseParsingError
 from pinecone.models.backups.list import BackupList
 from pinecone.models.backups.model import (
@@ -16,6 +18,7 @@ from pinecone.models.backups.model import (
     CreateIndexFromBackupRequest,
     CreateIndexFromBackupResponse,
 )
+from pinecone.models.incompatible import IncompatibleBackup
 from pinecone.models.indexes.schema import _tag_untyped_schema_fields
 from pinecone.models.vectors.responses import Pagination
 
@@ -27,6 +30,7 @@ class _BackupListEnvelope(Struct, kw_only=True):
 
     data: list[BackupModel] = []
     pagination: Pagination | None = None
+    incompatible_data: list[IncompatibleBackup] = []
 
 
 def _tag_untyped_backups(obj: Any) -> Any:
@@ -60,6 +64,14 @@ def decode_backups_envelope(data: bytes, envelope_type: type[T]) -> T:
         return convert_response(_tag_untyped_backups(obj), envelope_type)
 
 
+def convert_backups_envelope(obj: Any, envelope_type: type[T]) -> T:
+    """Like :func:`decode_backups_envelope`, for an already-parsed response."""
+    try:
+        return convert_response(obj, envelope_type)
+    except ResponseParsingError:
+        return convert_response(_tag_untyped_backups(obj), envelope_type)
+
+
 class BackupsAdapter:
     """Transforms raw API JSON into BackupModel / BackupList instances."""
 
@@ -71,8 +83,13 @@ class BackupsAdapter:
     @staticmethod
     def to_backup_list(data: bytes) -> BackupList:
         """Decode raw JSON bytes from a list-backups response into a BackupList."""
-        envelope = decode_backups_envelope(data, _BackupListEnvelope)
-        return BackupList(envelope.data, pagination=envelope.pagination)
+        obj = decode_response(data, dict)
+        incompatible = pop_incompatible(
+            obj, "incompatible_data", IncompatibleBackup, legacy_key="incompatible_backups"
+        )
+        envelope = convert_backups_envelope(obj, _BackupListEnvelope)
+        warn_incompatible("backups", incompatible)
+        return BackupList(envelope.data, pagination=envelope.pagination, incompatible=incompatible)
 
     @staticmethod
     def to_create_index_from_backup_response(data: bytes) -> CreateIndexFromBackupResponse:

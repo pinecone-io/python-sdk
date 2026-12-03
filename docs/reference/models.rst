@@ -624,6 +624,36 @@ Backup schedule models
    :members:
    :show-inheritance:
 
+Incompatible resources
+----------------------
+
+.. automodule:: pinecone.models.incompatible
+   :no-members:
+
+.. autoclass:: pinecone.models.incompatible.IncompatibleResource
+   :members: resource_id
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.incompatible.IncompatibleIndex
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.incompatible.IncompatibleCollection
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.incompatible.IncompatibleBackup
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.incompatible.IncompatibleRestoreJob
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.incompatible.IncompatibleBackupSchedule
+   :members:
+   :show-inheritance:
+
 Namespace models
 ----------------
 

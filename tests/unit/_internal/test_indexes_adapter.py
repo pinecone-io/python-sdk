@@ -9,6 +9,7 @@ import pytest
 
 from pinecone._internal.adapters.indexes_adapter import IndexesAdapter
 from pinecone.errors.exceptions import ResponseParsingError
+from pinecone.models.indexes.deployment import ManagedDeployment
 from pinecone.models.indexes.index import IndexModel
 from pinecone.models.indexes.read_capacity import (
     ReadCapacityDedicatedResponse,
@@ -16,6 +17,7 @@ from pinecone.models.indexes.read_capacity import (
 )
 from pinecone.models.indexes.schema import (
     BooleanField,
+    DenseVectorField,
     FloatField,
     IntegerField,
     LegacyMetadataField,
@@ -56,27 +58,26 @@ def test_describe_decodes_metadata_field_types() -> None:
     assert isinstance(model.schema.fields["old"], LegacyMetadataField)
 
 
-def test_describe_unknown_deployment_type_error_lists_allowed_values() -> None:
+def test_describe_reads_unknown_deployment_type_as_none() -> None:
     data = make_index_response(
-        deployment={"deployment_type": "quantum", "cloud": "aws", "region": "us-east-1"}
+        deployment={"deployment_type": "quantum", "cloud": {"nested": 1}, "region": "us-east-1"}
     )
 
-    with pytest.raises(ResponseParsingError) as exc_info:
-        IndexesAdapter.to_index_model(orjson.dumps(data))
+    model = IndexesAdapter.to_index_model(orjson.dumps(data))
 
-    message = str(exc_info.value)
-    assert "quantum" in message
-    assert "deployment_type" in message
-    assert "'managed', 'pod', 'byoc'" in message
+    assert model.deployment is None
+    assert model.spec.serverless is None
+    assert "deployment=None" in repr(model)
 
 
-def test_describe_unknown_read_capacity_mode_reads_as_none() -> None:
+def test_describe_reads_unknown_read_capacity_mode_as_none() -> None:
     data = make_index_response(read_capacity={"mode": "Turbo", "status": {"state": "Ready"}})
 
     model = IndexesAdapter.to_index_model(orjson.dumps(data))
 
     assert model.name == data["name"]
     assert model.read_capacity is None
+    assert isinstance(model.deployment, ManagedDeployment)
 
 
 def test_list_keeps_an_index_with_an_unknown_read_capacity_mode() -> None:
@@ -163,6 +164,23 @@ def test_legacy_spec_view_keeps_manual_shards_for_a_2026_10_index() -> None:
     assert serverless.read_capacity["dedicated"]["manual"] == {"replicas": 1, "shards": 2}
 
 
+def test_describe_skips_schema_fields_of_unknown_type() -> None:
+    data = make_index_response()
+    data["schema"] = {
+        "fields": {
+            "e": {"type": "dense_vector", "dimension": 4, "metric": "cosine"},
+            "where": {"type": "geo_point"},
+            "multi": {"type": "multivector", "dimension": "wide"},
+            "old": {"filterable": True},
+        }
+    }
+
+    model = IndexesAdapter.to_index_model(orjson.dumps(data))
+
+    assert set(model.schema.fields) == {"e", "old"}
+    assert isinstance(model.schema.fields["e"], DenseVectorField)
+
+
 def test_describe_invalid_json_raises_parsing_error() -> None:
     with pytest.raises(ResponseParsingError):
         IndexesAdapter.to_index_model(b"this is not json")
@@ -178,10 +196,25 @@ def test_list_mixes_legacy_and_typed_indexes() -> None:
     assert result.names() == ["typed-index", "legacy-index"]
 
 
-def test_list_skips_only_the_malformed_index() -> None:
+def test_list_keeps_indexes_with_unknown_variants() -> None:
+    good = make_index_response(name="good-index")
+    newer = make_index_response(
+        name="newer-index", read_capacity={"mode": "Burst", "status": {"state": "Ready"}}
+    )
+    newer["deployment"] = {"deployment_type": "quantum"}
+    newer["schema"]["fields"]["where"] = {"type": "geo_point"}
+
+    result = IndexesAdapter.to_index_list(orjson.dumps({"indexes": [good, newer]}))
+
+    assert result.names() == ["good-index", "newer-index"]
+    assert result[1].deployment is None
+    assert result[1].read_capacity is None
+
+
+def test_list_skips_only_an_undecodable_index() -> None:
     good = make_index_response(name="good-index")
     bad = make_index_response(name="bad-index")
-    bad["deployment"] = {"deployment_type": "quantum"}
+    bad["status"] = "not-an-object"
 
     result = IndexesAdapter.to_index_list(orjson.dumps({"indexes": [good, bad]}))
 

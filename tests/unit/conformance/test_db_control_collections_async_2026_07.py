@@ -38,7 +38,7 @@ from pinecone._internal.adapters.collections_adapter import _CollectionListEnvel
 from pinecone._internal.constants import DEFAULT_BASE_URL
 from pinecone.async_client.pinecone import AsyncPinecone
 from pinecone.models.collections.model import CollectionModel
-from tests.unit.conformance import api_op, tracked_gap
+from tests.unit.conformance import api_op
 
 BASE_URL = DEFAULT_BASE_URL
 COLLECTION_NAME = "conformance-collection"
@@ -55,7 +55,17 @@ COLLECTION: dict[str, Any] = {
 
 COLLECTION_OPTIONALS = ["size", "dimension", "vector_count"]
 
-COLLECTION_LIST: dict[str, Any] = {"collections": [COLLECTION]}
+INCOMPATIBLE_COLLECTION: dict[str, Any] = {
+    "name": "archive-2025",
+    "minimum_api_version": "2027-04",
+    "preview_api_version": None,
+    "message": "Collection 'archive-2025' uses features that API version 2026-10 can't represent.",
+}
+
+COLLECTION_LIST: dict[str, Any] = {
+    "collections": [COLLECTION],
+    "incompatible_collections": [INCOMPATIBLE_COLLECTION],
+}
 
 
 @pytest.fixture
@@ -90,7 +100,6 @@ async def test_async_create_collection(
     _conforms(claim, route, CollectionModel, COLLECTION, COLLECTION_OPTIONALS)
 
 
-@tracked_gap("the incompatible_* list")
 @api_op("db_control:list_collections")
 async def test_async_list_collections(
     claim: Any, async_pc: AsyncPinecone, respx_mock: respx.MockRouter
@@ -100,6 +109,18 @@ async def test_async_list_collections(
     )
     result = await async_pc.collections.list()
     assert result.names() == [COLLECTION_NAME]
+    _conforms(claim, route, _CollectionListEnvelope, COLLECTION_LIST, ["collections"])
+
+
+@api_op("db_control:list_collections")
+async def test_async_list_incompatible_collections(
+    claim: Any, async_pc: AsyncPinecone, respx_mock: respx.MockRouter
+) -> None:
+    route = respx_mock.get(f"{BASE_URL}/collections").mock(
+        return_value=httpx.Response(200, json=COLLECTION_LIST)
+    )
+    result = await async_pc.collections.list_incompatible()
+    assert [entry.to_dict() for entry in result] == [INCOMPATIBLE_COLLECTION]
     _conforms(claim, route, _CollectionListEnvelope, COLLECTION_LIST, ["collections"])
 
 

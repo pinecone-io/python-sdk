@@ -77,6 +77,7 @@ reference section.
    :caption: Migration and FAQ
 
    migration/v11-error-fields
+   migration/incompatible-resources
    migration/v10-1-upgrade
    migration/v10-migration
    migration/v10-grpc-partial-failures

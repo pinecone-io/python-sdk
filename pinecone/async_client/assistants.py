@@ -16,6 +16,7 @@ import msgspec
 import msgspec.structs
 import orjson
 
+from pinecone._internal.adapters._decode import convert_response
 from pinecone._internal.adapters.assistants_adapter import AssistantsAdapter
 from pinecone._internal.constants import (
     ASSISTANT_API_VERSION,
@@ -29,6 +30,7 @@ from pinecone.errors.exceptions import (
     PineconeError,
     PineconeTimeoutError,
     PineconeValueError,
+    ResponseParsingError,
 )
 from pinecone.models.assistant.chat import ChatCompletionResponse, ChatResponse
 from pinecone.models.assistant.context import ContextResponse
@@ -1800,8 +1802,8 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
                     break
                 chunk_data: dict[str, Any] = orjson.loads(line)
                 try:
-                    yield msgspec.convert(chunk_data, ChatStreamChunk)
-                except msgspec.ValidationError:
+                    yield convert_response(chunk_data, ChatStreamChunk)
+                except ResponseParsingError:
                     logger.debug("Skipping unknown chunk type: %s", chunk_data.get("type"))
 
     async def chat_completions(
@@ -1991,8 +1993,8 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
                     break
                 chunk_data: dict[str, Any] = orjson.loads(line)
                 try:
-                    yield msgspec.convert(chunk_data, ChatCompletionStreamChunk)
-                except msgspec.ValidationError:
+                    yield convert_response(chunk_data, ChatCompletionStreamChunk)
+                except ResponseParsingError:
                     logger.debug("Skipping unparseable completion chunk: %s", chunk_data)
 
     async def evaluate_alignment(

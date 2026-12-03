@@ -807,6 +807,15 @@ def _vectors_query_response(request):
             "usage": {"readUnits": 1}}
 
 
+def _incompatible(id_field, value, kind):
+    return {
+        id_field: value,
+        "minimum_api_version": "2027-04",
+        "preview_api_version": None,
+        "message": f"{kind} {value!r} uses features that API version 2026-10 can't represent.",
+    }
+
+
 def _route_request(request):
     url = str(request.url)
     path = request.url.path
@@ -935,12 +944,16 @@ def _route_request(request):
                 _page = {"data": [_BACKUP_SCHEDULE_HISTORY_DONE], "pagination": None}
             else:
                 _page = {"data": [_BACKUP_SCHEDULE_HISTORY_SCHEDULED],
-                         "pagination": {"next": "history-page-2"}}
+                         "pagination": {"next": "history-page-2"},
+                         "incompatible_data": [
+                             _incompatible("backup_id", "bk-2027", "Backup")]}
             return httpx.Response(200, content=json.dumps(_page).encode(),
                                   headers={"content-type": "application/json"})
         if method == "GET" and path.endswith("/backup-schedules"):
             return httpx.Response(200, content=json.dumps(
-                {"data": [_BACKUP_SCHEDULE_RESPONSE], "pagination": None}).encode(),
+                {"data": [_BACKUP_SCHEDULE_RESPONSE], "pagination": None,
+                 "incompatible_data": [
+                     _incompatible("schedule_id", "sched-2027", "Backup schedule")]}).encode(),
                                   headers={"content-type": "application/json"})
         if method == "POST":
             return httpx.Response(201,
@@ -966,7 +979,8 @@ def _route_request(request):
                 else:
                     _rows = [_BACKUP_RESPONSE]
                 return httpx.Response(200, content=json.dumps(
-                    {"data": _rows, "pagination": None}).encode(),
+                    {"data": _rows, "pagination": None, "incompatible_data": [
+                        _incompatible("backup_id", "bk-2027", "Backup")]}).encode(),
                                       headers={"content-type": "application/json"})
             # POST create-backup returns a BackupModel
             return httpx.Response(202, content=json.dumps(_BACKUP_RESPONSE).encode(),
@@ -976,8 +990,10 @@ def _route_request(request):
                 "restore_job_id": "rj-123", "index_id": "idx-123"}).encode(),
                                   headers={"content-type": "application/json"})
         if method in ("GET", "HEAD") and not path.split("/indexes")[-1].lstrip("/"):
-            return httpx.Response(200, content=json.dumps({"indexes": []}).encode(),
-                                  headers={"content-type": "application/json"})
+            return httpx.Response(200, content=json.dumps({
+                "indexes": [],
+                "incompatible_indexes": [_incompatible("name", "docs-v2", "Index")],
+            }).encode(), headers={"content-type": "application/json"})
         if method == "DELETE":
             return httpx.Response(204, content=b"",
                                   headers={"content-type": "application/json"})
@@ -1016,7 +1032,9 @@ def _route_request(request):
         if method == "GET" and path.endswith("/restore-jobs"):
             if request.url.params.get("paginationToken") is None:
                 _body = {"data": [_RESTORE_JOB_RESPONSE],
-                         "pagination": {"next": "rj-page-2"}}
+                         "pagination": {"next": "rj-page-2"},
+                         "incompatible_data": [
+                             _incompatible("restore_job_id", "rj-2027", "Restore job")]}
             else:
                 _body = {"data": [_RESTORE_JOB_RESPONSE_2], "pagination": None}
             return httpx.Response(200, content=json.dumps(_body).encode(),
@@ -1029,7 +1047,9 @@ def _route_request(request):
             return httpx.Response(200, content=json.dumps({"collections": [
                 _COLLECTION_RESPONSE,
                 {"name": "product-catalog-snapshot", "status": "Initializing",
-                 "environment": "us-east1-gcp"}]}).encode(),
+                 "environment": "us-east1-gcp"}],
+                "incompatible_collections": [
+                    _incompatible("name", "archive-2025", "Collection")]}).encode(),
                                   headers={"content-type": "application/json"})
         if method == "DELETE":
             return httpx.Response(204, content=b"",
