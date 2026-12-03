@@ -2,14 +2,15 @@
 
 From 11.0, `ApiError` and its subclasses carry the API's error object as flat
 attributes: `code`, `reason` and `details`, next to `message`, `status_code`,
-`request_id`, `headers` and `body`. The API sends `reason` and `details` on API
-version 2026-10 and later, for some errors.
+`request_id`, `headers` and `body`. The API sends `reason` and `details` for some
+errors: control-plane errors carry them on API version 2026-10 and later, and index
+data-plane errors on any API version.
 
 ## `reason` is the server's reason, not the HTTP phrase
 
 In 10.x, `exc.reason` held the HTTP reason phrase, such as `"Bad Request"`. From
 11.0 it holds the server's `error.reason`, such as `"TOO_MANY_DOCUMENTS"`, and is
-`None` when the server sends none. That includes every error on API version
+`None` when the server sends none, as on every control-plane error at API version
 2026-07. If you logged the phrase, build it from the status code:
 
 ```python
@@ -53,7 +54,8 @@ except ApiError as exc:
 ## New: `details` and `typed_details`
 
 `exc.details` is the dict of machine-readable facts that goes with `reason`, or
-`None`. `exc.typed_details` returns an `ErrorDetails`, which reads the documented
+`None`. It holds only a JSON object; a `details` value of another shape, such as a
+list or a string, reads `None` and stays in `exc.body["error"]["details"]`. `exc.typed_details` returns an `ErrorDetails`, which reads the documented
 keys as typed attributes; a key that is missing or of the wrong type reads `None`.
 `ErrorReason` names the reasons the API documents, such as
 `NAMESPACE_TARGETED_BY_ALIAS`, except those of the namespace-alias endpoints; its

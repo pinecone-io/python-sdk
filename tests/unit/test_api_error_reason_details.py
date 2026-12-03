@@ -401,12 +401,31 @@ class TestAbsentFieldsReadAsNone:
     def test_reason_not_a_nonempty_string(self, reason: Any) -> None:
         assert _raise(400, _body(reason=reason)).reason is None
 
-    @pytest.mark.parametrize("details", ["text", [1], 3, None])
-    def test_details_not_an_object(self, details: Any) -> None:
+    @pytest.mark.parametrize(
+        "details", ["text", [1], [{"field": "a"}, {"field": "b"}], 3, True, None]
+    )
+    def test_details_not_an_object_stays_in_body(self, details: Any) -> None:
         exc = _raise(400, _body(reason="TOO_MANY_DOCUMENTS", details=details))
         assert exc.reason == "TOO_MANY_DOCUMENTS"
         assert exc.details is None
         assert exc.typed_details is None
+        assert exc.body is not None
+        assert exc.body["error"]["details"] == details
+
+    def test_empty_message_keeps_code(self) -> None:
+        exc = _raise(
+            400,
+            _body(message="", reason="FIELD_REQUIRED", details={"field_path": "x"}),
+        )
+        assert exc.code == "INVALID_ARGUMENT"
+        assert exc.error_code == "INVALID_ARGUMENT"
+        assert exc.reason == "FIELD_REQUIRED"
+        assert exc.details == {"field_path": "x"}
+        assert str(exc).startswith("[400 INVALID_ARGUMENT] ")
+
+    def test_missing_message_keeps_code(self) -> None:
+        exc = _raise(400, {"error": {"code": "INVALID_ARGUMENT"}})
+        assert exc.code == "INVALID_ARGUMENT"
 
     def test_constructed_without_new_kwargs(self) -> None:
         exc = ApiError("bad", 400, code="INVALID_ARGUMENT")

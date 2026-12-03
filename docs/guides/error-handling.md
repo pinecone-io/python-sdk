@@ -145,8 +145,8 @@ API's error object:
 | `body` | `dict \| None` | The parsed JSON response body, or `None` when the body was not JSON |
 | `headers` | `dict \| None` | Response headers |
 | `code` | `str \| None` | The server's machine-readable error code, when the body carries one |
-| `reason` | `str \| None` | The exact cause, such as `"TOO_MANY_DOCUMENTS"`, when the server names one (API version 2026-10 and later, and only some errors) |
-| `details` | `dict \| None` | Machine-readable facts that go with `reason`, when the server sends them |
+| `reason` | `str \| None` | The exact cause, such as `"TOO_MANY_DOCUMENTS"`, when the server names one; only some errors do |
+| `details` | `dict \| None` | Machine-readable facts that go with `reason`, when the server sends them as a JSON object. Any other shape, such as a list, reads `None` and stays in `body["error"]["details"]` |
 | `typed_details` | `ErrorDetails \| None` | The documented keys of `details` as typed attributes; `None` when there are no details |
 | `request_id` | `str \| None` | Request ID, for correlating with Pinecone support |
 
@@ -220,13 +220,14 @@ absent, negative, or an HTTP-date, which the SDK does not parse.
 
 ## Retry It, or Give Up
 
-Whether an exception is worth a second attempt is a property of the class, not of
-the call site:
+Whether an exception is worth a second attempt depends on its class, and for
+`RateLimitError` on its `reason`, not on the call site:
 
 | Class | Retry by hand? |
 |-------|----------------|
 | `PineconeConnectionError`, `PineconeTimeoutError` | Yes, but the write may already have landed |
-| `RateLimitError` | Yes, after `retry_after` if it is set |
+| `RateLimitError` with `reason` `MONTHLY_LIMIT_EXCEEDED` | No. It keeps failing until the monthly limit resets or the plan changes |
+| `RateLimitError` with any other `reason`, or none | Yes, after `retry_after` if it is set |
 | `ServiceError` | Yes |
 | `FailedPreconditionError` | Yes, once you satisfy the precondition; `message` names what is in the way |
 | `PayloadTooLargeError` | Only after shrinking the request; a bare retry answers 413 again |

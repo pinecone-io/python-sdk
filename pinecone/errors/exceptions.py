@@ -72,7 +72,7 @@ class ErrorReason(str, Enum):
 
     Attributes:
         RESOURCE_INCOMPATIBLE_WITH_API_VERSION: With error code
-            ``FAILED_PRECONDITION`` and status ``412``, when a call names an
+            ``FAILED_PRECONDITION`` (:class:`FailedPreconditionError`), when a call names an
             index, collection, backup, or restore job that uses features the
             SDK's API version can't represent. Retrying with the same API
             version fails. :attr:`ApiError.typed_details` carries
@@ -91,16 +91,19 @@ class ErrorReason(str, Enum):
             limit for the current month was hit; retrying fails until the limit
             resets or the plan changes. Embedding limits set it today, with
             ``field`` and ``model``.
-        NAME_IN_USE_BY_ALIAS: With status ``409``, when creating a namespace,
+        NAME_IN_USE_BY_ALIAS: With error code ``ALREADY_EXISTS``
+            (:class:`ConflictError`), when creating a namespace,
             or an upsert that would create one, uses a name a namespace alias
             already holds. Write to the alias's target namespace instead.
-        NAMESPACE_TARGETED_BY_ALIAS: With error code ``FAILED_PRECONDITION``,
-            when deleting a namespace that one or more aliases point at.
-            Repoint or delete those aliases first.
-        NAMESPACE_OPERATION_ON_ALIAS: With status ``400``, when describing or
+        NAMESPACE_TARGETED_BY_ALIAS: With error code ``FAILED_PRECONDITION``
+            (:class:`FailedPreconditionError`), when deleting a namespace that
+            one or more aliases point at. Repoint or delete those aliases first.
+        NAMESPACE_OPERATION_ON_ALIAS: With error code ``FAILED_PRECONDITION``
+            (:class:`FailedPreconditionError`), when describing or
             deleting a namespace by a name that belongs to an alias. Use the
             namespace-alias operations for aliases.
-        WRITE_TO_ALIAS: With status ``400``, when a delete or update addresses
+        WRITE_TO_ALIAS: With error code ``FAILED_PRECONDITION``
+            (:class:`FailedPreconditionError`), when a delete or update addresses
             a namespace alias. Writes must address a namespace directly.
     """
 
@@ -222,12 +225,14 @@ class ApiError(PineconeError):
     The attributes mirror the API's error object. ``status_code`` says which
     class of failure it was, and ``code`` is the server's error code, such as
     ``"INVALID_ARGUMENT"``. ``reason`` names the exact cause, such as
-    ``"TOO_MANY_DOCUMENTS"``, when the server names one: only some errors set
-    it, and only on API version 2026-10 and later, so it is ``None``
-    otherwise. New reasons may be added; treat one you don't recognize as if
-    it were ``None`` and act on ``code``. ``details`` is the dict of
-    machine-readable facts that goes with the reason, or ``None``;
+    ``"TOO_MANY_DOCUMENTS"``, when the server names one. Only some errors set
+    it, so it is often ``None``. New reasons may be added; treat one you don't
+    recognize as if it were ``None`` and act on ``code``. ``details`` is the
+    dict of machine-readable facts that goes with the reason, or ``None``;
     :attr:`typed_details` reads its documented keys as typed attributes.
+    ``details`` holds only a JSON object. When the server sends another shape,
+    such as a list or a string, ``details`` is ``None`` and the value stays in
+    ``body["error"]["details"]``.
     Branch on ``code`` and ``reason``, never on the message text.
 
     ``body`` is the parsed JSON response. ``str(exc)`` renders the status,

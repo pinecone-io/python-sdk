@@ -834,32 +834,34 @@ def _is_rpc_status_failed_precondition(body: Any) -> bool:
 
 def _extract_message_and_error_code(body: Any, response: httpx.Response) -> tuple[str, str | None]:
     try:
+        error_code: str | None = None
         if isinstance(body, dict):
             error_obj = body.get("error")
             if isinstance(error_obj, dict):
                 msg = error_obj.get("message")
                 code = error_obj.get("code")
+                if isinstance(code, str):
+                    error_code = code
                 if isinstance(msg, str) and msg:
-                    return msg, (code if isinstance(code, str) else None)
+                    return msg, error_code
             for key in ("message", "detail", "description"):
                 val = body.get(key)
                 if isinstance(val, str) and val:
-                    code_name = (
-                        _rpc_status_code_name(body.get("code")) if key == "message" else None
-                    )
-                    return val, code_name
+                    if error_code is None and key == "message":
+                        error_code = _rpc_status_code_name(body.get("code"))
+                    return val, error_code
 
         raw = response.text.strip()
         if raw:
             if len(raw) > _TEXT_BODY_MAX_LEN:
                 raw = raw[:_TEXT_BODY_MAX_LEN] + "... (truncated)"
-            return raw, None
+            return raw, error_code
 
         reason = response.reason_phrase
         if reason:
-            return reason, None
+            return reason, error_code
 
-        return "", None
+        return "", error_code
     except Exception:
         return "", None
 
