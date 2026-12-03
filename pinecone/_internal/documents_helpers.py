@@ -13,6 +13,9 @@ context) the models cannot see.
 
 from __future__ import annotations
 
+import datetime
+import decimal
+import uuid
 import warnings
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
@@ -34,6 +37,18 @@ from pinecone.models.documents.score_by import DocumentScoringMethod
 from pinecone.utils.filter_builder import Condition
 
 _MAX_DOCUMENTS_PER_REQUEST = 1000
+
+_PASSTHROUGH_TYPES = (
+    decimal.Decimal,
+    datetime.datetime,
+    datetime.date,
+    datetime.time,
+    datetime.timedelta,
+    uuid.UUID,
+    bytes,
+    bytearray,
+    memoryview,
+)
 
 _EXACT_FLOAT_INT_LIMIT = 2**53
 _PRECISION_WALK_MAX_DEPTH = 256
@@ -104,6 +119,19 @@ def _to_wire_fields(item: dict[str, Any]) -> dict[str, Any]:
         key: msgspec.to_builtins(value) if isinstance(value, msgspec.Struct) else value
         for key, value in item.items()
     }
+
+
+def _to_builtins(request: msgspec.Struct) -> dict[str, Any]:
+    """Return *request* as a plain dict, leaving caller values for the JSON encoder.
+
+    ``msgspec.to_builtins`` would turn a ``Decimal`` or ``bytes`` into a string,
+    so a number would be stored, or filtered on, as text. Passing those types
+    through untouched lets the request encoder handle them exactly as it does
+    on ``upsert``: refuse ``Decimal`` and ``bytes`` with the field's path, and
+    encode ``datetime``/``date``/``time``/``UUID`` the same way.
+    """
+    body: dict[str, Any] = msgspec.to_builtins(request, builtin_types=_PASSTHROUGH_TYPES)
+    return body
 
 
 def _encode_document_namespace(namespace: str) -> str:
@@ -308,8 +336,7 @@ def _build_search_documents_body(
         raise PineconeTypeError(str(exc)) from exc
     except (ValueError, msgspec.ValidationError) as exc:
         raise ValidationError(str(exc)) from exc
-    body: dict[str, Any] = msgspec.to_builtins(request)
-    return body
+    return _to_builtins(request)
 
 
 def _build_fetch_documents_body(
@@ -343,8 +370,7 @@ def _build_fetch_documents_body(
         raise PineconeTypeError(str(exc)) from exc
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
-    body: dict[str, Any] = msgspec.to_builtins(request)
-    return body
+    return _to_builtins(request)
 
 
 def _build_delete_documents_body(
@@ -370,8 +396,7 @@ def _build_delete_documents_body(
         )
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
-    body: dict[str, Any] = msgspec.to_builtins(request)
-    return body
+    return _to_builtins(request)
 
 
 def _build_update_documents_body(
@@ -405,7 +430,7 @@ def _build_update_documents_body(
         )
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
-    body: dict[str, Any] = msgspec.to_builtins(request)
+    body = _to_builtins(request)
     if normalized is not None:
         _warn_on_imprecise_integers(normalized, "documents")
     if set_fields is not None:
@@ -438,5 +463,4 @@ def _build_list_documents_body(
         raise PineconeTypeError(str(exc)) from exc
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
-    body: dict[str, Any] = msgspec.to_builtins(request)
-    return body
+    return _to_builtins(request)
