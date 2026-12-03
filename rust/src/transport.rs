@@ -285,21 +285,77 @@ impl tonic::service::Interceptor for MetadataInterceptor {
     }
 }
 
-/// Map a gRPC status code to the HTTP-ish status code used by ApiError subclasses.
+/// Map a gRPC status code to the HTTP status its ApiError subclass carries.
 ///
-/// Only codes whose corresponding Python exception is an ApiError subclass should
-/// appear here. Codes that map to PineconeError subclasses without status_code
-/// (PineconeTimeoutError, PineconeConnectionError) must return None.
+/// The statuses follow the gRPC-to-HTTP mapping a gateway such as Envoy applies, so
+/// a gRPC error and the same error over REST carry the same status_code. The one
+/// exception is FailedPrecondition, which keeps 412 to match FailedPreconditionError;
+/// the gateway sends it over REST as 400, and the REST client raises
+/// FailedPreconditionError with status_code 400 for it, so the class matches.
+/// Codes that map to PineconeError subclasses without status_code
+/// (PineconeTimeoutError, PineconeConnectionError) return None; so does a Cancelled
+/// status that is a client-side timeout, which `status_to_py_err` checks first.
 fn grpc_code_to_http_status(code: tonic::Code) -> Option<i32> {
     match code {
         tonic::Code::NotFound => Some(404),
-        tonic::Code::AlreadyExists => Some(409),
+        tonic::Code::AlreadyExists | tonic::Code::Aborted => Some(409),
         tonic::Code::Unauthenticated => Some(401),
         tonic::Code::PermissionDenied => Some(403),
-        tonic::Code::Internal | tonic::Code::Unknown => Some(500),
-        tonic::Code::InvalidArgument => Some(400),
+        tonic::Code::Internal | tonic::Code::Unknown | tonic::Code::DataLoss => Some(500),
+        tonic::Code::Unimplemented => Some(501),
+        tonic::Code::InvalidArgument | tonic::Code::OutOfRange => Some(400),
+        tonic::Code::FailedPrecondition => Some(412),
         tonic::Code::ResourceExhausted => Some(429),
+        tonic::Code::Cancelled => Some(499),
         _ => None,
+    }
+}
+
+#[derive(Clone, PartialEq, prost::Message)]
+struct RpcStatus {
+    #[prost(int32, tag = "1")]
+    code: i32,
+    #[prost(string, tag = "2")]
+    message: String,
+    #[prost(message, repeated, tag = "3")]
+    details: Vec<prost_types::Any>,
+}
+
+#[derive(Clone, PartialEq, prost::Message)]
+struct RpcErrorInfo {
+    #[prost(string, tag = "1")]
+    reason: String,
+    #[prost(string, tag = "2")]
+    domain: String,
+    #[prost(map = "string, string", tag = "3")]
+    metadata: std::collections::HashMap<String, String>,
+}
+
+const ERROR_INFO_TYPE_URL: &str = "type.googleapis.com/google.rpc.ErrorInfo";
+
+/// The reason and metadata of the first `google.rpc.ErrorInfo` in the status's
+/// `grpc-status-details-bin`, each `None` when absent or empty.
+fn status_error_info(
+    status: &tonic::Status,
+) -> (
+    Option<String>,
+    Option<std::collections::HashMap<String, String>>,
+) {
+    use prost::Message as _;
+    let info = RpcStatus::decode(status.details())
+        .ok()
+        .and_then(|s| {
+            s.details
+                .into_iter()
+                .find(|any| any.type_url == ERROR_INFO_TYPE_URL)
+        })
+        .and_then(|any| RpcErrorInfo::decode(any.value.as_slice()).ok());
+    match info {
+        Some(info) => (
+            Some(info.reason).filter(|r| !r.is_empty()),
+            Some(info.metadata).filter(|m| !m.is_empty()),
+        ),
+        None => (None, None),
     }
 }
 
@@ -307,19 +363,27 @@ fn grpc_code_to_http_status(code: tonic::Code) -> Option<i32> {
 ///
 /// Maps tonic status codes to the Pinecone Python exception hierarchy:
 ///   - NotFound          → pinecone.errors.NotFoundError        (404)
-///   - AlreadyExists     → pinecone.errors.ConflictError        (409)
+///   - AlreadyExists/Aborted → pinecone.errors.ConflictError    (409)
 ///   - Unauthenticated   → pinecone.errors.UnauthorizedError    (401)
 ///   - PermissionDenied  → pinecone.errors.ForbiddenError       (403)
-///   - Internal/Unknown  → pinecone.errors.ServiceError         (500)
-///   - InvalidArgument   → pinecone.errors.ApiError             (400)
-///   - ResourceExhausted → pinecone.errors.ApiError             (429)
+///   - Internal/Unknown/DataLoss → pinecone.errors.ServiceError (500)
+///   - Unimplemented     → pinecone.errors.ServiceError         (501)
+///   - InvalidArgument/OutOfRange → pinecone.errors.ApiError    (400)
+///   - FailedPrecondition → pinecone.errors.FailedPreconditionError (412)
+///   - ResourceExhausted → pinecone.errors.RateLimitError       (429)
+///   - Cancelled         → pinecone.errors.ApiError             (499)
 ///   - DeadlineExceeded  → pinecone.errors.PineconeTimeoutError (no status_code)
 ///   - Cancelled("Timeout expired") → pinecone.errors.PineconeTimeoutError (no status_code)
 ///   - Unavailable       → pinecone.errors.PineconeConnectionError (no status_code)
-///   - All others        → pinecone.errors.PineconeError        (no status_code)
+///   - Ok (never an error) → pinecone.errors.PineconeError      (no status_code)
+///
+/// Each ApiError class is the one the REST client raises for the same HTTP status,
+/// so a caller sees the same class on either transport.
 ///
 /// For ApiError subclasses the exception is constructed with:
-///   (message,) positional + {status_code, body, error_code, request_id} kwargs.
+///   (message,) positional + {status_code, body, code, request_id} kwargs,
+///   plus reason and details when the status carries a
+///   `google.rpc.ErrorInfo` (left out otherwise, so they read as None).
 /// For non-ApiError subclasses only (message,) is passed. A PineconeConnectionError
 /// also gets `grpc_status = "UNAVAILABLE"` and, when the status wraps a transport
 /// error, a builtin `ConnectionError` naming that error as its `__cause__`.
@@ -329,10 +393,11 @@ fn grpc_code_to_http_status(code: tonic::Code) -> Option<i32> {
 /// those fields. The function never panics; every fallible step uses .ok() or match.
 fn status_to_py_err(status: tonic::Status) -> PyErr {
     let code = status.code();
-    // Use the raw status message as the user-facing text; the structured error_code
+    // Use the raw status message as the user-facing text; the structured code
     // field carries the gRPC code name so the "gRPC NOT_FOUND: " prefix is no longer needed.
     let msg = status.message().to_string();
     let error_code = grpc_code_name(code);
+    let (error_reason, error_details) = status_error_info(&status);
 
     // Extract request_id from gRPC trailers; try both header names for parity with REST.
     let request_id: Option<String> = status
@@ -356,21 +421,29 @@ fn status_to_py_err(status: tonic::Status) -> PyErr {
         };
 
         // Determine which exception class to raise.
-        // ApiError subclasses (those with an http_status) accept status_code/body/error_code/request_id.
+        // ApiError subclasses (those with an http_status) accept status_code/body/code/request_id.
         // Non-ApiError subclasses (PineconeTimeoutError, PineconeConnectionError, PineconeError)
         // accept only message.
+        // tonic converts per-request timeout expiry (req.set_timeout) via TimeoutExpired
+        // into Status::cancelled("Timeout expired") rather than DeadlineExceeded.
+        let is_client_timeout = code == tonic::Code::Cancelled && msg == "Timeout expired";
         let exc_class_name = match code {
             tonic::Code::NotFound => "NotFoundError",
-            tonic::Code::AlreadyExists => "ConflictError",
+            tonic::Code::AlreadyExists | tonic::Code::Aborted => "ConflictError",
             tonic::Code::Unauthenticated => "UnauthorizedError",
             tonic::Code::PermissionDenied => "ForbiddenError",
+            tonic::Code::FailedPrecondition => "FailedPreconditionError",
+            tonic::Code::ResourceExhausted => "RateLimitError",
             tonic::Code::DeadlineExceeded => "PineconeTimeoutError",
-            // tonic converts per-request timeout expiry (req.set_timeout) via TimeoutExpired
-            // into Status::cancelled("Timeout expired") rather than DeadlineExceeded.
-            tonic::Code::Cancelled if msg == "Timeout expired" => "PineconeTimeoutError",
+            tonic::Code::Cancelled if is_client_timeout => "PineconeTimeoutError",
             tonic::Code::Unavailable => "PineconeConnectionError",
-            tonic::Code::Internal | tonic::Code::Unknown => "ServiceError",
-            tonic::Code::InvalidArgument | tonic::Code::ResourceExhausted => "ApiError",
+            tonic::Code::Internal
+            | tonic::Code::Unknown
+            | tonic::Code::DataLoss
+            | tonic::Code::Unimplemented => "ServiceError",
+            tonic::Code::InvalidArgument | tonic::Code::OutOfRange | tonic::Code::Cancelled => {
+                "ApiError"
+            }
             _ => "PineconeError",
         };
 
@@ -379,7 +452,12 @@ fn status_to_py_err(status: tonic::Status) -> PyErr {
             Err(_) => return PyRuntimeError::new_err(msg),
         };
 
-        let exc_instance = if let Some(http_status) = grpc_code_to_http_status(code) {
+        let http_status = if is_client_timeout {
+            None
+        } else {
+            grpc_code_to_http_status(code)
+        };
+        let exc_instance = if let Some(http_status) = http_status {
             // ApiError subclass: synthesize body and pass structured kwargs.
             // Body construction is best-effort; if it fails we still raise the typed exception.
             let body_opt: Option<pyo3::Bound<'_, PyDict>> =
@@ -387,6 +465,12 @@ fn status_to_py_err(status: tonic::Status) -> PyErr {
                     let inner = PyDict::new(py);
                     inner.set_item("code", error_code)?;
                     inner.set_item("message", &msg)?;
+                    if let Some(ref reason) = error_reason {
+                        inner.set_item("reason", reason)?;
+                    }
+                    if let Some(ref details) = error_details {
+                        inner.set_item("details", details)?;
+                    }
                     let outer = PyDict::new(py);
                     outer.set_item("error", inner)?;
                     Ok(outer)
@@ -395,12 +479,18 @@ fn status_to_py_err(status: tonic::Status) -> PyErr {
 
             let kwargs = PyDict::new(py);
             let _ = kwargs.set_item("status_code", http_status);
-            let _ = kwargs.set_item("error_code", error_code);
+            let _ = kwargs.set_item("code", error_code);
             if let Some(ref body) = body_opt {
                 let _ = kwargs.set_item("body", body);
             }
             if let Some(ref rid) = request_id {
                 let _ = kwargs.set_item("request_id", rid.as_str());
+            }
+            if let Some(ref reason) = error_reason {
+                let _ = kwargs.set_item("reason", reason);
+            }
+            if let Some(ref details) = error_details {
+                let _ = kwargs.set_item("details", details);
             }
             // Fall back to positional-only construction if kwargs call fails.
             exc_class
@@ -2254,6 +2344,10 @@ mod tests {
             grpc_code_to_http_status(tonic::Code::ResourceExhausted),
             Some(429)
         );
+        assert_eq!(
+            grpc_code_to_http_status(tonic::Code::FailedPrecondition),
+            Some(412)
+        );
     }
 
     #[test]
@@ -2265,12 +2359,23 @@ mod tests {
         );
         assert_eq!(grpc_code_to_http_status(tonic::Code::Unavailable), None);
         assert_eq!(grpc_code_to_http_status(tonic::Code::Ok), None);
-        assert_eq!(grpc_code_to_http_status(tonic::Code::Cancelled), None);
+    }
+
+    #[test]
+    fn grpc_code_to_http_status_matches_the_rest_status_for_the_same_error() {
+        assert_eq!(grpc_code_to_http_status(tonic::Code::Aborted), Some(409));
+        assert_eq!(grpc_code_to_http_status(tonic::Code::OutOfRange), Some(400));
+        assert_eq!(
+            grpc_code_to_http_status(tonic::Code::Unimplemented),
+            Some(501)
+        );
+        assert_eq!(grpc_code_to_http_status(tonic::Code::DataLoss), Some(500));
+        assert_eq!(grpc_code_to_http_status(tonic::Code::Cancelled), Some(499));
     }
 
     #[test]
     fn grpc_code_name_is_used_as_error_code() {
-        // Verify grpc_code_name returns the string that becomes error_code in exceptions.
+        // Verify grpc_code_name returns the string that becomes code in exceptions.
         assert_eq!(grpc_code_name(tonic::Code::NotFound), "NOT_FOUND");
         assert_eq!(
             grpc_code_name(tonic::Code::InvalidArgument),
@@ -2609,6 +2714,7 @@ class _Recorded(Exception):
 for _name in (
     'ApiError', 'NotFoundError', 'ConflictError', 'UnauthorizedError', 'ForbiddenError',
     'ServiceError', 'PineconeError', 'PineconeTimeoutError', 'PineconeConnectionError',
+    'FailedPreconditionError', 'RateLimitError',
 ):
     globals()[_name] = type(_name, (_Recorded,), {})
 ";
@@ -2673,7 +2779,7 @@ for _name in (
                 "body".to_string(),
                 format!("{{'error': {{'code': '{code}', 'message': '{msg}'}}}}"),
             ),
-            ("error_code".to_string(), format!("'{code}'")),
+            ("code".to_string(), format!("'{code}'")),
             ("status_code".to_string(), status_code.to_string()),
         ]
     }
@@ -2709,11 +2815,27 @@ for _name in (
                 "INVALID_ARGUMENT",
             ),
             (
+                tonic::Code::FailedPrecondition,
+                "FailedPreconditionError",
+                412,
+                "FAILED_PRECONDITION",
+            ),
+            (
                 tonic::Code::ResourceExhausted,
-                "ApiError",
+                "RateLimitError",
                 429,
                 "RESOURCE_EXHAUSTED",
             ),
+            (tonic::Code::Aborted, "ConflictError", 409, "ABORTED"),
+            (tonic::Code::OutOfRange, "ApiError", 400, "OUT_OF_RANGE"),
+            (
+                tonic::Code::Unimplemented,
+                "ServiceError",
+                501,
+                "UNIMPLEMENTED",
+            ),
+            (tonic::Code::DataLoss, "ServiceError", 500, "DATA_LOSS"),
+            (tonic::Code::Cancelled, "ApiError", 499, "CANCELLED"),
         ];
         for (code, class_name, status_code, code_name) in cases {
             let mapped = map_status(tonic::Status::new(code, "boom"));
@@ -2753,6 +2875,188 @@ for _name in (
         assert_eq!(mapped.kwargs, expected);
     }
 
+    fn status_with_error_info(
+        code: tonic::Code,
+        msg: &str,
+        info: Option<RpcErrorInfo>,
+        type_url: &str,
+    ) -> tonic::Status {
+        use prost::Message as _;
+        let details = info
+            .map(|info| {
+                vec![prost_types::Any {
+                    type_url: type_url.to_string(),
+                    value: info.encode_to_vec(),
+                }]
+            })
+            .unwrap_or_default();
+        let rpc = RpcStatus {
+            code: code as i32,
+            message: msg.to_string(),
+            details,
+        };
+        tonic::Status::with_details(code, msg, tonic::codegen::Bytes::from(rpc.encode_to_vec()))
+    }
+
+    #[test]
+    fn status_to_py_err_passes_error_info_reason_and_metadata() {
+        let info = RpcErrorInfo {
+            reason: "NAME_IN_USE_BY_ALIAS".to_string(),
+            domain: "pinecone.io".to_string(),
+            metadata: [
+                ("alias_name".to_string(), "films".to_string()),
+                ("target_namespace".to_string(), "movies".to_string()),
+            ]
+            .into(),
+        };
+        let mapped = map_status(status_with_error_info(
+            tonic::Code::AlreadyExists,
+            "taken",
+            Some(info),
+            ERROR_INFO_TYPE_URL,
+        ));
+        assert_eq!(mapped.class_name, "ConflictError");
+        let details: std::collections::HashMap<String, String> = mapped
+            .kwargs
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        assert_eq!(details["code"], "'ALREADY_EXISTS'");
+        assert_eq!(details["reason"], "'NAME_IN_USE_BY_ALIAS'");
+        assert_eq!(details["status_code"], "409");
+        assert!(details["details"].contains("'alias_name': 'films'"));
+        assert!(details["details"].contains("'target_namespace': 'movies'"));
+        assert!(details["body"].contains("'reason': 'NAME_IN_USE_BY_ALIAS'"));
+    }
+
+    #[test]
+    fn status_to_py_err_maps_failed_precondition_with_error_info() {
+        let info = RpcErrorInfo {
+            reason: "NAMESPACE_TARGETED_BY_ALIAS".to_string(),
+            domain: "pinecone.io".to_string(),
+            metadata: [("namespace".to_string(), "movies".to_string())].into(),
+        };
+        let mapped = map_status(status_with_error_info(
+            tonic::Code::FailedPrecondition,
+            "aliased",
+            Some(info),
+            ERROR_INFO_TYPE_URL,
+        ));
+        assert_eq!(mapped.class_name, "FailedPreconditionError");
+        assert_eq!(mapped.args, vec!["aliased".to_string()]);
+        let mut expected = vec![
+            (
+                "body".to_string(),
+                "{'error': {'code': 'FAILED_PRECONDITION', 'message': 'aliased', \
+                 'reason': 'NAMESPACE_TARGETED_BY_ALIAS', 'details': {'namespace': 'movies'}}}"
+                    .to_string(),
+            ),
+            ("code".to_string(), "'FAILED_PRECONDITION'".to_string()),
+            ("details".to_string(), "{'namespace': 'movies'}".to_string()),
+            (
+                "reason".to_string(),
+                "'NAMESPACE_TARGETED_BY_ALIAS'".to_string(),
+            ),
+            ("status_code".to_string(), "412".to_string()),
+        ];
+        expected.sort();
+        assert_eq!(mapped.kwargs, expected);
+    }
+
+    #[test]
+    fn status_to_py_err_keeps_error_info_on_every_api_error_code() {
+        let codes = [
+            tonic::Code::NotFound,
+            tonic::Code::AlreadyExists,
+            tonic::Code::Aborted,
+            tonic::Code::Unauthenticated,
+            tonic::Code::PermissionDenied,
+            tonic::Code::Internal,
+            tonic::Code::Unknown,
+            tonic::Code::DataLoss,
+            tonic::Code::Unimplemented,
+            tonic::Code::InvalidArgument,
+            tonic::Code::OutOfRange,
+            tonic::Code::FailedPrecondition,
+            tonic::Code::ResourceExhausted,
+            tonic::Code::Cancelled,
+        ];
+        for code in codes {
+            let info = RpcErrorInfo {
+                reason: "SOME_REASON".to_string(),
+                domain: "pinecone.io".to_string(),
+                metadata: [("limit".to_string(), "100".to_string())].into(),
+            };
+            let mapped = map_status(status_with_error_info(
+                code,
+                "boom",
+                Some(info),
+                ERROR_INFO_TYPE_URL,
+            ));
+            let kwargs: std::collections::HashMap<String, String> =
+                mapped.kwargs.into_iter().collect();
+            assert_eq!(kwargs["reason"], "'SOME_REASON'", "{code:?}");
+            assert_eq!(kwargs["details"], "{'limit': '100'}", "{code:?}");
+            assert_eq!(
+                kwargs["code"],
+                format!("'{}'", grpc_code_name(code)),
+                "{code:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn status_to_py_err_leaves_out_reason_without_error_info() {
+        let empty_metadata = RpcErrorInfo {
+            reason: "INVALID_NAME".to_string(),
+            domain: "pinecone.io".to_string(),
+            metadata: Default::default(),
+        };
+        let mapped = map_status(status_with_error_info(
+            tonic::Code::InvalidArgument,
+            "bad",
+            Some(empty_metadata),
+            ERROR_INFO_TYPE_URL,
+        ));
+        let mut expected = vec![
+            (
+                "body".to_string(),
+                "{'error': {'code': 'INVALID_ARGUMENT', 'message': 'bad', 'reason': 'INVALID_NAME'}}"
+                    .to_string(),
+            ),
+            ("code".to_string(), "'INVALID_ARGUMENT'".to_string()),
+            ("reason".to_string(), "'INVALID_NAME'".to_string()),
+            ("status_code".to_string(), "400".to_string()),
+        ];
+        expected.sort();
+        assert_eq!(mapped.kwargs, expected);
+
+        let cases = [
+            status_with_error_info(tonic::Code::InvalidArgument, "bad", None, ""),
+            status_with_error_info(
+                tonic::Code::InvalidArgument,
+                "bad",
+                Some(RpcErrorInfo {
+                    reason: "OTHER".to_string(),
+                    ..Default::default()
+                }),
+                "type.googleapis.com/google.rpc.BadRequest",
+            ),
+            tonic::Status::with_details(
+                tonic::Code::InvalidArgument,
+                "bad",
+                tonic::codegen::Bytes::from_static(b"\xff\xff not protobuf"),
+            ),
+        ];
+        for status in cases {
+            let mapped = map_status(status);
+            assert_eq!(
+                mapped.kwargs,
+                api_error_kwargs(400, "INVALID_ARGUMENT", "bad")
+            );
+        }
+    }
+
     #[test]
     fn status_to_py_err_maps_other_codes_with_message_only() {
         let cases = [
@@ -2764,16 +3068,10 @@ for _name in (
                 tonic::Status::cancelled("Timeout expired"),
                 "PineconeTimeoutError",
             ),
-            (tonic::Status::cancelled("caller gave up"), "PineconeError"),
             (
                 tonic::Status::unavailable("down"),
                 "PineconeConnectionError",
             ),
-            (tonic::Status::failed_precondition("nope"), "PineconeError"),
-            (tonic::Status::aborted("conflict"), "PineconeError"),
-            (tonic::Status::out_of_range("far"), "PineconeError"),
-            (tonic::Status::unimplemented("later"), "PineconeError"),
-            (tonic::Status::data_loss("gone"), "PineconeError"),
         ];
         for (status, class_name) in cases {
             let msg = status.message().to_string();

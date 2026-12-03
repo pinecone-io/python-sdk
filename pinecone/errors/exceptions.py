@@ -8,6 +8,8 @@ could not decode. All of them derive from :class:`PineconeError`.
 
 from __future__ import annotations
 
+from enum import Enum
+
 TYPE_CHECKING = False
 
 if TYPE_CHECKING:
@@ -58,6 +60,157 @@ def _restore_error(cls: type[PineconeError], args: tuple[Any, ...]) -> PineconeE
     return error
 
 
+class ErrorReason(str, Enum):
+    """Reasons the 2026-10 API documents for :attr:`ApiError.reason`.
+
+    Each member is a ``str``, so ``exc.reason == ErrorReason.TOO_MANY_DOCUMENTS``
+    compares the plain string the server sent. ``reason`` itself stays a
+    ``str``, and this enum doesn't name every reason: the namespace-alias
+    endpoints document more, and new reasons may be added. Compare ``reason``
+    to a plain string for any reason not listed here, and treat one you don't
+    recognize as if ``reason`` were ``None`` and act on ``code``.
+
+    Attributes:
+        RESOURCE_INCOMPATIBLE_WITH_API_VERSION: With error code
+            ``FAILED_PRECONDITION`` and status ``412``, when a call names an
+            index, collection, backup, or restore job that uses features the
+            SDK's API version can't represent. Retrying with the same API
+            version fails. :attr:`ApiError.typed_details` carries
+            ``api_version``, ``minimum_api_version``, and
+            ``preview_api_version``; when both version keys are absent, no
+            public API version can act on the resource yet.
+        TOO_MANY_DOCUMENTS: With error code ``INVALID_ARGUMENT``, when a
+            documents request sends more documents than the operation takes.
+            ``limit_documents`` and ``actual_documents`` give the limit and the
+            count sent.
+        RATE_LIMIT_EXCEEDED: With error code ``RESOURCE_EXHAUSTED``, when a
+            per-second or per-minute limit was hit; the same request can
+            succeed after backing off. Embedding limits set it today, with
+            ``field`` and ``model``.
+        MONTHLY_LIMIT_EXCEEDED: With error code ``RESOURCE_EXHAUSTED``, when a
+            limit for the current month was hit; retrying fails until the limit
+            resets or the plan changes. Embedding limits set it today, with
+            ``field`` and ``model``.
+        NAME_IN_USE_BY_ALIAS: With status ``409``, when creating a namespace,
+            or an upsert that would create one, uses a name a namespace alias
+            already holds. Write to the alias's target namespace instead.
+        NAMESPACE_TARGETED_BY_ALIAS: With error code ``FAILED_PRECONDITION``,
+            when deleting a namespace that one or more aliases point at.
+            Repoint or delete those aliases first.
+        NAMESPACE_OPERATION_ON_ALIAS: With status ``400``, when describing or
+            deleting a namespace by a name that belongs to an alias. Use the
+            namespace-alias operations for aliases.
+        WRITE_TO_ALIAS: With status ``400``, when a delete or update addresses
+            a namespace alias. Writes must address a namespace directly.
+    """
+
+    RESOURCE_INCOMPATIBLE_WITH_API_VERSION = "RESOURCE_INCOMPATIBLE_WITH_API_VERSION"
+    TOO_MANY_DOCUMENTS = "TOO_MANY_DOCUMENTS"
+    RATE_LIMIT_EXCEEDED = "RATE_LIMIT_EXCEEDED"
+    MONTHLY_LIMIT_EXCEEDED = "MONTHLY_LIMIT_EXCEEDED"
+    NAME_IN_USE_BY_ALIAS = "NAME_IN_USE_BY_ALIAS"
+    NAMESPACE_TARGETED_BY_ALIAS = "NAMESPACE_TARGETED_BY_ALIAS"
+    NAMESPACE_OPERATION_ON_ALIAS = "NAMESPACE_OPERATION_ON_ALIAS"
+    WRITE_TO_ALIAS = "WRITE_TO_ALIAS"
+
+
+class ErrorDetails:
+    """A typed view of the keys the API documents for :attr:`ApiError.details`.
+
+    Get one from :attr:`ApiError.typed_details`. Each attribute is ``None``
+    when its key is absent or its value is not of the documented type, and
+    which keys are set depends on the :attr:`ApiError.reason`.
+
+    Attributes:
+        api_version: ``api_version``, the API version of the request. Set with
+            :attr:`ErrorReason.RESOURCE_INCOMPATIBLE_WITH_API_VERSION`.
+        minimum_api_version: ``minimum_api_version``, the earliest generally
+            available API version that can act on the resource; every later
+            one can too.
+        preview_api_version: ``preview_api_version``, the earliest early-access
+            API version that can act on the resource.
+        limit_documents: ``limit_documents``, the most documents one request
+            takes. Set with :attr:`ErrorReason.TOO_MANY_DOCUMENTS`.
+        actual_documents: ``actual_documents``, how many documents the request
+            sent. Set with :attr:`ErrorReason.TOO_MANY_DOCUMENTS`.
+        field: ``field``, the name of the field being embedded. Set with
+            :attr:`ErrorReason.RATE_LIMIT_EXCEEDED` and
+            :attr:`ErrorReason.MONTHLY_LIMIT_EXCEEDED` for embedding limits.
+        model: ``model``, the name of the embedding model, set alongside
+            ``field``.
+    """
+
+    __slots__ = (
+        "actual_documents",
+        "api_version",
+        "field",
+        "limit_documents",
+        "minimum_api_version",
+        "model",
+        "preview_api_version",
+    )
+
+    def __init__(
+        self,
+        *,
+        api_version: str | None = None,
+        minimum_api_version: str | None = None,
+        preview_api_version: str | None = None,
+        limit_documents: int | None = None,
+        actual_documents: int | None = None,
+        field: str | None = None,
+        model: str | None = None,
+    ) -> None:
+        self.api_version = api_version
+        self.minimum_api_version = minimum_api_version
+        self.preview_api_version = preview_api_version
+        self.limit_documents = limit_documents
+        self.actual_documents = actual_documents
+        self.field = field
+        self.model = model
+
+    @classmethod
+    def _from_mapping(cls, details: dict[str, Any]) -> ErrorDetails:
+        return cls(
+            api_version=_detail_str(details, "api_version"),
+            minimum_api_version=_detail_str(details, "minimum_api_version"),
+            preview_api_version=_detail_str(details, "preview_api_version"),
+            limit_documents=_detail_int(details, "limit_documents"),
+            actual_documents=_detail_int(details, "actual_documents"),
+            field=_detail_str(details, "field"),
+            model=_detail_str(details, "model"),
+        )
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, ErrorDetails):
+            return NotImplemented
+        return all(getattr(self, n) == getattr(other, n) for n in self.__slots__)
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def __repr__(self) -> str:
+        parts = [
+            f"{n}={getattr(self, n)!r}" for n in self.__slots__ if getattr(self, n) is not None
+        ]
+        return f"ErrorDetails({', '.join(parts)})"
+
+
+def _detail_str(details: dict[str, Any], key: str) -> str | None:
+    value = details.get(key)
+    return value if isinstance(value, str) else None
+
+
+def _detail_int(details: dict[str, Any], key: str) -> int | None:
+    value = details.get(key)
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer() and abs(value) <= 2**53:
+        return int(value)
+    return None
+
+
 class ApiError(PineconeError):
     """The server answered with an HTTP error status.
 
@@ -66,12 +219,28 @@ class ApiError(PineconeError):
     subclass reaches the caller as a bare ``ApiError`` — ``400`` and ``422``,
     which are what a request the server considers malformed produces.
 
-    Two attributes are worth reading. ``status_code`` says which class of
-    failure it was; ``body`` is the parsed JSON response, and it is where a
-    field-level explanation lives when the server sent one. ``str(exc)``
-    already renders the status, the server's error code, and the request id,
-    so logging the exception loses nothing. Quote ``request_id`` when you open
-    a support ticket.
+    The attributes mirror the API's error object. ``status_code`` says which
+    class of failure it was, and ``code`` is the server's error code, such as
+    ``"INVALID_ARGUMENT"``. ``reason`` names the exact cause, such as
+    ``"TOO_MANY_DOCUMENTS"``, when the server names one: only some errors set
+    it, and only on API version 2026-10 and later, so it is ``None``
+    otherwise. New reasons may be added; treat one you don't recognize as if
+    it were ``None`` and act on ``code``. ``details`` is the dict of
+    machine-readable facts that goes with the reason, or ``None``;
+    :attr:`typed_details` reads its documented keys as typed attributes.
+    Branch on ``code`` and ``reason``, never on the message text.
+
+    ``body`` is the parsed JSON response. ``str(exc)`` renders the status,
+    the error code, the reason and details when set, and the request id;
+    quote ``request_id`` when you open a support ticket.
+
+    Over gRPC, ``code`` is the gRPC status name, and ``reason`` and
+    ``details`` come from a ``google.rpc.ErrorInfo`` attached to the status,
+    when there is one; its metadata values are strings.
+
+    The constructor takes ``code=``, or ``error_code=``, its older name. Pass
+    one of them: when both are given and differ, it raises
+    :exc:`PineconeValueError`.
 
     Examples:
         >>> from pinecone import ApiError
@@ -100,23 +269,79 @@ class ApiError(PineconeError):
         *,
         reason: str | None = None,
         headers: dict[str, str] | None = None,
+        code: str | None = None,
         error_code: str | None = None,
         request_id: str | None = None,
+        details: dict[str, Any] | None = None,
     ) -> None:
+        if code is not None and error_code is not None and code != error_code:
+            raise PineconeValueError(
+                f"code={code!r} and error_code={error_code!r} disagree; "
+                f"error_code is the older name for code, so pass only code={code!r}"
+            )
         self.status_code = status_code
         self.body = body
         self.reason = reason
         self.headers = headers
-        self.error_code = error_code
+        self.code = code if code is not None else error_code
         self.request_id = request_id
+        self.details = details
         super().__init__(message)
+
+    @property
+    def error_code(self) -> str | None:
+        """A backwards-compatibility shim for :attr:`code`, the older name.
+
+        Reading it returns :attr:`code` and assigning to it sets :attr:`code`,
+        so code written for earlier releases keeps working; new code uses
+        :attr:`code`.
+
+        .. deprecated:: 11.0
+           Use :attr:`code`. ``error_code`` keeps working and emits no warning.
+        """
+        return getattr(self, "code", None)
+
+    @error_code.setter
+    def error_code(self, value: str | None) -> None:
+        self.code = value
+
+    @property
+    def typed_details(self) -> ErrorDetails | None:
+        """The documented keys of :attr:`details` as typed attributes.
+
+        ``None`` when the response carried no details. Read :attr:`details`
+        for keys :class:`ErrorDetails` does not name.
+
+        Examples:
+            >>> from pinecone import ApiError, ErrorReason
+            >>> exc = ApiError(
+            ...     "Index 'movie-recommendations' needs a newer API version",
+            ...     412,
+            ...     reason="RESOURCE_INCOMPATIBLE_WITH_API_VERSION",
+            ...     details={"api_version": "2026-10", "minimum_api_version": "2027-04"},
+            ... )
+            >>> if exc.reason == ErrorReason.RESOURCE_INCOMPATIBLE_WITH_API_VERSION:
+            ...     print(exc.typed_details.minimum_api_version)
+            2027-04
+        """
+        details = getattr(self, "details", None)
+        if not isinstance(details, dict):
+            return None
+        return ErrorDetails._from_mapping(details)
 
     def __str__(self) -> str:
         try:
             prefix = f"{self.status_code}"
-            if self.error_code:
-                prefix = f"{prefix} {self.error_code}"
+            if self.code:
+                prefix = f"{prefix} {self.code}"
             base = f"[{prefix}] {self.message}"
+            extra = []
+            if self.reason:
+                extra.append(f"reason: {self.reason}")
+            if self.details:
+                extra.append(f"details: {self.details!r}")
+            if extra:
+                base = f"{base} ({', '.join(extra)})"
             if self.request_id:
                 base = f"{base} (request_id: {self.request_id})"
             return base
@@ -138,8 +363,12 @@ class ApiError(PineconeError):
             f"status_code={self.status_code}",
             f"message={msg!r}",
         ]
-        if self.error_code is not None:
-            parts.append(f"error_code={self.error_code!r}")
+        if self.code is not None:
+            parts.append(f"code={self.code!r}")
+        if self.reason is not None:
+            parts.append(f"reason={self.reason!r}")
+        if self.details is not None:
+            parts.append(f"details={self.details!r}")
         if self.request_id is not None:
             parts.append(f"request_id={self.request_id!r}")
         if self.body is not None:
@@ -175,8 +404,10 @@ class NotFoundError(ApiError):
         *,
         reason: str | None = None,
         headers: dict[str, str] | None = None,
+        code: str | None = None,
         error_code: str | None = None,
         request_id: str | None = None,
+        details: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(
             message=message,
@@ -184,8 +415,10 @@ class NotFoundError(ApiError):
             body=body,
             reason=reason,
             headers=headers,
+            code=code,
             error_code=error_code,
             request_id=request_id,
+            details=details,
         )
 
 
@@ -206,8 +439,10 @@ class ConflictError(ApiError):
         *,
         reason: str | None = None,
         headers: dict[str, str] | None = None,
+        code: str | None = None,
         error_code: str | None = None,
         request_id: str | None = None,
+        details: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(
             message=message,
@@ -215,8 +450,10 @@ class ConflictError(ApiError):
             body=body,
             reason=reason,
             headers=headers,
+            code=code,
             error_code=error_code,
             request_id=request_id,
+            details=details,
         )
 
 
@@ -238,8 +475,10 @@ class UnauthorizedError(ApiError):
         *,
         reason: str | None = None,
         headers: dict[str, str] | None = None,
+        code: str | None = None,
         error_code: str | None = None,
         request_id: str | None = None,
+        details: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(
             message=message,
@@ -247,8 +486,10 @@ class UnauthorizedError(ApiError):
             body=body,
             reason=reason,
             headers=headers,
+            code=code,
             error_code=error_code,
             request_id=request_id,
+            details=details,
         )
 
 
@@ -273,8 +514,10 @@ class ForbiddenError(ApiError):
         *,
         reason: str | None = None,
         headers: dict[str, str] | None = None,
+        code: str | None = None,
         error_code: str | None = None,
         request_id: str | None = None,
+        details: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(
             message=message,
@@ -282,8 +525,10 @@ class ForbiddenError(ApiError):
             body=body,
             reason=reason,
             headers=headers,
+            code=code,
             error_code=error_code,
             request_id=request_id,
+            details=details,
         )
 
 
@@ -309,8 +554,10 @@ class PaymentRequiredError(ApiError):
         *,
         reason: str | None = None,
         headers: dict[str, str] | None = None,
+        code: str | None = None,
         error_code: str | None = None,
         request_id: str | None = None,
+        details: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(
             message=message,
@@ -318,8 +565,10 @@ class PaymentRequiredError(ApiError):
             body=body,
             reason=reason,
             headers=headers,
+            code=code,
             error_code=error_code,
             request_id=request_id,
+            details=details,
         )
 
 
@@ -334,6 +583,11 @@ class FailedPreconditionError(ApiError):
     wait for the in-flight operation to finish, then retry. ``message`` carries
     the server's explanation verbatim and typically names the specific resources
     or job ids that are in the way.
+
+    An index data-plane ``FAILED_PRECONDITION`` status raises it on both
+    transports, such as deleting a namespace an alias still points at
+    (``reason`` ``NAMESPACE_TARGETED_BY_ALIAS``). Its ``status_code`` is 412 over
+    gRPC and 400 over REST, the status the gateway sends.
     """
 
     def __init__(
@@ -344,8 +598,10 @@ class FailedPreconditionError(ApiError):
         *,
         reason: str | None = None,
         headers: dict[str, str] | None = None,
+        code: str | None = None,
         error_code: str | None = None,
         request_id: str | None = None,
+        details: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(
             message=message,
@@ -353,8 +609,10 @@ class FailedPreconditionError(ApiError):
             body=body,
             reason=reason,
             headers=headers,
+            code=code,
             error_code=error_code,
             request_id=request_id,
+            details=details,
         )
 
 
@@ -370,7 +628,7 @@ class PayloadTooLargeError(ApiError):
 
     The class keys on the status code alone. A proxy in front of the service
     rejects the largest bodies with a bare ``413`` and no JSON error code, so
-    ``error_code`` may be ``None`` and ``body`` may be ``None`` here.
+    ``code`` may be ``None`` and ``body`` may be ``None`` here.
 
     Examples:
         >>> from pinecone import ApiError, PayloadTooLargeError
@@ -387,8 +645,10 @@ class PayloadTooLargeError(ApiError):
         *,
         reason: str | None = None,
         headers: dict[str, str] | None = None,
+        code: str | None = None,
         error_code: str | None = None,
         request_id: str | None = None,
+        details: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(
             message=message,
@@ -396,8 +656,10 @@ class PayloadTooLargeError(ApiError):
             body=body,
             reason=reason,
             headers=headers,
+            code=code,
             error_code=error_code,
             request_id=request_id,
+            details=details,
         )
 
 
@@ -427,8 +689,10 @@ class RateLimitError(ApiError):
         *,
         reason: str | None = None,
         headers: dict[str, str] | None = None,
+        code: str | None = None,
         error_code: str | None = None,
         request_id: str | None = None,
+        details: dict[str, Any] | None = None,
         retry_after: float | None = None,
     ) -> None:
         self.retry_after = retry_after
@@ -438,8 +702,10 @@ class RateLimitError(ApiError):
             body=body,
             reason=reason,
             headers=headers,
+            code=code,
             error_code=error_code,
             request_id=request_id,
+            details=details,
         )
 
 
@@ -467,8 +733,10 @@ class ServiceError(ApiError):
         *,
         reason: str | None = None,
         headers: dict[str, str] | None = None,
+        code: str | None = None,
         error_code: str | None = None,
         request_id: str | None = None,
+        details: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(
             message=message,
@@ -476,8 +744,10 @@ class ServiceError(ApiError):
             body=body,
             reason=reason,
             headers=headers,
+            code=code,
             error_code=error_code,
             request_id=request_id,
+            details=details,
         )
 
 

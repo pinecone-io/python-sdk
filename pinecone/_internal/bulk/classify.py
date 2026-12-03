@@ -27,6 +27,10 @@ DISPOSITION_ABANDONED = "abandoned"
 
 _RETRYABLE_STATUS_CODES = frozenset({408, 425, 429, 500, 502, 503, 504})
 
+# gRPC statuses that mean "try again" although their HTTP equivalents (409, 499)
+# are not transient; 10.x classified them as retryable.
+_RETRYABLE_ERROR_CODES = frozenset({"ABORTED", "CANCELLED"})
+
 
 def is_retryable(error: BaseException) -> bool:
     """Whether re-sending the batch could plausibly succeed.
@@ -48,6 +52,8 @@ def is_retryable(error: BaseException) -> bool:
     if isinstance(error, (PineconeConnectionError, PineconeTimeoutError)):
         return True
     if isinstance(error, ApiError):
+        if getattr(error, "code", None) in _RETRYABLE_ERROR_CODES:
+            return True
         status = getattr(error, "status_code", None)
         if status is None:
             return True

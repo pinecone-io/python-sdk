@@ -2735,7 +2735,7 @@ class GrpcIndex:
                 before any request is sent.
             :exc:`TypeError`: If unexpected keyword arguments are passed.
             :exc:`NotFoundError`: no namespace of that name exists on the index.
-            :exc:`ApiError`: with ``status_code`` 429 when this operation's
+            :exc:`RateLimitError`: with ``status_code`` 429 when this operation's
                 per-index limit was exceeded. Use :meth:`list_namespaces` to
                 describe many namespaces.
 

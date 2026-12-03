@@ -111,7 +111,7 @@ class TestRaiseForStatusMapping:
         assert err.message == PAYMENT_MESSAGE
         assert err.error_code == "PAYMENT_REQUIRED"
         assert err.request_id == "req-402"
-        assert err.reason == "Payment Required"
+        assert err.reason is None
 
     def test_412_maps_to_failed_precondition(self) -> None:
         response = httpx.Response(
@@ -126,7 +126,7 @@ class TestRaiseForStatusMapping:
         assert err.message == PRECONDITION_MESSAGE
         assert err.error_code == "FAILED_PRECONDITION"
         assert err.request_id == "req-412"
-        assert err.reason == "Precondition Failed"
+        assert err.reason is None
 
     @pytest.mark.parametrize(
         ("status", "expected"),

@@ -12,6 +12,8 @@ from __future__ import annotations
 from pinecone.errors.exceptions import (
     ApiError,
     ConflictError,
+    ErrorDetails,
+    ErrorReason,
     FailedPreconditionError,
     ForbiddenError,
     IndexInitFailedError,
@@ -35,6 +37,8 @@ from pinecone.errors.exceptions import (
 __all__ = [
     "ApiError",
     "ConflictError",
+    "ErrorDetails",
+    "ErrorReason",
     "FailedPreconditionError",
     "ForbiddenError",
     "IndexInitFailedError",

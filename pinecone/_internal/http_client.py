@@ -779,6 +779,58 @@ def _release_response_refs(response: httpx.Response) -> None:
 
 _TEXT_BODY_MAX_LEN = 500
 
+_RPC_STATUS_CODE_NAMES = (
+    "OK",
+    "CANCELLED",
+    "UNKNOWN",
+    "INVALID_ARGUMENT",
+    "DEADLINE_EXCEEDED",
+    "NOT_FOUND",
+    "ALREADY_EXISTS",
+    "PERMISSION_DENIED",
+    "RESOURCE_EXHAUSTED",
+    "FAILED_PRECONDITION",
+    "ABORTED",
+    "OUT_OF_RANGE",
+    "UNIMPLEMENTED",
+    "INTERNAL",
+    "UNAVAILABLE",
+    "DATA_LOSS",
+    "UNAUTHENTICATED",
+)
+
+
+def _rpc_status_code_name(code: Any) -> str | None:
+    """Name the code of an ``rpcStatus`` body: its numeric gRPC code, or a string as sent."""
+    if isinstance(code, str) and code:
+        return code
+    if (
+        isinstance(code, int)
+        and not isinstance(code, bool)
+        and 0 <= code < len(_RPC_STATUS_CODE_NAMES)
+    ):
+        return _RPC_STATUS_CODE_NAMES[code]
+    return None
+
+
+_RPC_STATUS_FAILED_PRECONDITION = _RPC_STATUS_CODE_NAMES.index("FAILED_PRECONDITION")
+
+
+def _is_rpc_status_failed_precondition(body: Any) -> bool:
+    """Whether ``body`` is an ``rpcStatus`` whose numeric code is ``FAILED_PRECONDITION``.
+
+    The gateway sends that status as HTTP 400; gRPC raises
+    :class:`FailedPreconditionError` for it, so REST does too.
+    """
+    if not isinstance(body, dict):
+        return False
+    code = body.get("code")
+    return (
+        isinstance(code, int)
+        and not isinstance(code, bool)
+        and code == _RPC_STATUS_FAILED_PRECONDITION
+    )
+
 
 def _extract_message_and_error_code(body: Any, response: httpx.Response) -> tuple[str, str | None]:
     try:
@@ -792,7 +844,10 @@ def _extract_message_and_error_code(body: Any, response: httpx.Response) -> tupl
             for key in ("message", "detail", "description"):
                 val = body.get(key)
                 if isinstance(val, str) and val:
-                    return val, None
+                    code_name = (
+                        _rpc_status_code_name(body.get("code")) if key == "message" else None
+                    )
+                    return val, code_name
 
         raw = response.text.strip()
         if raw:
@@ -807,6 +862,37 @@ def _extract_message_and_error_code(body: Any, response: httpx.Response) -> tupl
         return "", None
     except Exception:
         return "", None
+
+
+_ERROR_INFO_TYPE_URL = "type.googleapis.com/google.rpc.ErrorInfo"
+
+
+def _extract_reason_and_details(body: Any) -> tuple[str | None, dict[str, Any] | None]:
+    if not isinstance(body, dict):
+        return None, None
+    error_obj = body.get("error")
+    if isinstance(error_obj, dict):
+        reason = error_obj.get("reason")
+        details = error_obj.get("details")
+    elif isinstance(body.get("details"), list):
+        info = next(
+            (
+                item
+                for item in body["details"]
+                if isinstance(item, dict) and item.get("@type") == _ERROR_INFO_TYPE_URL
+            ),
+            None,
+        )
+        if info is None:
+            return None, None
+        reason = info.get("reason")
+        details = info.get("metadata") or None
+    else:
+        return None, None
+    return (
+        reason if isinstance(reason, str) and reason else None,
+        details if isinstance(details, dict) else None,
+    )
 
 
 def _extract_request_id(headers: httpx.Headers | dict[str, str]) -> str | None:
@@ -830,11 +916,11 @@ def _raise_for_status(response: httpx.Response) -> None:
     except Exception:
         body = None
 
-    message, error_code = _extract_message_and_error_code(body, response)
+    message, code = _extract_message_and_error_code(body, response)
+    reason, details = _extract_reason_and_details(body)
     request_id = _extract_request_id(response.headers)
 
     status = response.status_code
-    reason = response.reason_phrase
     headers = dict(response.headers)
     if status == 401:
         raise UnauthorizedError(
@@ -843,8 +929,9 @@ def _raise_for_status(response: httpx.Response) -> None:
             body=body,
             reason=reason,
             headers=headers,
-            error_code=error_code,
+            code=code,
             request_id=request_id,
+            details=details,
         )
     if status == 403:
         raise ForbiddenError(
@@ -853,8 +940,9 @@ def _raise_for_status(response: httpx.Response) -> None:
             body=body,
             reason=reason,
             headers=headers,
-            error_code=error_code,
+            code=code,
             request_id=request_id,
+            details=details,
         )
     if status == 402:
         raise PaymentRequiredError(
@@ -863,8 +951,9 @@ def _raise_for_status(response: httpx.Response) -> None:
             body=body,
             reason=reason,
             headers=headers,
-            error_code=error_code,
+            code=code,
             request_id=request_id,
+            details=details,
         )
     if status == 404:
         raise NotFoundError(
@@ -873,18 +962,20 @@ def _raise_for_status(response: httpx.Response) -> None:
             body=body,
             reason=reason,
             headers=headers,
-            error_code=error_code,
+            code=code,
             request_id=request_id,
+            details=details,
         )
-    if status == 412:
+    if status == 412 or _is_rpc_status_failed_precondition(body):
         raise FailedPreconditionError(
             message=message,
             status_code=status,
             body=body,
             reason=reason,
             headers=headers,
-            error_code=error_code,
+            code=code,
             request_id=request_id,
+            details=details,
         )
     if status == 413:
         raise PayloadTooLargeError(
@@ -893,8 +984,9 @@ def _raise_for_status(response: httpx.Response) -> None:
             body=body,
             reason=reason,
             headers=headers,
-            error_code=error_code,
+            code=code,
             request_id=request_id,
+            details=details,
         )
     if status == 429:
         retry_after_raw = response.headers.get("retry-after")
@@ -914,8 +1006,9 @@ def _raise_for_status(response: httpx.Response) -> None:
             body=body,
             reason=reason,
             headers=headers,
-            error_code=error_code,
+            code=code,
             request_id=request_id,
+            details=details,
             retry_after=retry_after,
         )
     if status == 409:
@@ -925,8 +1018,9 @@ def _raise_for_status(response: httpx.Response) -> None:
             body=body,
             reason=reason,
             headers=headers,
-            error_code=error_code,
+            code=code,
             request_id=request_id,
+            details=details,
         )
     if 500 <= status <= 599:
         raise ServiceError(
@@ -935,8 +1029,9 @@ def _raise_for_status(response: httpx.Response) -> None:
             body=body,
             reason=reason,
             headers=headers,
-            error_code=error_code,
+            code=code,
             request_id=request_id,
+            details=details,
         )
     raise ApiError(
         message=message,
@@ -944,8 +1039,9 @@ def _raise_for_status(response: httpx.Response) -> None:
         body=body,
         reason=reason,
         headers=headers,
-        error_code=error_code,
+        code=code,
         request_id=request_id,
+        details=details,
     )
 
 

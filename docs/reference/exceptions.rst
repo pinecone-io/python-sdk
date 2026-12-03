@@ -112,6 +112,15 @@ API errors
    :members:
    :show-inheritance:
 
+Error reasons and details
+-------------------------
+
+.. autoclass:: pinecone.errors.exceptions.ErrorReason
+
+.. autoclass:: pinecone.errors.exceptions.ErrorDetails
+   :no-members:
+   :no-special-members:
+
 Deprecated aliases
 ------------------
 

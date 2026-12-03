@@ -76,6 +76,7 @@ reference section.
    :maxdepth: 1
    :caption: Migration and FAQ
 
+   migration/v11-error-fields
    migration/v10-1-upgrade
    migration/v10-migration
    migration/v10-grpc-partial-failures

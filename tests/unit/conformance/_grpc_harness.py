@@ -106,7 +106,7 @@ class GrpcAbort:
 
     code: grpc.StatusCode
     details: str
-    trailing_metadata: tuple[tuple[str, str], ...] = ()
+    trailing_metadata: tuple[tuple[str, str | bytes], ...] = ()
 
 
 @dataclass
@@ -184,7 +184,7 @@ class VectorServiceHarness:
         rpc: str,
         code: grpc.StatusCode,
         details: str,
-        trailing_metadata: tuple[tuple[str, str], ...] = (),
+        trailing_metadata: tuple[tuple[str, str | bytes], ...] = (),
     ) -> None:
         """Queue a failure for ``rpc``: its next call ends with ``code`` and ``details``."""
         self.respond(rpc, GrpcAbort(code, details, trailing_metadata))

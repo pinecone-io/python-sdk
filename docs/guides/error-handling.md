@@ -135,19 +135,28 @@ those statuses first, so the specific clauses never run.
 
 ## ApiError Attributes
 
-`ApiError` and every subclass carry structured context:
+`ApiError` and every subclass carry structured context. The attributes mirror the
+API's error object:
 
 | Attribute | Type | Description |
 |-----------|------|-------------|
 | `status_code` | `int` | The HTTP status the server returned |
 | `message` | `str` | The server's own error message, already unwrapped from the response body |
 | `body` | `dict \| None` | The parsed JSON response body, or `None` when the body was not JSON |
-| `reason` | `str \| None` | HTTP reason phrase |
 | `headers` | `dict \| None` | Response headers |
-| `error_code` | `str \| None` | The server's machine-readable error code, when the body carries one |
+| `code` | `str \| None` | The server's machine-readable error code, when the body carries one |
+| `reason` | `str \| None` | The exact cause, such as `"TOO_MANY_DOCUMENTS"`, when the server names one (API version 2026-10 and later, and only some errors) |
+| `details` | `dict \| None` | Machine-readable facts that go with `reason`, when the server sends them |
+| `typed_details` | `ErrorDetails \| None` | The documented keys of `details` as typed attributes; `None` when there are no details |
 | `request_id` | `str \| None` | Request ID, for correlating with Pinecone support |
 
-`str(exc)` renders the ones that matter: `[404 NOT_FOUND] message (request_id: ...)`.
+`error_code` is the older name for `code` and returns the same value; it is kept so
+code written for earlier releases keeps working. Before 11.0, `reason` held the HTTP
+reason phrase; `http.HTTPStatus(exc.status_code).phrase` gives that phrase.
+{doc}`/migration/v11-error-fields` covers the change.
+
+`str(exc)` renders the ones that matter: `[404 NOT_FOUND] message (request_id: ...)`,
+with `(reason: ..., details: ...)` after the message when the server sends them.
 
 ```python
 from pinecone.errors import ApiError
@@ -163,6 +172,47 @@ except ApiError as exc:
 You do not need to read `exc.body["error"]["message"]` yourself; `exc.message` already
 holds it. Reach for `body` only for fields the SDK does not lift
 out.
+
+### Branching on the reason
+
+Branch on `code`, and on `reason` where it is set, never on the message
+text. `ErrorReason` names the reasons the API documents, except those of the
+namespace-alias endpoints; its members are strings, so they compare equal to
+`reason`. Compare `reason` to a plain string for a reason it doesn't name. New
+reasons may be added, so treat a value you don't recognize as if `reason` were
+`None` and act on `code`.
+
+```python
+from pinecone import ErrorReason, FailedPreconditionError
+
+try:
+    pc.indexes.describe("movie-recommendations")
+except FailedPreconditionError as exc:
+    if exc.reason == ErrorReason.RESOURCE_INCOMPATIBLE_WITH_API_VERSION:
+        details = exc.typed_details
+        if details is not None and details.minimum_api_version is not None:
+            print("Use API version", details.minimum_api_version, "or later")
+    else:
+        raise
+```
+
+`typed_details` reads `api_version`, `minimum_api_version`, `preview_api_version`,
+`limit_documents`, `actual_documents`, `field`, and `model`; each is `None` when the key
+is absent or not of the documented type. Read `details` for any other key.
+
+Over gRPC, `code` is the gRPC status name. `reason` and `details` come
+from a `google.rpc.ErrorInfo` the server attaches to the status, such as
+`NAME_IN_USE_BY_ALIAS` on a namespace create that collides with an alias; its metadata
+values are always strings. A gRPC status without one leaves both `None`. Index
+data-plane errors over REST arrive as a `google.rpc.Status` body; `code` is the gRPC
+name of its integer code, and `reason` and `details` come from its first `ErrorInfo`,
+so both transports report the same values. Each gRPC status raises the class REST
+raises for the same error: `FAILED_PRECONDITION` raises `FailedPreconditionError` (deleting
+a namespace that an alias still points at raises it with `reason`
+`NAMESPACE_TARGETED_BY_ALIAS`), `ABORTED` raises `ConflictError`, `RESOURCE_EXHAUSTED`
+raises `RateLimitError`, and {doc}`/migration/v11-error-fields` lists the rest. Only
+`status_code` can differ: the gateway sends `FAILED_PRECONDITION` over REST as 400,
+so REST's `FailedPreconditionError` carries 400 where gRPC's carries 412.
 
 `RateLimitError` adds one attribute of its own: `retry_after`, the response's
 `Retry-After` header as a number of seconds. It is `None` when the header was

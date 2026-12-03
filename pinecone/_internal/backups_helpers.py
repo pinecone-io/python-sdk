@@ -155,6 +155,7 @@ def annotate_plan_gated_forbidden(exc: ForbiddenError) -> ForbiddenError:
         body=exc.body,
         reason=exc.reason,
         headers=exc.headers,
-        error_code=exc.error_code,
+        code=exc.code,
         request_id=exc.request_id,
+        details=exc.details,
     )
