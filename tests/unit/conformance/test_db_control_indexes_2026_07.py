@@ -41,7 +41,7 @@ from pinecone.async_client.pinecone import AsyncPinecone
 from pinecone.models.indexes.index import IndexModel
 from pinecone.models.indexes.specs import ServerlessSpec
 from pinecone.schema_builder import SchemaBuilder
-from tests.unit.conformance import api_op
+from tests.unit.conformance import api_op, tracked_gap
 
 BASE_URL = DEFAULT_BASE_URL
 INDEX_NAME = "conformance-index"
@@ -528,6 +528,7 @@ async def test_async_describe_index(
     _conforms(claim, route, IndexModel, INDEX, INDEX_OPTIONALS)
 
 
+@tracked_gap("the incompatible_* list")
 @api_op("db_control:list_indexes")
 def test_list_indexes(claim: Any, pc: Pinecone, respx_mock: respx.MockRouter) -> None:
     route = respx_mock.get(f"{BASE_URL}/indexes").mock(
@@ -537,6 +538,7 @@ def test_list_indexes(claim: Any, pc: Pinecone, respx_mock: respx.MockRouter) ->
     _conforms(claim, route, _IndexListEnvelope, INDEX_LIST, ["indexes"])
 
 
+@tracked_gap("the incompatible_* list")
 @api_op("db_control:list_indexes")
 async def test_async_list_indexes(
     claim: Any, async_pc: AsyncPinecone, respx_mock: respx.MockRouter

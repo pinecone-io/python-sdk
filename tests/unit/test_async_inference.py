@@ -467,7 +467,7 @@ async def test_async_get_model_unexpected_kwarg_raises(inference: AsyncInference
 
 @respx.mock
 @pytest.mark.asyncio
-async def test_async_all_operations_send_the_2026_07_version_header(
+async def test_async_all_operations_send_the_2026_10_version_header(
     inference: AsyncInference,
 ) -> None:
     embed = respx.post(f"{BASE_URL}/embed").mock(
@@ -489,12 +489,12 @@ async def test_async_all_operations_send_the_2026_07_version_header(
     await inference.get_model(model="multilingual-e5-large")
 
     for route in (embed, rerank, list_models, get_model):
-        assert route.calls.last.request.headers[API_VERSION_HEADER] == "2026-07"
+        assert route.calls.last.request.headers[API_VERSION_HEADER] == "2026-10"
 
 
 @respx.mock
 @pytest.mark.asyncio
-async def test_async_model_resource_sends_the_2026_07_version_header(
+async def test_async_model_resource_sends_the_2026_10_version_header(
     inference: AsyncInference,
 ) -> None:
     list_models = respx.get(f"{BASE_URL}/models").mock(
@@ -508,7 +508,7 @@ async def test_async_model_resource_sends_the_2026_07_version_header(
     await inference.model.get("multilingual-e5-large")
 
     for route in (list_models, get_model):
-        assert route.calls.last.request.headers[API_VERSION_HEADER] == "2026-07"
+        assert route.calls.last.request.headers[API_VERSION_HEADER] == "2026-10"
 
 
 # ---------------------------------------------------------------------------
@@ -518,7 +518,7 @@ async def test_async_model_resource_sends_the_2026_07_version_header(
 
 @respx.mock
 @pytest.mark.asyncio
-async def test_inference_asyncio_shim_resolves_and_sends_2026_07(
+async def test_inference_asyncio_shim_resolves_and_sends_2026_10(
     config: PineconeConfig,
 ) -> None:
     from pinecone.inference.inference_asyncio import AsyncioInference
@@ -534,7 +534,7 @@ async def test_inference_asyncio_shim_resolves_and_sends_2026_07(
     finally:
         await shimmed.close()
 
-    assert route.calls.last.request.headers[API_VERSION_HEADER] == "2026-07"
+    assert route.calls.last.request.headers[API_VERSION_HEADER] == "2026-10"
 
 
 # ---------------------------------------------------------------------------
@@ -678,7 +678,7 @@ async def test_async_embed_serializes_2026_07_embed_model_ids(
     body = orjson.loads(route.calls[0].request.content)
     assert body["model"] == wire_value
     assert result.model == wire_value
-    assert route.calls.last.request.headers[API_VERSION_HEADER] == "2026-07"
+    assert route.calls.last.request.headers[API_VERSION_HEADER] == "2026-10"
 
 
 @respx.mock
@@ -913,7 +913,7 @@ async def test_async_embed_sends_the_model_id_for_every_embed_model_member(
     }
     assert b"EmbedModel." not in request.content
     assert result.model == member.value
-    assert request.headers[API_VERSION_HEADER] == "2026-07"
+    assert request.headers[API_VERSION_HEADER] == "2026-10"
 
 
 @respx.mock
@@ -938,7 +938,7 @@ async def test_async_rerank_sends_the_model_id_for_every_rerank_model_member(
     }
     assert b"RerankModel." not in request.content
     assert result.model == member.value
-    assert request.headers[API_VERSION_HEADER] == "2026-07"
+    assert request.headers[API_VERSION_HEADER] == "2026-10"
 
 
 @respx.mock

@@ -1,7 +1,7 @@
 """Sync/async parity for the assistant control-plane and evaluation surface.
 
 Now that ``Assistants`` and ``AsyncAssistants`` speak one
-``ASSISTANT_API_VERSION`` (2026-07) against the same handlers, the two
+``ASSISTANT_API_VERSION`` against the same handlers, the two
 clients differ only in ``await``. These tests hold them to that: identical
 parameter names, kinds, defaults and annotations, identical return
 annotations modulo ``AsyncPaginator``, and identical exception types and

@@ -37,21 +37,24 @@ def test_generated_stubs_compile_the_vendored_proto_bytes() -> None:
     assert proto_copy.read_bytes() == VENDORED_PROTO.read_bytes()
 
 
-def test_generated_service_matches_the_manifest_rpc_set() -> None:
+def test_generated_services_match_the_manifest_rpc_set() -> None:
     pb2, _, _ = generated_modules()
-    service = pb2.DESCRIPTOR.services_by_name[SERVICE_NAME]
-    generated = {method.name for method in service.methods}
-    manifest = {str(entry["rpc"]) for entry in _grpc_entries().values()}
+    generated = {
+        (service.name, method.name)
+        for service in pb2.DESCRIPTOR.services_by_name.values()
+        for method in service.methods
+    }
+    manifest = {(str(entry["service"]), str(entry["rpc"])) for entry in _grpc_entries().values()}
     assert generated == manifest
-    assert len(manifest) == 12
+    assert len([rpc for service, rpc in manifest if service == SERVICE_NAME]) == 12
+    assert len(manifest) == 17
 
 
 def test_manifest_rpc_entries_match_the_protoc_descriptor() -> None:
     pb2, _, _ = generated_modules()
-    service = pb2.DESCRIPTOR.services_by_name[SERVICE_NAME]
     for op_id, entry in sorted(_grpc_entries().items()):
+        service = pb2.DESCRIPTOR.services_by_name[str(entry["service"])]
         method = service.methods_by_name[str(entry["rpc"])]
-        assert entry["service"] == SERVICE_NAME, op_id
         assert entry["request"] == method.input_type.name, op_id
         assert entry["response"] == method.output_type.name, op_id
         assert entry["success_body"] is bool(method.output_type.fields), op_id

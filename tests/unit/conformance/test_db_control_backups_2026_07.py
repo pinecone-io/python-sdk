@@ -43,7 +43,7 @@ from pinecone._internal.adapters.backups_adapter import _BackupListEnvelope
 from pinecone._internal.constants import DEFAULT_BASE_URL
 from pinecone.async_client.pinecone import AsyncPinecone
 from pinecone.models.backups.model import BackupModel, CreateIndexFromBackupResponse
-from tests.unit.conformance import api_op
+from tests.unit.conformance import api_op, tracked_gap
 
 BASE_URL = DEFAULT_BASE_URL
 INDEX_NAME = "conformance-index"
@@ -164,6 +164,7 @@ async def test_async_describe_backup(
     _conforms(claim, route, BackupModel, BACKUP, BACKUP_OPTIONALS)
 
 
+@tracked_gap("the incompatible_* list")
 @api_op("db_control:list_index_backups")
 def test_list_index_backups_include_deleted(
     claim: Any, pc: Pinecone, respx_mock: respx.MockRouter
@@ -178,6 +179,7 @@ def test_list_index_backups_include_deleted(
     _conforms(claim, route, _BackupListEnvelope, BACKUP_LIST_DELETED, ["pagination"])
 
 
+@tracked_gap("the incompatible_* list")
 @api_op("db_control:list_index_backups")
 async def test_async_list_index_backups_include_deleted(
     claim: Any, async_pc: AsyncPinecone, respx_mock: respx.MockRouter
@@ -192,6 +194,7 @@ async def test_async_list_index_backups_include_deleted(
     _conforms(claim, route, _BackupListEnvelope, BACKUP_LIST_DELETED, ["pagination"])
 
 
+@tracked_gap("the incompatible_* list")
 @api_op("db_control:list_project_backups")
 def test_list_project_backups(claim: Any, pc: Pinecone, respx_mock: respx.MockRouter) -> None:
     route = respx_mock.get(f"{BASE_URL}/backups").mock(
@@ -201,6 +204,7 @@ def test_list_project_backups(claim: Any, pc: Pinecone, respx_mock: respx.MockRo
     _conforms(claim, route, _BackupListEnvelope, BACKUP_LIST, ["pagination"])
 
 
+@tracked_gap("the incompatible_* list")
 @api_op("db_control:list_project_backups")
 async def test_async_list_project_backups(
     claim: Any, async_pc: AsyncPinecone, respx_mock: respx.MockRouter

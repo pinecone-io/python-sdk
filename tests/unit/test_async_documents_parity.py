@@ -307,7 +307,7 @@ async def test_request_snapshot_parity(
 
     assert len(respx.calls) == 2, "each transport must have issued exactly one request"
     assert async_snapshot == sync_snapshot
-    assert async_snapshot["api_version"] == "2026-07"
+    assert async_snapshot["api_version"] == "2026-10"
     assert async_snapshot["raw_path"].startswith(f"/namespaces/{ENCODED_NS}/documents/")
 
 
@@ -327,7 +327,7 @@ async def test_paginated_request_snapshot_parity(
 
     assert len(respx.calls) == 2, "each transport must have issued exactly one request"
     assert async_snapshot == sync_snapshot
-    assert async_snapshot["api_version"] == "2026-07"
+    assert async_snapshot["api_version"] == "2026-10"
     assert async_snapshot["raw_path"] == f"/namespaces/{ENCODED_NS}/documents/list"
     assert [item.id for item in async_items] == [item.id for item in sync_items]
 

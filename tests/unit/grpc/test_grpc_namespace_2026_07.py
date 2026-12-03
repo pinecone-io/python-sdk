@@ -302,17 +302,17 @@ class TestApiVersionMetadata:
     rather than one built some other way.
     """
 
-    def test_data_plane_version_is_2026_07(self) -> None:
-        assert DATA_PLANE_API_VERSION == "2026-07"
+    def test_data_plane_version_is_2026_10(self) -> None:
+        assert DATA_PLANE_API_VERSION == "2026-10"
 
-    def test_channel_is_constructed_with_the_2026_07_version(self) -> None:
+    def test_channel_is_constructed_with_the_2026_10_version(self) -> None:
         mock_module = MagicMock()
         mock_module.GrpcChannel.return_value = MagicMock()
         with patch.dict("sys.modules", {_MOCK_GRPC_MODULE_PATH: mock_module}):
             GrpcIndex(host="test-index-abc123.svc.pinecone.io", api_key="test-api-key")
 
         args, kwargs = mock_module.GrpcChannel.call_args
-        assert "2026-07" in args or kwargs.get("api_version") == "2026-07", (
+        assert "2026-10" in args or kwargs.get("api_version") == "2026-10", (
             f"GrpcChannel was not given the 2026-07 API version: {args!r} {kwargs!r}"
         )
 

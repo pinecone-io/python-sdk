@@ -45,7 +45,7 @@ from pinecone.models.vectors.responses import (
     UpsertResponse,
 )
 from pinecone.models.vectors.search import SearchRecordsResponse
-from tests.unit.conformance import api_op
+from tests.unit.conformance import api_op, tracked_gap
 
 INDEX_HOST = "conformance-index-abc123.svc.us-east-1-aws.pinecone.io"
 BASE_URL = f"https://{INDEX_HOST}"
@@ -101,7 +101,8 @@ SEARCH: dict[str, Any] = {
 }
 NAMESPACE_DESCRIPTION: dict[str, Any] = {
     "name": NAMESPACE,
-    "record_count": 42,
+    "record_count": "42",
+    "size_bytes": "1024",
     "schema": {"fields": {"genre": {"filterable": True}}},
     "indexed_fields": {"fields": ["genre"]},
 }
@@ -146,11 +147,13 @@ def _conforms(
     model: type,
     payload: dict[str, Any],
     optional_absent: list[str],
+    *,
+    lax: bool = False,
 ) -> None:
     request = route.calls.last.request
     claim.assert_request(request)
     claim.assert_api_version(request)
-    claim.assert_roundtrip(model, payload, optional_absent=optional_absent)
+    claim.assert_roundtrip(model, payload, optional_absent=optional_absent, lax=lax)
 
 
 def _conforms_bodyless(
@@ -360,6 +363,7 @@ async def test_async_upsert_records(
     _conforms_bodyless(claim, route, returned, UPSERT_RECORDS_CLIENT_SIDE)
 
 
+@tracked_gap("SearchRecordsResponse.namespace")
 @api_op("db_data:searchRecordsNamespace")
 def test_search_records(claim: Any, index: Index, respx_mock: respx.MockRouter) -> None:
     route = respx_mock.post(f"{BASE_URL}/records/namespaces/{NAMESPACE}/search").mock(
@@ -370,6 +374,7 @@ def test_search_records(claim: Any, index: Index, respx_mock: respx.MockRouter) 
     _conforms(claim, route, SearchRecordsResponse, SEARCH, [])
 
 
+@tracked_gap("SearchRecordsResponse.namespace")
 @api_op("db_data:searchRecordsNamespace")
 @pytest.mark.anyio
 async def test_async_search_records(
@@ -389,7 +394,7 @@ def test_create_namespace(claim: Any, index: Index, respx_mock: respx.MockRouter
         return_value=httpx.Response(200, json=NAMESPACE_DESCRIPTION)
     )
     assert index.create_namespace(name=NAMESPACE).name == NAMESPACE
-    _conforms(claim, route, NamespaceDescription, NAMESPACE_DESCRIPTION, ["schema"])
+    _conforms(claim, route, NamespaceDescription, NAMESPACE_DESCRIPTION, ["schema"], lax=True)
 
 
 @api_op("db_data:createNamespace")
@@ -402,7 +407,7 @@ async def test_async_create_namespace(
     )
     result = await async_index.create_namespace(name=NAMESPACE)
     assert result.name == NAMESPACE
-    _conforms(claim, route, NamespaceDescription, NAMESPACE_DESCRIPTION, ["schema"])
+    _conforms(claim, route, NamespaceDescription, NAMESPACE_DESCRIPTION, ["schema"], lax=True)
 
 
 @api_op("db_data:describeNamespace")
@@ -410,8 +415,9 @@ def test_describe_namespace(claim: Any, index: Index, respx_mock: respx.MockRout
     route = respx_mock.get(f"{BASE_URL}/namespaces/{NAMESPACE}").mock(
         return_value=httpx.Response(200, json=NAMESPACE_DESCRIPTION)
     )
-    assert index.describe_namespace(name=NAMESPACE).record_count == 42
-    _conforms(claim, route, NamespaceDescription, NAMESPACE_DESCRIPTION, ["schema"])
+    described = index.describe_namespace(name=NAMESPACE)
+    assert (described.record_count, described.size_bytes) == (42, 1024)
+    _conforms(claim, route, NamespaceDescription, NAMESPACE_DESCRIPTION, ["schema"], lax=True)
 
 
 @api_op("db_data:describeNamespace")
@@ -423,8 +429,8 @@ async def test_async_describe_namespace(
         return_value=httpx.Response(200, json=NAMESPACE_DESCRIPTION)
     )
     result = await async_index.describe_namespace(name=NAMESPACE)
-    assert result.record_count == 42
-    _conforms(claim, route, NamespaceDescription, NAMESPACE_DESCRIPTION, ["schema"])
+    assert (result.record_count, result.size_bytes) == (42, 1024)
+    _conforms(claim, route, NamespaceDescription, NAMESPACE_DESCRIPTION, ["schema"], lax=True)
 
 
 @api_op("db_data:listNamespacesOperation")
@@ -433,7 +439,7 @@ def test_list_namespaces(claim: Any, index: Index, respx_mock: respx.MockRouter)
         return_value=httpx.Response(200, json=LIST_NAMESPACES)
     )
     assert index.list_namespaces_paginated().namespaces[0].name == NAMESPACE
-    _conforms(claim, route, ListNamespacesResponse, LIST_NAMESPACES, ["pagination"])
+    _conforms(claim, route, ListNamespacesResponse, LIST_NAMESPACES, ["pagination"], lax=True)
 
 
 @api_op("db_data:listNamespacesOperation")
@@ -446,7 +452,7 @@ async def test_async_list_namespaces(
     )
     result = await async_index.list_namespaces_paginated()
     assert result.namespaces[0].name == NAMESPACE
-    _conforms(claim, route, ListNamespacesResponse, LIST_NAMESPACES, ["pagination"])
+    _conforms(claim, route, ListNamespacesResponse, LIST_NAMESPACES, ["pagination"], lax=True)
 
 
 @api_op("db_data:deleteNamespace")
@@ -568,4 +574,4 @@ def test_grpc_metadata_carries_the_same_constant() -> None:
         GrpcIndex(host=INDEX_HOST, api_key="conformance-key")
 
     assert module.GrpcChannel.call_args.args[2] == DATA_PLANE_API_VERSION
-    assert DATA_PLANE_API_VERSION == "2026-07"
+    assert DATA_PLANE_API_VERSION == "2026-10"

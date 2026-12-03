@@ -19,6 +19,7 @@ from pinecone._internal.index_migration import (
 )
 from pinecone._internal.indexes_helpers import (
     async_poll_index_until_ready,
+    hoist_legacy_manual_shards,
     poll_sleep_seconds,
     resolve_enum_value,
     validate_wait_timeout,
@@ -373,8 +374,10 @@ class AsyncIndexes:
                 deprecated ``spec=``.
             read_capacity: Read capacity for a managed or BYOC index, either
                 ``{"mode": "OnDemand"}`` or ``{"mode": "Dedicated",
-                "dedicated": {"node_type": ..., "scaling": ..., "manual":
-                {"replicas": ..., "shards": ...}}}``.
+                "dedicated": {"node_type": ..., "shards": ..., "scaling":
+                "Manual", "manual": {"replicas": ...}}}``. A 2026-07
+                ``manual.shards`` still works: it is deprecated and sent as
+                ``dedicated.shards``, which wins when both are given.
             deletion_protection: ``"enabled"`` to block :meth:`delete` on
                 this index until it's set back to ``"disabled"`` (the
                 default).
@@ -587,7 +590,7 @@ class AsyncIndexes:
             schema=resolved_schema,
             name=name,
             deployment=resolved_deployment,
-            read_capacity=resolved_read_capacity,
+            read_capacity=hoist_legacy_manual_shards(resolved_read_capacity, patch=False),
             deletion_protection=resolved_dp,
             tags=dict(tags) if tags is not None else None,
             cmek_id=cmek_id,
@@ -729,7 +732,7 @@ class AsyncIndexes:
             wrapped = schema if list(schema.keys()) == ["fields"] else {"fields": schema}
             body["schema"] = wrapped
         if read_capacity is not None:
-            body["read_capacity"] = read_capacity
+            body["read_capacity"] = hoist_legacy_manual_shards(read_capacity, patch=False)
 
         logger.info("Creating legacy integrated index name=%r", name)
         response = await self._http.post("/indexes/create-for-model", json=body)
@@ -778,7 +781,10 @@ class AsyncIndexes:
                 updated; see the note after the examples.
             read_capacity: Updated read capacity dict, either
                 ``{"mode": "OnDemand"}`` or ``{"mode": "Dedicated",
-                "dedicated": {...}}``. Applies to managed and BYOC indexes.
+                "dedicated": {...}}`` with any of ``node_type``, ``shards``,
+                and ``scaling`` plus its matching ``manual`` block. Applies to
+                managed and BYOC indexes. A 2026-07 ``manual.shards`` is
+                deprecated and sent as ``dedicated.shards``.
             deletion_protection: ``"enabled"`` to block :meth:`delete` on
                 this index, ``"disabled"`` to allow it again.
             tags: Tag updates, merged into the index's existing tags. Set a
@@ -934,7 +940,7 @@ class AsyncIndexes:
         request = ConfigureIndexRequest(
             deployment=deployment,
             schema=schema,
-            read_capacity=read_capacity,
+            read_capacity=hoist_legacy_manual_shards(read_capacity, patch=True),
             deletion_protection=resolved_dp,
             tags=dict(tags) if tags is not None else None,
         )

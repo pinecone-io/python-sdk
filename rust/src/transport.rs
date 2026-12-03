@@ -1049,6 +1049,9 @@ impl GrpcChannel {
         if let Some(usage) = &inner.usage {
             let usage_dict = PyDict::new(py);
             usage_dict.set_item("read_units", usage.read_units)?;
+            if let Some(egress_bytes) = usage.egress_bytes {
+                usage_dict.set_item("egress_bytes", egress_bytes)?;
+            }
             dict.set_item("usage", usage_dict)?;
         }
         Ok(dict.unbind())
@@ -1110,6 +1113,9 @@ impl GrpcChannel {
         if let Some(usage) = &inner.usage {
             let usage_dict = PyDict::new(py);
             usage_dict.set_item("read_units", usage.read_units)?;
+            if let Some(egress_bytes) = usage.egress_bytes {
+                usage_dict.set_item("egress_bytes", egress_bytes)?;
+            }
             dict.set_item("usage", usage_dict)?;
         }
         Ok(dict.unbind())
@@ -1317,6 +1323,9 @@ impl GrpcChannel {
         if let Some(ref usage) = inner.usage {
             let usage_dict = PyDict::new(py);
             usage_dict.set_item("read_units", usage.read_units)?;
+            if let Some(egress_bytes) = usage.egress_bytes {
+                usage_dict.set_item("egress_bytes", egress_bytes)?;
+            }
             dict.set_item("usage", usage_dict)?;
         }
         Ok(dict.unbind())
@@ -1409,7 +1418,7 @@ impl GrpcChannel {
     ///
     /// Returns:
     ///     Dict with "namespaces" (list of namespace description dicts),
-    ///     optional "pagination" dict, and "total_count".
+    ///     optional "pagination" dict, and "total_count" when the server sends it.
     #[pyo3(signature = (pagination_token=None, limit=None, prefix=None, timeout_s=None))]
     fn list_namespaces(
         &self,
@@ -1462,7 +1471,9 @@ impl GrpcChannel {
             pag_dict.set_item("next", &pag.next)?;
             dict.set_item("pagination", pag_dict)?;
         }
-        dict.set_item("total_count", inner.total_count)?;
+        if let Some(total_count) = inner.total_count {
+            dict.set_item("total_count", total_count)?;
+        }
         Ok(dict.unbind())
     }
 
@@ -1677,6 +1688,9 @@ impl GrpcChannel {
         if let Some(ref usage) = inner.usage {
             let usage_dict = PyDict::new(py);
             usage_dict.set_item("read_units", usage.read_units)?;
+            if let Some(egress_bytes) = usage.egress_bytes {
+                usage_dict.set_item("egress_bytes", egress_bytes)?;
+            }
             dict.set_item("usage", usage_dict)?;
         }
         if let Some(ref pag) = inner.pagination {

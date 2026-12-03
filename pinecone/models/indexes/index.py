@@ -285,7 +285,8 @@ class IndexModel(Struct, kw_only=True):
         deletion_protection: Whether deletion protection is enabled
             (``"enabled"`` or ``"disabled"``).
         read_capacity: Read capacity configuration and status, or ``None``
-            if the server response omits it.
+            if the server response omits it or reports a ``mode`` this SDK
+            does not know.
         tags: User-defined key-value tags attached to the index, or ``None``
             if no tags are set (the API returns ``"tags": null`` rather
             than ``{}``).

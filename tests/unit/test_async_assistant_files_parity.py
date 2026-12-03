@@ -343,7 +343,7 @@ async def test_request_snapshot_parity(
     async_snapshot = _snapshot(route.calls[1].request)
 
     assert async_snapshot == sync_snapshot
-    assert async_snapshot["api_version"] == "2026-07"
+    assert async_snapshot["api_version"] == "2026-10"
     assert async_snapshot["raw_path"].startswith("/assistant/")
 
 

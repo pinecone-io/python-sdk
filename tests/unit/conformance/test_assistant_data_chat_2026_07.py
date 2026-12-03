@@ -359,7 +359,7 @@ def test_chat_streaming_transcript(assistants: Assistants, respx_mock: respx.Moc
     assert request.url.path == expected_path(
         "assistant_data:chat_assistant", f"/chat/{ASSISTANT_NAME}"
     )
-    assert request.headers["x-pinecone-api-version"] == "2026-07"
+    assert request.headers["x-pinecone-api-version"] == "2026-10"
     assert orjson.loads(request.content)["stream"] is True
 
 
@@ -392,7 +392,7 @@ def test_chat_completions_streaming_transcript(
         "assistant_data:chat_completion_assistant",
         f"/chat/{ASSISTANT_NAME}/chat/completions",
     )
-    assert request.headers["x-pinecone-api-version"] == "2026-07"
+    assert request.headers["x-pinecone-api-version"] == "2026-10"
     assert orjson.loads(request.content)["stream"] is True
 
 
@@ -405,7 +405,7 @@ def test_context_request_carries_the_api_version(
 
     assistants.context(assistant_name=ASSISTANT_NAME, messages=[{"content": "What is Pinecone?"}])
 
-    assert route.calls.last.request.headers["x-pinecone-api-version"] == "2026-07"
+    assert route.calls.last.request.headers["x-pinecone-api-version"] == "2026-10"
 
 
 def test_removed_model_400_surfaces_the_backend_message_verbatim(

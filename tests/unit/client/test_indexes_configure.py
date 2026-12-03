@@ -95,9 +95,10 @@ _SPEC_EXAMPLES: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
         {
             "read_capacity": {
                 "dedicated": {
-                    "manual": {"replicas": 2, "shards": 2},
+                    "manual": {"replicas": 2},
                     "node_type": "t1",
                     "scaling": "Manual",
+                    "shards": 2,
                 },
                 "mode": "Dedicated",
             }
@@ -105,9 +106,10 @@ _SPEC_EXAMPLES: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
         {
             "read_capacity": {
                 "dedicated": {
-                    "manual": {"replicas": 2, "shards": 2},
+                    "manual": {"replicas": 2},
                     "node_type": "t1",
                     "scaling": "Manual",
+                    "shards": 2,
                 },
                 "mode": "Dedicated",
             }

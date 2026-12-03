@@ -187,7 +187,7 @@ async def test_request_snapshot_parity(
 
     assert len(respx.calls) == 2, "each transport must have issued exactly one request"
     assert async_snapshot == sync_snapshot
-    assert async_snapshot["api_version"] == "2026-07"
+    assert async_snapshot["api_version"] == "2026-10"
 
 
 @respx.mock
@@ -201,7 +201,7 @@ async def test_list_generator_snapshot_parity(sync_index: Index, async_index: As
     async_snapshot = _snapshot(respx.calls.last.request)
 
     assert async_snapshot == sync_snapshot
-    assert async_snapshot["api_version"] == "2026-07"
+    assert async_snapshot["api_version"] == "2026-10"
 
 
 @pytest.mark.parametrize("method_name", _METHODS)

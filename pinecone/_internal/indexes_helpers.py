@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+import warnings
 from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Any, TypedDict
 
@@ -90,6 +91,65 @@ def lowercase_schema_metrics(fields: Any) -> None:
         embed = field.get("embed")
         if isinstance(embed, dict) and "metric" in embed:
             embed["metric"] = lowercase_metric(embed["metric"])
+
+
+def _legacy_manual_shards_warning(legacy: Any, current: Any) -> str:
+    if current is not None:
+        outcome = (
+            f"read_capacity['dedicated']['shards']={current!r} was also given and wins, "
+            f"so manual['shards']={legacy!r} was not sent."
+        )
+    elif legacy is not None:
+        outcome = f"The SDK sent it as read_capacity['dedicated']['shards']={legacy!r}."
+    else:
+        outcome = "It was None, so no shard count was sent."
+    return (
+        "read_capacity['dedicated']['manual']['shards'] is deprecated: Pinecone API "
+        "version 2026-10 moved the shard count to read_capacity['dedicated']['shards']. "
+        f"{outcome} Pass {{'mode': 'Dedicated', 'dedicated': {{'shards': ..., "
+        "'scaling': 'Manual', 'manual': {'replicas': ...}}} instead."
+    )
+
+
+def hoist_legacy_manual_shards(
+    read_capacity: dict[str, Any] | None, *, patch: bool, stacklevel: int = 3
+) -> dict[str, Any] | None:
+    """Send a 2026-07 ``dedicated.manual.shards`` as the 2026-10 ``dedicated.shards``.
+
+    ``dedicated.shards`` wins when both are set, so a block copied from describe
+    cannot undo a shard change (Go v8 does the same). On configure, a ``manual``
+    block that only carried the shard count is dropped with its ``scaling``,
+    because 2026-10 rejects ``scaling`` sent without its block. On create it is
+    sent as ``manual: {}``: create requires ``scaling``, its block and
+    ``manual.replicas`` (as 2026-07 did), and the spec gives ``replicas`` no
+    default, so the server's error names the missing field rather than the SDK
+    choosing a replica count.
+    """
+    if not isinstance(read_capacity, dict):
+        return read_capacity
+    dedicated = read_capacity.get("dedicated")
+    if not isinstance(dedicated, dict):
+        return read_capacity
+    manual = dedicated.get("manual")
+    if not isinstance(manual, dict) or "shards" not in manual:
+        return read_capacity
+
+    warnings.warn(
+        _legacy_manual_shards_warning(manual["shards"], dedicated.get("shards")),
+        DeprecationWarning,
+        stacklevel=stacklevel,
+    )
+    new_dedicated = dict(dedicated)
+    remaining = {key: value for key, value in manual.items() if key != "shards"}
+    if new_dedicated.get("shards") is None and manual["shards"] is not None:
+        new_dedicated["shards"] = manual["shards"]
+    if remaining or not patch:
+        new_dedicated["manual"] = remaining
+    else:
+        del new_dedicated["manual"]
+        if new_dedicated.get("scaling") == "Manual":
+            del new_dedicated["scaling"]
+    return {**read_capacity, "dedicated": new_dedicated}
 
 
 def validate_read_capacity(read_capacity: dict[str, Any]) -> None:

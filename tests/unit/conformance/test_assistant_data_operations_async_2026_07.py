@@ -411,5 +411,5 @@ async def test_async_describe_operation_and_the_polling_loop_share_one_client(
     assert describe_assistant.call_count == 1
     assert operations.call_count == 2
     for call in operations.calls:
-        assert call.request.headers["x-pinecone-api-version"] == "2026-07"
+        assert call.request.headers["x-pinecone-api-version"] == "2026-10"
         assert str(call.request.url) == f"{DATA_URL}/operations/{ASSISTANT_NAME}/{OPERATION_ID}"

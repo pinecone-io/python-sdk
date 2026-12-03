@@ -96,16 +96,20 @@ pc.indexes.create(
         "mode": "Dedicated",
         "dedicated": {
             "node_type": "t1",
+            "shards": 2,
             "scaling": "Manual",
-            "manual": {"shards": 2, "replicas": 2},
+            "manual": {"replicas": 2},
         },
     },
 )
 ```
 
-`node_type` is `"b1"` or `"t1"`, and `manual` sets the `shards` and `replicas` to
-provision. Setting `replicas` to `0` disables the index, which cuts cost while a workload
-is paused without dropping the data.
+`node_type` is `"b1"` or `"t1"`, `shards` sets how many shards to provision, and
+`manual` sets the `replicas` per shard. Setting `replicas` to `0` disables the index,
+which cuts cost while a workload is paused without dropping the data. Code written for
+API version 2026-07 put `shards` inside `manual`; that still works, with a
+`DeprecationWarning`, and the SDK sends it as `dedicated.shards`. When both are given,
+`dedicated.shards` wins.
 
 {meth}`~pinecone.client.indexes.Indexes.configure` takes the same argument to change an
 existing index. The change applies asynchronously, so `configure` returns while it is
@@ -118,7 +122,8 @@ pc.indexes.configure("product-search", read_capacity={"mode": "OnDemand"})
 `describe(...).read_capacity` is a
 {class}`~pinecone.models.indexes.read_capacity.ReadCapacityOnDemandResponse` or a
 {class}`~pinecone.models.indexes.read_capacity.ReadCapacityDedicatedResponse`, or `None`
-when the response carries none. Neither class has a `mode` attribute; branch on the type:
+when the response carries none or reports a read-capacity mode this SDK version does not
+know. Neither class has a `mode` attribute; branch on the type:
 
 ```python
 from pinecone import ReadCapacityDedicatedResponse
@@ -127,7 +132,7 @@ rc = pc.indexes.describe("product-search").read_capacity
 if rc is not None:
     print(rc.status.state)  # 'Ready'
     if isinstance(rc, ReadCapacityDedicatedResponse):
-        print(rc.dedicated.node_type, rc.dedicated.manual.shards)
+        print(rc.dedicated.node_type, rc.dedicated.shards)
 ```
 
 `status.state` shows an asynchronous change in progress: `"Scaling"` after a replica or

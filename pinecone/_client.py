@@ -727,8 +727,8 @@ class Pinecone:
                 When omitted, the server copies the backup's own tags.
             read_capacity (dict[str, Any] | None): Optional read capacity for the
                 restored index — ``{"mode": "OnDemand"}`` or ``{"mode": "Dedicated",
-                "dedicated": {"node_type": ..., "scaling": "Manual",
-                "manual": {"shards": ..., "replicas": ...}}}``. Omitted entirely
+                "dedicated": {"node_type": ..., "shards": ..., "scaling": "Manual",
+                "manual": {"replicas": ...}}}``. Omitted entirely
                 when ``None``, leaving the server's on-demand default in place.
                 Serverless backups only; the server rejects a dedicated
                 configuration too small to hold the backup.
@@ -789,8 +789,9 @@ class Pinecone:
             ...         "mode": "Dedicated",
             ...         "dedicated": {
             ...             "node_type": "t1",
+            ...             "shards": 2,
             ...             "scaling": "Manual",
-            ...             "manual": {"shards": 2, "replicas": 2},
+            ...             "manual": {"replicas": 2},
             ...         },
             ...     },
             ... )
@@ -815,13 +816,14 @@ class Pinecone:
             )
 
         from pinecone._internal.adapters.backups_adapter import BackupsAdapter
+        from pinecone._internal.indexes_helpers import hoist_legacy_manual_shards
         from pinecone.models.backups.model import CreateIndexFromBackupRequest
 
         request = CreateIndexFromBackupRequest(
             name=name,
             tags=dict(tags) if tags is not None else None,
             deletion_protection=dp_val,
-            read_capacity=read_capacity,
+            read_capacity=hoist_legacy_manual_shards(read_capacity, patch=False),
         )
         response = self._http.post(
             f"/backups/{quote(backup_id, safe='')}/create-index",

@@ -38,7 +38,7 @@ from pinecone._internal.adapters.backup_schedules_adapter import (
 from pinecone._internal.constants import DEFAULT_BASE_URL
 from pinecone.async_client.pinecone import AsyncPinecone
 from pinecone.models.backups.schedules import BackupScheduleModel
-from tests.unit.conformance import api_op
+from tests.unit.conformance import api_op, tracked_gap
 
 BASE_URL = DEFAULT_BASE_URL
 INDEX_NAME = "conformance-index"
@@ -200,6 +200,7 @@ async def test_async_delete_backup_schedule(
     claim.assert_no_response_body(returned)
 
 
+@tracked_gap("the incompatible_* list")
 @api_op("db_control:list_backup_schedules")
 def test_list_backup_schedules(claim: Any, pc: Pinecone, respx_mock: respx.MockRouter) -> None:
     route = respx_mock.get(f"{BASE_URL}/indexes/{INDEX_NAME}/backup-schedules").mock(
@@ -209,6 +210,7 @@ def test_list_backup_schedules(claim: Any, pc: Pinecone, respx_mock: respx.MockR
     _conforms(claim, route, _BackupScheduleListEnvelope, SCHEDULE_LIST, ["pagination"])
 
 
+@tracked_gap("the incompatible_* list")
 @api_op("db_control:list_backup_schedules")
 async def test_async_list_backup_schedules(
     claim: Any, async_pc: AsyncPinecone, respx_mock: respx.MockRouter
@@ -221,6 +223,7 @@ async def test_async_list_backup_schedules(
     _conforms(claim, route, _BackupScheduleListEnvelope, SCHEDULE_LIST, ["pagination"])
 
 
+@tracked_gap("the incompatible_* list")
 @api_op("db_control:list_backup_schedule_history")
 def test_list_backup_schedule_history(
     claim: Any, pc: Pinecone, respx_mock: respx.MockRouter
@@ -233,6 +236,7 @@ def test_list_backup_schedule_history(
     _conforms(claim, route, _BackupScheduleHistoryEnvelope, HISTORY_LIST, ["pagination"])
 
 
+@tracked_gap("the incompatible_* list")
 @api_op("db_control:list_backup_schedule_history")
 async def test_async_list_backup_schedule_history(
     claim: Any, async_pc: AsyncPinecone, respx_mock: respx.MockRouter

@@ -258,7 +258,7 @@ class TestApiVersionHeaderEndToEnd:
         with Pinecone(api_key="test-key-1234", host=BASE_URL) as pc:
             info = pc.indexes.describe("test-index")
         assert info.name == "test-index"
-        assert route.calls.last.request.headers["X-Pinecone-Api-Version"] == "2026-07"
+        assert route.calls.last.request.headers["X-Pinecone-Api-Version"] == "2026-10"
 
     @respx.mock
     def test_data_plane_call_sends_2026_07(self) -> None:
@@ -269,7 +269,7 @@ class TestApiVersionHeaderEndToEnd:
         with pc.index(host=INDEX_HOST) as index:
             result = index.documents.fetch(namespace="articles-en", ids=["doc-1"])
         assert result.documents["doc-1"].title == "Rome"
-        assert route.calls.last.request.headers["X-Pinecone-Api-Version"] == "2026-07"
+        assert route.calls.last.request.headers["X-Pinecone-Api-Version"] == "2026-10"
 
     @respx.mock
     @pytest.mark.asyncio
@@ -280,7 +280,7 @@ class TestApiVersionHeaderEndToEnd:
         async with AsyncPinecone(api_key="test-key-1234", host=BASE_URL) as pc:
             info = await pc.indexes.describe("test-index")
         assert info.name == "test-index"
-        assert route.calls.last.request.headers["X-Pinecone-Api-Version"] == "2026-07"
+        assert route.calls.last.request.headers["X-Pinecone-Api-Version"] == "2026-10"
 
     @respx.mock
     @pytest.mark.asyncio
@@ -292,7 +292,7 @@ class TestApiVersionHeaderEndToEnd:
         async with await pc.index(host=INDEX_HOST) as index:
             result = await index.documents.fetch(namespace="articles-en", ids=["doc-1"])
         assert result.documents["doc-1"].title == "Rome"
-        assert route.calls.last.request.headers["X-Pinecone-Api-Version"] == "2026-07"
+        assert route.calls.last.request.headers["X-Pinecone-Api-Version"] == "2026-10"
 
 
 class TestCloseAfterGraduation:

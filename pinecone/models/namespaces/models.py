@@ -94,7 +94,8 @@ class ListNamespacesResponse(StructDictMixin, Struct, kw_only=True):
     Attributes:
         namespaces: The :class:`NamespaceDescription` entries on this page.
         pagination: Token for the next page, or ``None`` when this is the last page.
-        total_count: Namespaces matching the request, across every page.
+        total_count: Namespaces matching the request, across every page, or
+            ``None`` when the server does not report it.
 
     .. seealso::
        `Pagination <https://sdk.pinecone.io/python/guides/pagination.html>`__:
@@ -103,7 +104,7 @@ class ListNamespacesResponse(StructDictMixin, Struct, kw_only=True):
 
     namespaces: list[NamespaceDescription] = []
     pagination: Pagination | None = None
-    total_count: int = 0
+    total_count: int | None = None
 
     @overload
     def __getitem__(self, key: int) -> NamespaceDescription: ...

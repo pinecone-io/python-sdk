@@ -345,7 +345,7 @@ async def test_request_snapshot_parity(
     async_snapshot = _snapshot(route.calls[1].request)
 
     assert async_snapshot == sync_snapshot
-    assert async_snapshot["api_version"] == "2026-07"
+    assert async_snapshot["api_version"] == "2026-10"
     assert async_snapshot["raw_path"].startswith(f"/assistant/chat/{ASSISTANT_NAME}")
 
 
@@ -372,7 +372,7 @@ async def test_streaming_request_snapshot_parity(
     async_snapshot = _snapshot(route.calls[1].request)
 
     assert async_snapshot == sync_snapshot
-    assert async_snapshot["api_version"] == "2026-07"
+    assert async_snapshot["api_version"] == "2026-10"
     assert async_snapshot["body"]["stream"] is True
 
     sync_timeout = route.calls[0].request.extensions["timeout"]

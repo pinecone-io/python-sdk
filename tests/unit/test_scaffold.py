@@ -12,6 +12,7 @@ from pinecone import __version__
 from pinecone._internal.config import PineconeConfig
 from pinecone._internal.constants import (
     ADMIN_API_VERSION,
+    ASSISTANT_API_VERSION,
     CONTROL_PLANE_API_VERSION,
     DATA_PLANE_API_VERSION,
     INFERENCE_API_VERSION,
@@ -51,10 +52,11 @@ def test_config_env_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_api_version_constants() -> None:
-    assert CONTROL_PLANE_API_VERSION == "2026-07"
-    assert DATA_PLANE_API_VERSION == "2026-07"
-    assert INFERENCE_API_VERSION == "2026-07"
-    assert ADMIN_API_VERSION == "2026-07"
+    assert CONTROL_PLANE_API_VERSION == "2026-10"
+    assert DATA_PLANE_API_VERSION == "2026-10"
+    assert INFERENCE_API_VERSION == "2026-10"
+    assert ADMIN_API_VERSION == "2026-10"
+    assert ASSISTANT_API_VERSION == "2026-10"
 
 
 def test_exception_hierarchy() -> None:

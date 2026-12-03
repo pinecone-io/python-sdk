@@ -257,7 +257,7 @@ async def test_async_delete_file_204_is_success_with_no_body(
 
     assert route.call_count == 1
     assert operations.call_count == 0
-    assert route.calls.last.request.headers["x-pinecone-api-version"] == "2026-07"
+    assert route.calls.last.request.headers["x-pinecone-api-version"] == "2026-10"
 
 
 async def test_async_metadata_is_never_sent_as_a_query_parameter(
@@ -418,7 +418,7 @@ async def test_async_upload_polls_the_operation_not_the_file(
     assert operations.call_count == 3
     assert describe.call_count == 1
     for call in operations.calls:
-        assert call.request.headers["x-pinecone-api-version"] == "2026-07"
+        assert call.request.headers["x-pinecone-api-version"] == "2026-10"
 
 
 async def test_async_one_cached_data_plane_client_serves_every_file_operation(

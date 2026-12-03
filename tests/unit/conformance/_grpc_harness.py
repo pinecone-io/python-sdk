@@ -3,7 +3,7 @@
 The db_data_grpc conformance claims need three assertions no channel mock can
 make honestly: the rpc method actually invoked, the ``x-pinecone-api-version``
 metadata actually carried, and a request/response schema round-trip per the
-vendored ``rust/proto/db_data_2026-07.proto``. This harness makes them
+vendored ``rust/proto/db_data_2026-10.proto``. This harness makes them
 observable by running a genuine ``grpc.server`` on a loopback ephemeral port
 and pointing the SDK's real transport at it — the Rust tonic client, its
 ``MetadataInterceptor``, and its prost codecs are all on the wire, and the
@@ -33,11 +33,11 @@ from typing import Any
 import grpc
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-VENDORED_PROTO = REPO_ROOT / "rust" / "proto" / "db_data_2026-07.proto"
+VENDORED_PROTO = REPO_ROOT / "rust" / "proto" / "db_data_2026-10.proto"
 SERVICE_NAME = "VectorService"
 
 _GOOGLE_API_STUBS = ("google/api/annotations.proto", "google/api/field_behavior.proto")
-_MODULE_BASENAME = "db_data_2026_07_conformance"
+_MODULE_BASENAME = "db_data_2026_10_conformance"
 
 _generate_lock = threading.Lock()
 _generated: tuple[ModuleType, ModuleType, Path] | None = None

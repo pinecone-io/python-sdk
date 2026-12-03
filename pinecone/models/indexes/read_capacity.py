@@ -1,10 +1,13 @@
 """How much read capacity an index has, and how it is provisioned.
 
 ``IndexModel.read_capacity`` is either on-demand or dedicated, told apart by
-the ``mode`` key — see :data:`ReadCapacityResponse`.
+the ``mode`` key — see :data:`ReadCapacityResponse`. A ``mode`` this SDK does
+not know reads as ``None``, so describing or listing such an index still works.
 """
 
 from __future__ import annotations
+
+from typing import Any
 
 from msgspec import Struct
 
@@ -19,22 +22,25 @@ __all__ = [
 
 
 class ScalingConfigManual(Struct, kw_only=True):
-    """The shard and replica counts you chose for dedicated read capacity.
+    """The replica count you chose for dedicated read capacity.
 
     Present when ``scaling`` is ``"Manual"`` — you are sizing the read side
     yourself rather than letting Pinecone size it.
 
     Attributes:
-        shards: How many shards to split reads across, which is what decides
-            how much data the read tier holds.
         replicas: How many copies of each shard to run, which is what decides
             read throughput. ``0`` is legal and stops the index serving reads
             entirely — a way to pause the cost of an index you are not
             querying without deleting it.
+        shards: **Deprecated.** Read
+            :attr:`ReadCapacityDedicatedConfig.shards` instead. API version
+            2026-10 moved the shard count out of ``manual``; the SDK copies
+            ``dedicated.shards`` here so code written against 2026-07 keeps
+            reading it. ``None`` when the server reports no shard count.
     """
 
-    shards: int
     replicas: int
+    shards: int | None = None
 
 
 class ReadCapacityStatus(Struct, kw_only=True):
@@ -69,16 +75,32 @@ class ReadCapacityDedicatedConfig(Struct, kw_only=True):
 
     Attributes:
         node_type: Machine class the read tier runs on — ``"b1"``, or
-            ``"t1"`` for more processing power and memory per node.
-        scaling: How the shard and replica counts are decided, e.g.
-            ``"Manual"``.
-        manual: The counts themselves, as a :class:`ScalingConfigManual`.
+            ``"t1"`` for more processing power and memory per node. Other
+            values may appear and are passed through.
+        scaling: How the replica count is decided: ``"Manual"`` or
+            ``"Auto"``. Other values may appear and are passed through.
+        shards: How many shards reads are split across, which is what
+            decides how much data the read tier holds. ``status.current_shards``
+            reports the live count. ``None`` if the server omits it.
+        manual: The fixed replica count, as a :class:`ScalingConfigManual`.
             Present when ``scaling`` is ``"Manual"``.
+        auto: The replica autoscaling bounds, ``{"min_replicas": ...,
+            "max_replicas": ...}``. Present when ``scaling`` is ``"Auto"``.
     """
 
     node_type: str
     scaling: str
+    shards: int | None = None
     manual: ScalingConfigManual | None = None
+    auto: dict[str, Any] | None = None
+
+    def __post_init__(self) -> None:
+        if self.manual is None:
+            return
+        if self.shards is None:
+            self.shards = self.manual.shards
+        elif self.manual.shards is None:
+            self.manual.shards = self.shards
 
 
 class ReadCapacityOnDemandResponse(Struct, tag="OnDemand", tag_field="mode", kw_only=True):
@@ -116,5 +138,6 @@ class ReadCapacityDedicatedResponse(Struct, tag="Dedicated", tag_field="mode", k
 
 #: The two read-capacity variants, told apart by their ``mode``. Narrow an
 #: ``IndexModel.read_capacity`` with ``isinstance`` before reading
-#: ``dedicated``, which only one variant has.
+#: ``dedicated``, which only one variant has. A ``mode`` the SDK does not know
+#: decodes ``IndexModel.read_capacity`` as ``None`` instead of failing.
 ReadCapacityResponse = ReadCapacityOnDemandResponse | ReadCapacityDedicatedResponse

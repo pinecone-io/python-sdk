@@ -190,9 +190,10 @@ _SPEC_EXAMPLES: dict[str, dict[str, Any]] = {
         "name": "dedicated-index",
         "read_capacity": {
             "dedicated": {
-                "manual": {"replicas": 2, "shards": 2},
+                "manual": {"replicas": 2},
                 "node_type": "t1",
                 "scaling": "Manual",
+                "shards": 2,
             },
             "mode": "Dedicated",
         },

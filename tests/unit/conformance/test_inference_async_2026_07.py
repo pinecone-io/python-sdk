@@ -42,7 +42,7 @@ from pinecone.models.enums import EmbedModel, RerankModel, VectorType
 from pinecone.models.inference.embed import SparseEmbedding
 from pinecone.models.inference.models import ModelInfo
 from pinecone.models.inference.rerank import RerankResult
-from tests.unit.conformance import api_op
+from tests.unit.conformance import api_op, tracked_gap
 from tests.unit.conformance.test_inference_2026_07 import (
     BASE_URL,
     DOCUMENTS,
@@ -206,6 +206,7 @@ async def test_async_rerank_with_a_rerank_model_member(
     claim.assert_roundtrip(RerankResult, RERANK, optional_absent=[])
 
 
+@tracked_gap("ModelInfo.modalities")
 @api_op("inference:list_models")
 async def test_async_list_models(
     claim: Any, async_inference: AsyncInference, respx_mock: respx.MockRouter
@@ -224,6 +225,7 @@ async def test_async_list_models(
     claim.assert_roundtrip(_ModelListEnvelope, MODEL_LIST, optional_absent=["models"])
 
 
+@tracked_gap("ModelInfo.modalities")
 @api_op("inference:list_models")
 @pytest.mark.parametrize("member", list(VectorType), ids=lambda m: m.name)
 async def test_async_list_models_with_a_vector_type_member(
@@ -248,6 +250,7 @@ async def test_async_list_models_with_a_vector_type_member(
     claim.assert_roundtrip(_ModelListEnvelope, MODEL_LIST, optional_absent=["models"])
 
 
+@tracked_gap("ModelInfo.modalities")
 @api_op("inference:get_model")
 async def test_async_get_model(
     claim: Any, async_inference: AsyncInference, respx_mock: respx.MockRouter

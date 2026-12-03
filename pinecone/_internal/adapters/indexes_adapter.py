@@ -24,8 +24,9 @@ _logger = logging.getLogger(__name__)
 
 _DISCRIMINATOR_HINTS: dict[str, str] = {
     "deployment_type": "Expected one of: 'managed', 'pod', 'byoc'.",
-    "mode": "Expected one of: 'OnDemand', 'Dedicated'.",
 }
+
+_KNOWN_READ_CAPACITY_MODES = frozenset({"OnDemand", "Dedicated"})
 
 
 class _IndexListEnvelope(msgspec.Struct, kw_only=True):
@@ -47,6 +48,23 @@ def _enrich_parse_error(exc: ResponseParsingError) -> ResponseParsingError:
         if discriminator in message and hint not in message:
             return ResponseParsingError(f"{message} {hint}", cause=exc.cause)
     return exc
+
+
+def _drop_unknown_read_capacity_mode(obj: Any) -> Any:
+    if not isinstance(obj, dict):
+        return obj
+    read_capacity = obj.get("read_capacity")
+    if isinstance(read_capacity, dict) and read_capacity.get("mode") not in (
+        _KNOWN_READ_CAPACITY_MODES
+    ):
+        _logger.debug(
+            "Index %r reports read_capacity mode %r, which this SDK does not know; "
+            "reading read_capacity as None.",
+            obj.get("name"),
+            read_capacity.get("mode"),
+        )
+        return {**obj, "read_capacity": None}
+    return obj
 
 
 def _drop_none(obj: Any) -> Any:
@@ -96,7 +114,10 @@ class IndexesAdapter:
             except orjson.JSONDecodeError:
                 raise _enrich_parse_error(first_error) from first_error
             try:
-                return convert_response(_tag_untyped_schema_fields(obj), IndexModel)
+                return convert_response(
+                    _drop_unknown_read_capacity_mode(_tag_untyped_schema_fields(obj)),
+                    IndexModel,
+                )
             except ResponseParsingError as exc:
                 raise _enrich_parse_error(exc) from exc
 

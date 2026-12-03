@@ -36,7 +36,7 @@ from pinecone import Pinecone
 from pinecone._internal.adapters.restore_jobs_adapter import _RestoreJobListEnvelope
 from pinecone._internal.constants import DEFAULT_BASE_URL
 from pinecone.models.backups.model import RestoreJobModel
-from tests.unit.conformance import api_op
+from tests.unit.conformance import api_op, tracked_gap
 
 BASE_URL = DEFAULT_BASE_URL
 JOB_ID = "rj-conformance-123"
@@ -81,6 +81,7 @@ def _conforms(
     claim.assert_roundtrip(model, payload, optional_absent=optional_absent)
 
 
+@tracked_gap("the incompatible_* list")
 @api_op("db_control:list_restore_jobs")
 def test_list_restore_jobs(claim: Any, pc: Pinecone, respx_mock: respx.MockRouter) -> None:
     route = respx_mock.get(f"{BASE_URL}/restore-jobs").mock(
@@ -94,6 +95,7 @@ def test_list_restore_jobs(claim: Any, pc: Pinecone, respx_mock: respx.MockRoute
     _conforms(claim, route, _RestoreJobListEnvelope, RESTORE_JOB_LIST, ["pagination"])
 
 
+@tracked_gap("the incompatible_* list")
 @api_op("db_control:list_restore_jobs")
 def test_list_restore_jobs_final_page_null_pagination(
     claim: Any, pc: Pinecone, respx_mock: respx.MockRouter
@@ -110,6 +112,7 @@ def test_list_restore_jobs_final_page_null_pagination(
     _conforms(claim, route, _RestoreJobListEnvelope, RESTORE_JOB_LIST_FINAL_PAGE, ["pagination"])
 
 
+@tracked_gap("the incompatible_* list")
 @api_op("db_control:list_restore_jobs")
 def test_list_restore_jobs_pagination_key_absent(
     claim: Any, pc: Pinecone, respx_mock: respx.MockRouter

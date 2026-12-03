@@ -50,7 +50,7 @@ from pinecone.models.enums import EmbedModel, RerankModel, VectorType
 from pinecone.models.inference.embed import SparseEmbedding
 from pinecone.models.inference.models import ModelInfo
 from pinecone.models.inference.rerank import RerankResult
-from tests.unit.conformance import api_op
+from tests.unit.conformance import api_op, tracked_gap
 
 BASE_URL = DEFAULT_BASE_URL
 MODEL_NAME = "multilingual-e5-large"
@@ -288,6 +288,7 @@ def test_rerank_with_a_rerank_model_member(
     claim.assert_roundtrip(RerankResult, RERANK, optional_absent=[])
 
 
+@tracked_gap("ModelInfo.modalities")
 @api_op("inference:list_models")
 def test_list_models(claim: Any, inference: Inference, respx_mock: respx.MockRouter) -> None:
     route = respx_mock.get(f"{BASE_URL}/models").mock(
@@ -305,6 +306,7 @@ def test_list_models(claim: Any, inference: Inference, respx_mock: respx.MockRou
     claim.assert_roundtrip(_ModelListEnvelope, MODEL_LIST, optional_absent=["models"])
 
 
+@tracked_gap("ModelInfo.modalities")
 @api_op("inference:list_models")
 @pytest.mark.parametrize("member", list(VectorType), ids=lambda m: m.name)
 def test_list_models_with_a_vector_type_member(
@@ -332,6 +334,7 @@ def test_list_models_with_a_vector_type_member(
     claim.assert_roundtrip(_ModelListEnvelope, MODEL_LIST, optional_absent=["models"])
 
 
+@tracked_gap("ModelInfo.modalities")
 @api_op("inference:get_model")
 def test_get_model(claim: Any, inference: Inference, respx_mock: respx.MockRouter) -> None:
     route = respx_mock.get(f"{BASE_URL}/models/{MODEL_NAME}").mock(

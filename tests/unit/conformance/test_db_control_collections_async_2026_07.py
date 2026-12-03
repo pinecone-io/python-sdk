@@ -38,7 +38,7 @@ from pinecone._internal.adapters.collections_adapter import _CollectionListEnvel
 from pinecone._internal.constants import DEFAULT_BASE_URL
 from pinecone.async_client.pinecone import AsyncPinecone
 from pinecone.models.collections.model import CollectionModel
-from tests.unit.conformance import api_op
+from tests.unit.conformance import api_op, tracked_gap
 
 BASE_URL = DEFAULT_BASE_URL
 COLLECTION_NAME = "conformance-collection"
@@ -90,6 +90,7 @@ async def test_async_create_collection(
     _conforms(claim, route, CollectionModel, COLLECTION, COLLECTION_OPTIONALS)
 
 
+@tracked_gap("the incompatible_* list")
 @api_op("db_control:list_collections")
 async def test_async_list_collections(
     claim: Any, async_pc: AsyncPinecone, respx_mock: respx.MockRouter

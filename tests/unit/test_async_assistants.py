@@ -4151,7 +4151,7 @@ async def test_async_control_plane_sends_2026_07_api_version(
     await _CONTROL_PLANE_CALLS[operation](async_assistants)
 
     request = respx.calls.last.request
-    assert request.headers[_API_VERSION_HEADER] == "2026-07"
+    assert request.headers[_API_VERSION_HEADER] == "2026-10"
 
 
 _DATA_PLANE_CALLS: dict[str, Callable[[AsyncAssistants], Awaitable[Any]]] = {
@@ -4234,7 +4234,7 @@ async def test_async_chat_surface_sends_2026_07_api_version(
 
     await _DATA_PLANE_CALLS[operation](async_assistants)
 
-    assert respx.calls.last.request.headers[_API_VERSION_HEADER] == "2026-07"
+    assert respx.calls.last.request.headers[_API_VERSION_HEADER] == "2026-10"
 
 
 @pytest.mark.parametrize("operation", sorted(_STREAMING_DATA_PLANE_CALLS))
@@ -4249,7 +4249,7 @@ async def test_async_streaming_chat_sends_2026_07_api_version(
     chunks = [chunk async for chunk in stream]
 
     assert len(chunks) == 1, "the [DONE] sentinel must not surface as a chunk"
-    assert respx.calls.last.request.headers[_API_VERSION_HEADER] == "2026-07"
+    assert respx.calls.last.request.headers[_API_VERSION_HEADER] == "2026-10"
 
 
 @respx.mock
@@ -4272,7 +4272,7 @@ async def test_async_list_page_sends_limit_and_pagination_token_together(
     assert page.next == "tok-page3"
     request = route.calls.last.request
     assert dict(request.url.params) == {"limit": "20", "pagination_token": "tok-page2"}
-    assert request.headers[_API_VERSION_HEADER] == "2026-07"
+    assert request.headers[_API_VERSION_HEADER] == "2026-10"
 
 
 _FILE_SURFACE_CALLS: dict[str, Callable[[AsyncAssistants], Awaitable[Any]]] = {
@@ -4348,4 +4348,4 @@ async def test_async_file_surface_sends_2026_07_api_version(
     await _FILE_SURFACE_CALLS[operation](async_assistants)
 
     for call_obj in respx.calls:
-        assert call_obj.request.headers[_API_VERSION_HEADER] == "2026-07"
+        assert call_obj.request.headers[_API_VERSION_HEADER] == "2026-10"

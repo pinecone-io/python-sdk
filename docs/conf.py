@@ -449,10 +449,10 @@ _SEMANTIC_INDEX_RESPONSE = {
 _ORG_RESPONSE = {
     "id": "org-abc123",
     "name": "Acme Corp",
-    "plan": "Standard",
-    "payment_status": "Active",
+    "plan": "standard",
+    "payment_status": "active",
     "created_at": "2024-01-01T00:00:00Z",
-    "support_tier": "Standard",
+    "support_tier": "developer",
 }
 
 _PROJECT_RESPONSE = {

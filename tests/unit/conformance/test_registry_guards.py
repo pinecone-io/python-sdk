@@ -8,12 +8,15 @@ registry, they do not claim an operation.
 
 from __future__ import annotations
 
+import msgspec
 import pytest
 
 from pinecone.models.admin.project import ProjectModel
+from pinecone.models.namespaces.models import NamespaceDescription
 from pinecone.models.response_info import ResponseInfo
 from pinecone.models.vectors.responses import UpsertRecordsResponse
 from tests.unit.conformance import ClaimRecorder, ConformanceError, manifest_operations
+from tests.unit.conformance._registry import _assert_subset
 
 _WITH_BODY = "admin:fetch_project"
 _WITHOUT_BODY = "admin:delete_project"
@@ -67,3 +70,26 @@ def test_client_side_rejects_names_the_struct_does_not_have() -> None:
         recorder.assert_no_response_body(
             UpsertRecordsResponse(record_count=3), client_side=["upserted_count"]
         )
+
+
+_STRING_COUNTS = {"name": "ns", "record_count": "42", "size_bytes": "0"}
+
+
+def test_a_strict_roundtrip_rejects_string_encoded_counts() -> None:
+    recorder = ClaimRecorder(["db_data:describeNamespace"])
+    with pytest.raises(msgspec.ValidationError):
+        recorder.assert_roundtrip(
+            NamespaceDescription, _STRING_COUNTS, optional_absent=["size_bytes"]
+        )
+
+
+def test_a_lax_roundtrip_accepts_string_encoded_counts() -> None:
+    recorder = ClaimRecorder(["db_data:describeNamespace"])
+    recorder.assert_roundtrip(
+        NamespaceDescription, _STRING_COUNTS, optional_absent=["size_bytes"], lax=True
+    )
+
+
+def test_lax_still_catches_a_changed_value() -> None:
+    with pytest.raises(ConformanceError, match="became"):
+        _assert_subset({"record_count": "43"}, {"record_count": 42}, "ns", lax=True)

@@ -54,7 +54,7 @@ def test_additional_headers_never_displace_auth_or_version(extra: dict[str, str]
     with _admin(additional_headers=extra) as admin:
         headers = admin._http._headers
         assert headers["Authorization"] == _EXPECTED_AUTHORIZATION
-        assert headers[API_VERSION_HEADER] == "2026-07"
+        assert headers[API_VERSION_HEADER] == "2026-10"
         surviving = {name.lower(): (name, value) for name, value in extra.items()}
         for name, value in surviving.values():
             assert headers[name] == value
@@ -63,7 +63,7 @@ def test_additional_headers_never_displace_auth_or_version(extra: dict[str, str]
 def test_exact_authorization_key_wins() -> None:
     with _admin(additional_headers={"Authorization": "Bearer caller-supplied"}) as admin:
         assert admin._http._headers["Authorization"] == "Bearer caller-supplied"
-        assert admin._http._headers[API_VERSION_HEADER] == "2026-07"
+        assert admin._http._headers[API_VERSION_HEADER] == "2026-10"
 
 
 def test_exact_api_version_key_wins() -> None:

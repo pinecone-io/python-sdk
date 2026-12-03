@@ -223,7 +223,7 @@ def _dict_to_usage(data: dict[str, Any] | None) -> Usage | None:
     """Convert a usage dict to a Usage model, or None."""
     if data is None:
         return None
-    return Usage(read_units=data.get("read_units", 0))
+    return Usage(read_units=data.get("read_units", 0), egress_bytes=data.get("egress_bytes"))
 
 
 def _dict_to_namespace_description(data: dict[str, Any]) -> NamespaceDescription:
@@ -2483,7 +2483,7 @@ class GrpcIndex:
         return ListNamespacesResponse(
             namespaces=namespaces,
             pagination=pagination,
-            total_count=result.get("total_count", 0),
+            total_count=result.get("total_count"),
         )
 
     def list_namespaces(

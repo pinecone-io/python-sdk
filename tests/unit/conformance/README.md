@@ -1,7 +1,7 @@
-# 2026-07 conformance suite
+# 2026-10 conformance suite
 
 This package is the numerator of the epoch #87 coverage gate. Every test here
-claims one or more operations from the 2026-07 API specs, and
+claims one or more operations from the 2026-10 API specs, and
 `scripts/api_coverage.py` counts an operation as covered only when a claiming
 test passes.
 
@@ -16,18 +16,37 @@ uv run python scripts/api_coverage.py --gate     # the epoch stop condition
 
 An operation cut from the release by decision is named in
 `COVERAGE_EXEMPTIONS` in `scripts/api_coverage.py`, with a link to the
-`DECISION:` comment that cut it. `db_metrics:fetch_prometheus_targets` is the
-only entry, which is why HTTP coverage lands at 101/102. An exemption excuses
-exactly the operation it names, the operation stays visible in `--report` and
-`--gaps`, and the gate fails if the operation later gains coverage while the
-entry is still there.
+`DECISION:` comment that cut it or the decision text. The 2026-10 entries are
+`db_metrics:fetch_prometheus_targets`, the cost-usage export and index
+conversion operations (never shipped by this SDK), and the namespace alias
+operations, which a follow-up change claims. An exemption excuses exactly the
+operation it names, the operation stays visible in `--report` and `--gaps`,
+and the gate fails if the operation later gains coverage while the entry is
+still there.
+
+The Nexus specs (`nexus_control`, `nexus_data`) are left out of the
+denominator altogether (`EXCLUDED_SURFACES`): Nexus has no client in this SDK.
+
+## Tracked gaps
+
+An operation whose 2026-10 response requires a field the SDK model does not
+carry yet is listed in `TRACKED_GAPS`, which `COVERAGE_EXEMPTIONS` includes.
+Its claiming tests keep their fixtures at the 2026-10 shape and carry
+`@tracked_gap("<field>")`, a strict xfail: the fixture fails schema
+validation or the round-trip today, and the test fails the suite the moment it
+starts passing. The change that adds the field deletes the marker and the
+`TRACKED_GAPS` entry together, and the stale-exemption check fails the gate if
+only the marker goes. `--verify` accepts an xfailed claim only when it is
+marked `tracked_gap` and every operation it claims is in `TRACKED_GAPS`, and it
+fails if a `TRACKED_GAPS` entry has no xfailed test holding it open.
+`--report` and `--gaps` label these operations "tracked gap", not covered.
 
 ## Vacuous version assertions
 
 Coverage is not uniform, and the coverage number does not say so on its own.
 Five operations are served by transports that never read
 `X-Pinecone-Api-Version`, so for them assertion category 2 below is true and
-empty — a 2026-07 client and a 2025-10 client are treated identically. They are
+empty — a 2026-10 client and a 2025-10 client are treated identically. They are
 named in `VACUOUS_VERSION_HEADER` in `scripts/api_coverage.py`, each pointing at
 the question issue that established it (#348, measured live and traced to
 source):
@@ -63,7 +82,7 @@ hat.
 The count is exact for `db_data` and `assistant_evaluation`, which #348
 resolved from the source. It is not a survey of every surface: whether any
 `svc-global-apis` router outside the two known `api_versioning` mounts serves a
-declared 2026-07 operation is unchecked, so this list can only grow.
+declared 2026-10 operation is unchecked, so this list can only grow.
 
 ## Operation ids
 
@@ -71,7 +90,7 @@ declared 2026-07 operation is unchecked, so this list can only grow.
 filename prefix (`admin`, `assistant_control`, `assistant_data`,
 `assistant_evaluation`, `db_control`, `db_data`, `db_metrics`, `inference`,
 `oauth`), and `db_data_grpc:<RpcName>` for proto rpcs. The full list lives in
-`manifest_2026-07.json`, which is generated — never hand-edited — by
+`manifest_2026-10.json`, which is generated — never hand-edited — by
 `scripts/api_coverage.py --write-manifest` from the spec checkout, and which
 `--verify`/`--gate` re-check against the specs so it cannot go stale.
 
@@ -94,7 +113,7 @@ def test_list_indexes_conformance(claim, indexes):
 
     request = route.calls.last.request
     claim.assert_request(request)              # 1. method + path
-    claim.assert_api_version(request)          # 2. X-Pinecone-Api-Version: 2026-07
+    claim.assert_api_version(request)          # 2. X-Pinecone-Api-Version: 2026-10
     claim.assert_roundtrip(                    # 3. schema round-trip
         IndexList, payload, optional_absent=["pagination"]
     )
@@ -115,7 +134,7 @@ test ends; the `claim` fixture fails the test at teardown otherwise:
    `claim.assert_grpc_request(full_method)` with the invoked full method name
    (e.g. `/VectorService/Upsert`).
 2. **API version** — `claim.assert_api_version(request_or_headers_or_metadata)`
-   requires `X-Pinecone-Api-Version: 2026-07` on the wire (gRPC: in call
+   requires `X-Pinecone-Api-Version: 2026-10` on the wire (gRPC: in call
    metadata). The expected value is hardcoded here on purpose: it must not be
    imported from `pinecone._internal.constants`, or a wrong constant would
    certify itself.
@@ -129,6 +148,11 @@ test ends; the `claim` fixture fails the test at teardown otherwise:
    the spec declares only required properties, or only ones this model treats
    as required — needs no `optional_absent`, because decoding it has already
    proved every optional field tolerates absence.
+
+   `lax=True` decodes with `strict=False` and accepts a string-encoded integer
+   that comes back as the same `int`. Use it only where the operation's adapter
+   decodes lax: the namespace operations, whose 2026-10 counts are
+   string-encoded `uint64`.
 
    Operations whose spec declares no success response body — 202/204 deletes
    and the like — satisfy this category with
@@ -163,7 +187,7 @@ in-process `grpc.server` on a loopback ephemeral port, and
 over the Rust tonic channel) at it. The server's interceptor captures the
 `:path` and invocation metadata off the wire; its servicer decodes requests
 with protoc-generated stubs regenerated each session from the vendored
-`rust/proto/db_data_2026-07.proto` — an implementation independent of the
+`rust/proto/db_data_2026-10.proto` — an implementation independent of the
 client's prost codec — and answers with protoc-built messages the real client
 must decode. `test_grpc_harness_guards.py` cross-checks the generated
 descriptor against the manifest's rpc entries, so the line-oriented proto
@@ -184,7 +208,7 @@ rpcs have no OAS schema and skip this leg.
 ### Divergence exceptions
 
 Some operations deliberately implement backend behavior over the OAS. Those
-are registered in the hand-maintained `divergences_2026-07.json`, which
+are registered in the hand-maintained `divergences_2026-10.json`, which
 `--write-manifest` folds into the manifest as a per-op
 `divergence: {issue, reason, response_schema}` entry that switches fixture
 validation to the documented alternative component schema. The rules, enforced
@@ -208,7 +232,7 @@ returns the full `Assistant` shape, not `UpdateAssistantResponse`).
 The response-side divergence has a request-side twin. A spec's `servers` URL
 can omit a path prefix the deployed surface really carries, in which case the
 derived `base_path` would make `assert_request` reject the path the SDK
-correctly sends. `divergences_2026-07.json` therefore also carries
+correctly sends. `divergences_2026-10.json` therefore also carries
 `base_path_overrides`, keyed by surface, under the same no-silent-exceptions
 contract: question issue by number plus a reason. `--write-manifest` folds
 each one into every operation of that surface as a `base_path_divergence:
@@ -226,9 +250,10 @@ Additional rules:
 
 - Tests must exercise the SDK's real request path (public client classes, or
   internal clients constructed with the SDK's own version constants). Never
-  pass a hardcoded `"2026-07"` into the client under test — the version on the
+  pass a hardcoded `"2026-10"` into the client under test — the version on the
   wire has to come from the SDK, or the test certifies nothing. The gate
-  independently checks that the constants are `2026-07`.
+  independently checks that the constants are `2026-10`, or carry a
+  `DECISION:` exception.
 - Sync and async variants are separate tests; both may claim the same
   operation.
 - A test may claim several operations by stacking `@api_op`; the recorder then
