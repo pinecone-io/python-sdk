@@ -16,6 +16,7 @@ import respx
 
 from pinecone import AsyncIndex, Index
 from pinecone.grpc import GrpcIndex
+from tests.factories import make_namespace_description_response
 
 INDEX_HOST = "test-index-abc1234.svc.us-east1-gcp.pinecone.io"
 INDEX_HOST_HTTPS = f"https://{INDEX_HOST}"
@@ -52,6 +53,15 @@ _HTTP_ONLY_DATA_PLANE_METHODS = [
     "query_namespaces",
     "fetch_by_metadata",
     "delete_namespace",
+]
+
+# Namespace methods present on all three clients
+_NAMESPACE_METHODS = [
+    "create_namespace",
+    "describe_namespace",
+    "delete_namespace",
+    "list_namespaces",
+    "list_namespaces_paginated",
 ]
 
 _QUERY_RESPONSE = {
@@ -459,3 +469,111 @@ class TestAllDataPlaneMethodsAcceptTimeoutParity:
 
     def test_async_index_http_only_methods_have_timeout(self) -> None:
         self._check_methods(AsyncIndex, _HTTP_ONLY_DATA_PLANE_METHODS)
+
+    def test_namespace_methods_have_timeout_on_all_clients(self) -> None:
+        for cls in (Index, AsyncIndex, GrpcIndex):
+            self._check_methods(cls, _NAMESPACE_METHODS)
+            for name in _NAMESPACE_METHODS:
+                param = inspect.signature(getattr(cls, name)).parameters["timeout"]
+                assert param.kind is inspect.Parameter.KEYWORD_ONLY, (
+                    f"{cls.__name__}.{name}(timeout) should be keyword-only"
+                )
+
+
+# ---------------------------------------------------------------------------
+# Namespace methods — per-call timeout forwarded, sync and async
+# ---------------------------------------------------------------------------
+
+_NS_DESCRIPTION = make_namespace_description_response(name="ns1")
+_NS_LIST = {"namespaces": [_NS_DESCRIPTION], "total_count": 1}
+
+# (method, kwargs, http method, path, response body)
+_NAMESPACE_CALLS = [
+    ("create_namespace", {"name": "ns1"}, "POST", "/namespaces", _NS_DESCRIPTION),
+    ("describe_namespace", {"name": "ns1"}, "GET", "/namespaces/ns1", _NS_DESCRIPTION),
+    ("list_namespaces_paginated", {}, "GET", "/namespaces", _NS_LIST),
+    ("list_namespaces", {}, "GET", "/namespaces", _NS_LIST),
+]
+_NAMESPACE_IDS = [c[0] for c in _NAMESPACE_CALLS]
+
+
+def _call_sync(idx: Index, method: str, kwargs: dict[str, object]) -> None:
+    result = getattr(idx, method)(**kwargs)
+    if method == "list_namespaces":
+        list(result)
+
+
+async def _call_async(idx: AsyncIndex, method: str, kwargs: dict[str, object]) -> None:
+    result = getattr(idx, method)(**kwargs)
+    if method == "list_namespaces":
+        _ = [page async for page in result]
+    else:
+        await result
+
+
+class TestNamespaceMethodsAcceptPerCallTimeout:
+    @pytest.mark.parametrize(
+        ("method", "kwargs", "http_method", "path", "body"), _NAMESPACE_CALLS, ids=_NAMESPACE_IDS
+    )
+    @pytest.mark.parametrize(("timeout", "expected"), [(4.0, 4.0), (None, _DEFAULT_TIMEOUT)])
+    @respx.mock
+    def test_index_namespace_timeout(
+        self,
+        method: str,
+        kwargs: dict[str, object],
+        http_method: str,
+        path: str,
+        body: dict[str, object],
+        timeout: float | None,
+        expected: float,
+    ) -> None:
+        route = respx.route(method=http_method, url=f"{INDEX_HOST_HTTPS}{path}").mock(
+            return_value=httpx.Response(200, json=body)
+        )
+        _call_sync(_make_index(), method, {**kwargs, "timeout": timeout})
+        assert route.call_count == 1
+        assert _request_timeout(route) == expected
+
+    @pytest.mark.parametrize(
+        ("method", "kwargs", "http_method", "path", "body"), _NAMESPACE_CALLS, ids=_NAMESPACE_IDS
+    )
+    @pytest.mark.parametrize(("timeout", "expected"), [(4.0, 4.0), (None, _DEFAULT_TIMEOUT)])
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_async_index_namespace_timeout(
+        self,
+        method: str,
+        kwargs: dict[str, object],
+        http_method: str,
+        path: str,
+        body: dict[str, object],
+        timeout: float | None,
+        expected: float,
+    ) -> None:
+        route = respx.route(method=http_method, url=f"{INDEX_HOST_HTTPS}{path}").mock(
+            return_value=httpx.Response(200, json=body)
+        )
+        await _call_async(_make_async_index(), method, {**kwargs, "timeout": timeout})
+        assert route.call_count == 1
+        assert _request_timeout(route) == expected
+
+    @respx.mock
+    def test_list_namespaces_applies_timeout_to_every_page(self) -> None:
+        first = {**_NS_LIST, "pagination": {"next": "tok-2"}}
+        route = respx.get(f"{INDEX_HOST_HTTPS}/namespaces").mock(
+            side_effect=[httpx.Response(200, json=first), httpx.Response(200, json=_NS_LIST)]
+        )
+        pages = list(_make_index().list_namespaces(timeout=7.0))
+        assert len(pages) == 2
+        assert [c.request.extensions["timeout"]["read"] for c in route.calls] == [7.0, 7.0]
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_async_list_namespaces_applies_timeout_to_every_page(self) -> None:
+        first = {**_NS_LIST, "pagination": {"next": "tok-2"}}
+        route = respx.get(f"{INDEX_HOST_HTTPS}/namespaces").mock(
+            side_effect=[httpx.Response(200, json=first), httpx.Response(200, json=_NS_LIST)]
+        )
+        pages = [p async for p in _make_async_index().list_namespaces(timeout=7.0)]
+        assert len(pages) == 2
+        assert [c.request.extensions["timeout"]["read"] for c in route.calls] == [7.0, 7.0]

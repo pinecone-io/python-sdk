@@ -1532,6 +1532,7 @@ class Index:
         *,
         name: str,
         schema: dict[str, Any] | None = None,
+        timeout: float | None = None,
     ) -> NamespaceDescription:
         """Create a named namespace in the index.
 
@@ -1553,6 +1554,8 @@ class Index:
                 metadata-index configuration. Supply *schema* to index exactly the
                 fields listed in this namespace. Each field must set ``filterable`` to
                 ``True``; to leave a field unindexed, omit it from ``fields``.
+            timeout (float | None): Per-request timeout in seconds. Overrides the
+                client-level default for this call only.
 
         Returns:
             :class:`~pinecone.models.namespaces.models.NamespaceDescription` with the
@@ -1594,13 +1597,14 @@ class Index:
             body["schema"] = schema
 
         logger.info("Creating namespace %r", name)
-        response = self._http.post("/namespaces", json=body)
+        response = self._http.post("/namespaces", json=body, timeout=timeout)
         return self._adapter.to_namespace_description(response.content)
 
     def describe_namespace(
         self,
         *,
         name: str | None = None,
+        timeout: float | None = None,
         **kwargs: str,
     ) -> NamespaceDescription:
         """Describe a namespace by name.
@@ -1617,6 +1621,8 @@ class Index:
                 is an ordinary name, so describing it raises
                 :exc:`~pinecone.errors.exceptions.NotFoundError` until documents are
                 upserted into it.
+            timeout (float | None): Per-request timeout in seconds. Overrides the
+                client-level default for this call only.
 
         Returns:
             :class:`~pinecone.models.namespaces.models.NamespaceDescription` with the
@@ -1660,7 +1666,7 @@ class Index:
         require_valid_namespace_name("name", effective)
 
         logger.info("Describing namespace %r", effective)
-        response = self._http.get(f"/namespaces/{quote(effective, safe='')}")
+        response = self._http.get(f"/namespaces/{quote(effective, safe='')}", timeout=timeout)
         return self._adapter.to_namespace_description(response.content)
 
     def delete_namespace(
@@ -1720,6 +1726,7 @@ class Index:
         prefix: str | None = None,
         limit: int | None = None,
         pagination_token: str | None = None,
+        timeout: float | None = None,
     ) -> ListNamespacesResponse:
         """Fetch one page of namespace descriptions, holding the token yourself.
 
@@ -1734,6 +1741,8 @@ class Index:
                 ``None`` (default) lets the server choose.
             pagination_token (str | None): ``pagination.next`` from the previous
                 response. ``None`` (default) fetches the first page.
+            timeout (float | None): Per-request timeout in seconds. Overrides the
+                client-level default for this call only.
 
         Returns:
             :class:`~pinecone.models.namespaces.models.ListNamespacesResponse` with
@@ -1771,7 +1780,7 @@ class Index:
             params["paginationToken"] = pagination_token
 
         logger.info("Listing namespaces")
-        response = self._http.get("/namespaces", params=params)
+        response = self._http.get("/namespaces", params=params, timeout=timeout)
         return self._adapter.to_list_namespaces_response(response.content)
 
     def list_namespaces(
@@ -1779,6 +1788,7 @@ class Index:
         *,
         prefix: str | None = None,
         limit: int | None = None,
+        timeout: float | None = None,
     ) -> Iterator[ListNamespacesResponse]:
         """List every namespace, a page at a time.
 
@@ -1793,6 +1803,8 @@ class Index:
                 empty prefix matches every namespace.
             limit (int | None): Maximum number of namespaces per page, e.g. ``50``.
                 ``None`` (default) lets the server choose.
+            timeout (float | None): Per-request timeout in seconds, applied to each
+                page request. Overrides the client-level default for this call only.
 
         Yields:
             :class:`~pinecone.models.namespaces.models.ListNamespacesResponse` per page,
@@ -1824,6 +1836,7 @@ class Index:
                 prefix=prefix,
                 limit=limit,
                 pagination_token=pagination_token,
+                timeout=timeout,
             )
             if page.namespaces:
                 yield page
