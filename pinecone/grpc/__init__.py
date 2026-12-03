@@ -332,6 +332,62 @@ def _limiter_host(host: str) -> str:
     return bare
 
 
+_DEFAULT_TIMEOUT_S = 20.0
+_GRPC_DEFAULT_PORT = 443
+
+
+def _with_grpc_default_port(endpoint: str) -> str:
+    """Give a plaintext *endpoint* the port the gRPC channel dials when it has none.
+
+    The channel appends ``:443`` to an endpoint without a port, whatever its
+    scheme. An ``http`` URL without one would send the REST half to port 80, a
+    different listener from the one the gRPC half reaches.
+    """
+    scheme, sep, rest = endpoint.partition("://")
+    if scheme != "http" or not sep:
+        return endpoint
+    authority, slash, path = rest.partition("/")
+    if ":" in authority:
+        return endpoint
+    return f"{scheme}://{authority}:{_GRPC_DEFAULT_PORT}{slash}{path}"
+
+
+_PEM_CERTIFICATE_MARKER = b"-----BEGIN CERTIFICATE-----"
+
+
+def _read_ca_bundle(path: str | None) -> bytes | None:
+    """Read ``ssl_ca_certs`` into PEM bytes for the gRPC channel's TLS handshake.
+
+    REST hands the same path to :func:`ssl.create_default_context`, which takes a
+    bundle file or a directory of them; a directory is read here file by file,
+    keeping the ones that hold PEM certificates.
+
+    Raises:
+        FileNotFoundError: If *path* does not exist, as REST raises for it.
+        PineconeValueError: If *path* holds no PEM certificate.
+    """
+    if not path:
+        return None
+    if os.path.isdir(path):
+        chunks = []
+        for entry in sorted(os.scandir(path), key=lambda e: e.name):
+            if entry.is_file():
+                with open(entry.path, "rb") as f:
+                    data = f.read()
+                if _PEM_CERTIFICATE_MARKER in data:
+                    chunks.append(data)
+        pem = b"\n".join(chunks)
+    else:
+        with open(path, "rb") as f:
+            pem = f.read()
+    if _PEM_CERTIFICATE_MARKER not in pem:
+        raise PineconeValueError(
+            f"ssl_ca_certs {path!r} holds no PEM certificate, so the gRPC channel "
+            "would trust no server. Pass a PEM bundle, or a directory of them."
+        )
+    return pem
+
+
 def _as_sentence(text: str) -> str:
     """Close the wrapped message off, so appended guidance starts a new sentence.
 
@@ -389,11 +445,15 @@ class GrpcIndex:
             scheme, not the TLS material, decides what goes on the wire. A resolved
             ``http`` scheme against a host outside loopback and the RFC 1918
             private ranges warns once per process, because the API key and every
-            payload then cross the network unencrypted.
+            payload then cross the network unencrypted. A scheme set here or in the
+            env var also applies to the REST calls this client makes, and
+            :attr:`host` reports it. An ``http`` host given without a port is
+            dialled on 443 by both halves, as the gRPC channel always does.
         timeout (float): Deadline in seconds for a **single attempt** of a request,
-            not for the call as a whole. Defaults to ``20.0``. A per-call
-            ``timeout=`` does not replace it: the channel keeps this one too, so the
-            shorter of the two governs.
+            not for the call as a whole. Defaults to ``20.0``, which
+            :meth:`Pinecone.index() <pinecone.Pinecone.index>` keeps unless the
+            client was given a ``timeout``. A per-call ``timeout=`` does not replace
+            it: the channel keeps this one too, so the shorter of the two governs.
         connect_timeout (float): Connection timeout in seconds. Defaults to ``1.0``.
         retry_config (RetryConfig | None): Retry policy for transient errors on both
             halves of this client: the gRPC channel, and the REST calls the records
@@ -410,12 +470,13 @@ class GrpcIndex:
             `Retries and resilience <https://sdk.pinecone.io/python/guides/retries.html>`__.
         proxy_url (str | None): HTTP proxy URL, e.g.
             ``"http://proxy.internal:3128"``. gRPC traffic is tunnelled through it
-            with HTTP CONNECT. Credentials in the URL, e.g.
-            ``"http://user:pass@proxy.internal:3128"``, are percent-decoded and sent
-            as ``Proxy-Authorization: Basic ...``. Only ``http://`` proxies are
-            supported: the CONNECT request always goes to the proxy in plaintext,
-            so any other scheme (``https://``, ``socks5://``, ...) or a URL without
-            a scheme raises :exc:`PineconeValueError`.
+            with HTTP CONNECT, and the REST calls this client makes use it too.
+            Credentials in the URL, e.g. ``"http://user:pass@proxy.internal:3128"``,
+            are percent-decoded and sent as ``Proxy-Authorization: Basic ...``.
+            Only ``http://`` proxies are supported: the CONNECT request always goes
+            to the proxy in plaintext, so any other scheme (``https://``,
+            ``socks5://``, ...) or a URL without a scheme raises
+            :exc:`PineconeValueError`.
         on_throttle (Callable[[str], None] | None): Called with the bare host name
             each time a request fails with a retryable gRPC status, whether or not
             it is retried. Use it for observability, e.g. counting throttles per
@@ -425,6 +486,20 @@ class GrpcIndex:
         limiter_registry (_AdaptiveLimiterRegistry | None): SDK-internal. Registry
             the bulk paths consult to back off under throttling. Wired by
             :meth:`~pinecone.Pinecone.index`; not intended for user configuration.
+
+    Built by :meth:`Pinecone.index() <pinecone.Pinecone.index>`, it also takes the
+    client's ``additional_headers``, ``proxy_headers``, ``ssl_ca_certs``,
+    ``ssl_verify`` and ``connection_pool_maxsize``, which have no keyword here.
+    The REST calls get all five, as an :class:`~pinecone.index.Index` from the
+    same client does. The gRPC channel sends ``additional_headers`` as metadata
+    (except ``user-agent``, ``content-type``, ``te`` and ``grpc-status``,
+    ``grpc-message`` and ``grpc-message-type``, which the transport reserves; a
+    name ending in ``-bin`` goes as binary metadata, base64-encoded on the wire),
+    sends ``proxy_headers`` on the proxy's CONNECT request, and trusts exactly the
+    ``ssl_ca_certs`` bundle in place of the system roots. Two have no gRPC
+    equivalent and apply to the REST calls only: ``ssl_verify=False``, since the
+    channel always verifies the server's certificate, and
+    ``connection_pool_maxsize``, since the channel is one HTTP/2 connection.
 
     Raises:
         :exc:`PineconeValueError`: If no API key can be resolved, the key is blank or
@@ -503,12 +578,13 @@ class GrpcIndex:
         source_tag: str | None = None,
         secure: bool = True,
         grpc_scheme: Literal["http", "https"] | None = None,
-        timeout: float = 20.0,
+        timeout: float = _DEFAULT_TIMEOUT_S,
         connect_timeout: float = 1.0,
         retry_config: RetryConfig | None = None,
         proxy_url: str | None = None,
         on_throttle: Callable[[str], None] | None = None,
         limiter_registry: _AdaptiveLimiterRegistry | None = None,
+        _client_config: PineconeConfig | None = None,
     ) -> None:
         # Resolve API key: explicit arg > env var
         resolved_key = api_key or os.environ.get("PINECONE_API_KEY", "")
@@ -522,9 +598,13 @@ class GrpcIndex:
         if proxy_url:
             validate_proxy_url(proxy_url, grpc=True)
 
-        # Validate and normalize host
+        # Validate and normalize host. A configured scheme decides the REST
+        # half's scheme too, so a plaintext data plane is not dialled over https.
         self._request_timeout = timeout
-        self._host = _validate_host(host)
+        validated_host = _validate_host(host)
+        scheme = resolve_grpc_scheme(grpc_scheme)
+        endpoint = _build_grpc_endpoint(validated_host, secure=secure, scheme=scheme)
+        self._host = _with_grpc_default_port(endpoint) if scheme is not None else validated_host
         self._limiter_host = _limiter_host(self._host)
         # A directly-constructed handle has no client behind it to supply one,
         # and without a registry the bulk paths do no adaptive backoff at all.
@@ -542,13 +622,20 @@ class GrpcIndex:
         )
 
         # Built before the channel and executor so an invalid timeout raises
-        # before anything that needs closing exists.
+        # before anything that needs closing exists. The client's settings reach
+        # the REST calls as they reach a REST Index from the same client.
+        client = _client_config or PineconeConfig(api_key=resolved_key, host=self._host)
         rest_config = PineconeConfig(
             api_key=resolved_key,
             host=self._host,
             timeout=timeout,
+            additional_headers=dict(client.additional_headers),
             source_tag=source_tag or "",
-            ssl_verify=secure,
+            proxy_url=proxy_url or "",
+            proxy_headers=dict(client.proxy_headers),
+            ssl_ca_certs=client.ssl_ca_certs,
+            ssl_verify=secure and client.ssl_verify,
+            connection_pool_maxsize=client.connection_pool_maxsize,
             # Forward retry policy, not the gRPC notification hook. REST already
             # reports to the bulk gate; adding this hook would change adaptive
             # limiter and user-callback behavior on existing construction paths.
@@ -556,11 +643,7 @@ class GrpcIndex:
             if retry_config is not None
             else RetryConfig(),
         )
-
-        # Build gRPC endpoint and create the Rust-backed channel
-        endpoint = _build_grpc_endpoint(
-            self._host, secure=secure, scheme=resolve_grpc_scheme(grpc_scheme)
-        )
+        ca_certs_pem = _read_ca_bundle(rest_config.ssl_ca_certs) if secure else None
 
         from pinecone import __version__
         from pinecone._grpc import GrpcChannel  # type: ignore[import-not-found]
@@ -590,6 +673,9 @@ class GrpcIndex:
             source_tag=source_tag,
             proxy_url=proxy_url,
             on_throttle=resolved_on_throttle,
+            additional_metadata=list(rest_config.additional_headers.items()) or None,
+            ca_certs_pem=ca_certs_pem,
+            proxy_headers=list(rest_config.proxy_headers.items()) or None,
         )
 
         self._executor = ThreadPoolExecutor()

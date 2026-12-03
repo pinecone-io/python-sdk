@@ -71,6 +71,19 @@ _REMOVED_CLIENT_ATTRIBUTES: dict[str, str] = {
 }
 
 
+class _DefaultTimeout(float):
+    """The ``timeout`` default, told apart from an explicit ``30.0`` by its type.
+
+    :meth:`Pinecone.index` forwards ``timeout`` to a gRPC index only when the
+    caller set it, so an unset one leaves that transport on its own default.
+    """
+
+    __slots__ = ()
+
+
+_DEFAULT_TIMEOUT = _DefaultTimeout(30.0)
+
+
 def _removed_client_attribute_message(owner: str, name: str) -> str:
     """Build the guided message for a client attribute retired at 10.0.0.
 
@@ -118,7 +131,8 @@ class Pinecone:
             ``PINECONE_CONTROLLER_HOST``, then falls back to the public API. Point
             it elsewhere for a gateway, a private endpoint, or a local simulator.
         additional_headers (Mapping[str, str] | None): Headers added to every
-            control-plane request, e.g. ``{"X-Request-Source": "nightly-reindex"}``.
+            request, control plane and the data-plane clients :meth:`index` returns,
+            e.g. ``{"X-Request-Source": "nightly-reindex"}``.
             A name matches the SDK's own headers (``X-Pinecone-Api-Version``,
             ``User-Agent``, ``Api-Key``) regardless of case, and your value
             replaces the SDK's, so exactly one is sent.
@@ -226,12 +240,13 @@ class Pinecone:
         ssl_ca_certs: str | None = None,
         ssl_verify: bool = True,
         grpc_scheme: Literal["http", "https"] | None = None,
-        timeout: float = 30.0,
+        timeout: float = _DEFAULT_TIMEOUT,
         connection_pool_maxsize: int = 0,
         retry_config: RetryConfig | None = None,
         **kwargs: Any,
     ) -> None:
         legacy_pool_threads = kwargs.pop("pool_threads", None)
+        self._timeout_is_explicit = type(timeout) is not _DefaultTimeout
         if kwargs:
             raise unexpected_keywords_error("Pinecone", Pinecone.__init__, kwargs)
         self._limiter_registry = _AdaptiveLimiterRegistry()
@@ -246,7 +261,7 @@ class Pinecone:
         config = PineconeConfig(
             api_key=api_key or "",
             host=host or "",
-            timeout=timeout,
+            timeout=timeout if self._timeout_is_explicit else 30.0,
             additional_headers=dict(additional_headers or {}),
             source_tag=source_tag or "",
             proxy_url=proxy_url or "",
@@ -581,7 +596,12 @@ class Pinecone:
                 IP address, ``localhost``, or ``*.localhost``.
             grpc (bool): Return a :class:`~pinecone.grpc.GrpcIndex` that carries
                 data-plane operations over gRPC rather than HTTP. The scheme it
-                dials comes from the ``grpc_scheme`` given to :class:`Pinecone`.
+                dials comes from the ``grpc_scheme`` given to :class:`Pinecone`,
+                and it takes this client's headers, proxy, TLS and pool settings
+                as the HTTP index does; ``ssl_verify=False`` and
+                ``connection_pool_maxsize`` reach only its REST-backed methods,
+                having no gRPC equivalent. It takes ``timeout`` only if you set
+                one, and otherwise keeps the gRPC default of 20 seconds.
                 Defaults to ``False``; see
                 `Using the gRPC client <https://sdk.pinecone.io/python/guides/grpc.html>`__
                 for when it pays off.
@@ -601,6 +621,8 @@ class Pinecone:
                 project.
             :exc:`PineconeValueError`: If ``grpc=True`` and the client's ``proxy_url``
                 is not an ``http://`` URL, raised before any describe request.
+            :exc:`PineconeValueError`: If ``grpc=True`` and a header in the client's
+                ``additional_headers`` cannot be sent as gRPC metadata.
 
         Examples:
 
@@ -626,6 +648,7 @@ class Pinecone:
         resolved_host = self._resolve_index_host(name=name, host=host)
 
         if grpc:
+            from pinecone.grpc import _DEFAULT_TIMEOUT_S as _GRPC_DEFAULT_TIMEOUT_S
             from pinecone.grpc import GrpcIndex as _GrpcIndex
 
             return _GrpcIndex(
@@ -637,6 +660,11 @@ class Pinecone:
                 proxy_url=self._config.proxy_url or None,
                 on_throttle=self._limiter_registry.report_throttled,
                 limiter_registry=self._limiter_registry,
+                # gRPC keeps its own default unless the caller chose a timeout.
+                timeout=self._config.timeout
+                if self._timeout_is_explicit
+                else _GRPC_DEFAULT_TIMEOUT_S,
+                _client_config=self._config,
             )
 
         from pinecone.index import Index as _Index

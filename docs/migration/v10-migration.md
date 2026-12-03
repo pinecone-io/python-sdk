@@ -2491,9 +2491,13 @@ first request instead.
 the Admin API requests that follow it, the token exchange uses its own
 client, so before this release the setting was ignored on both.
 
-`GrpcIndex` has no `ssl_ca_certs` or `ssl_verify` of its own, but its
-`secure=False` is forwarded to the REST client that backs `upsert_records`
-and `search`, where it means the same as `ssl_verify=False` above. Those two
+`GrpcIndex` has no `ssl_ca_certs` or `ssl_verify` of its own. Built with
+`pc.index(..., grpc=True)`, it takes both from the client: `ssl_ca_certs`
+applies to the gRPC channel and to the REST client that backs `upsert_records`,
+`search` and the import methods, and `ssl_verify=False` applies to that REST
+client only, since the gRPC channel always verifies. Its `secure=False` is
+forwarded to the same REST client, where it means the same as
+`ssl_verify=False` above. Those two
 operations are unverified under `secure=False` where before they were
 verified. The gRPC channel itself is unaffected by that change; which scheme
 it dials is a separate setting, below.
@@ -2534,6 +2538,10 @@ certificate verification for the REST calls made alongside it — so
 combination that cannot connect, `grpc_scheme="https"` with `secure=False`,
 raises `PineconeValueError` when the index is constructed rather than
 failing on the first call.
+
+A scheme you set applies to the REST-backed methods too (`upsert_records`,
+`search` and the import methods), and `idx.host` reports it, so a plaintext
+data plane is not dialled over `https` for those calls.
 
 Leaving `grpc_scheme` unset keeps the scheme following `secure`: `https`
 when it is `True`, `http` when it is `False`. Code that reaches a plaintext

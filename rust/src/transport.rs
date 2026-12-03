@@ -2,13 +2,13 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use base64::prelude::{Engine as _, BASE64_STANDARD};
-use http::header::HeaderValue;
+use http::header::{HeaderMap, HeaderName, HeaderValue};
 use hyper_util::client::legacy::connect::{proxy::Tunnel, HttpConnector};
 use pyo3::exceptions::{PyConnectionError, PyRuntimeError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use tonic::service::interceptor::InterceptedService;
-use tonic::transport::{Channel, ClientTlsConfig};
+use tonic::transport::{Certificate, Channel, ClientTlsConfig};
 
 use crate::proto;
 use crate::proto::vector_service_client::VectorServiceClient;
@@ -95,12 +95,31 @@ fn parse_proxy_url(proxy_url: &str) -> Result<http::Uri, String> {
     Ok(proxy_dst)
 }
 
-/// CONNECT tunnel through `proxy_dst`, sending any credentials in its userinfo.
-fn proxy_tunnel(proxy_dst: http::Uri) -> Tunnel<HttpConnector> {
+/// Parse `proxy_headers` into the header map sent on the CONNECT request.
+fn proxy_header_map(proxy_headers: &[(String, String)]) -> Result<HeaderMap, String> {
+    let mut map = HeaderMap::with_capacity(proxy_headers.len());
+    for (name, value) in proxy_headers {
+        let key = HeaderName::from_bytes(name.as_bytes())
+            .map_err(|_| format!("proxy header name {name:?} is not a valid HTTP header name"))?;
+        let value = HeaderValue::from_str(value).map_err(|_| {
+            format!("the value of proxy header {name:?} is not a valid HTTP header value")
+        })?;
+        map.insert(key, value);
+    }
+    Ok(map)
+}
+
+/// CONNECT tunnel through `proxy_dst`, sending `headers` and any credentials in
+/// its userinfo. Credentials from the URL win over a `Proxy-Authorization` in
+/// `headers`, since they were given for this proxy specifically.
+fn proxy_tunnel(proxy_dst: http::Uri, headers: HeaderMap) -> Tunnel<HttpConnector> {
     let auth = proxy_basic_auth(&proxy_dst);
     let mut http_connector = HttpConnector::new();
     http_connector.enforce_http(false);
     let mut tunnel = Tunnel::new(proxy_dst, http_connector);
+    if !headers.is_empty() {
+        tunnel = tunnel.with_headers(headers);
+    }
     if let Some(auth) = auth {
         tunnel = tunnel.with_auth(auth);
     }
@@ -183,22 +202,56 @@ fn ensure_port(endpoint: &str) -> String {
     endpoint.to_string()
 }
 
+type AsciiKey = tonic::metadata::MetadataKey<tonic::metadata::Ascii>;
+type AsciiValue = tonic::metadata::MetadataValue<tonic::metadata::Ascii>;
+type BinaryKey = tonic::metadata::MetadataKey<tonic::metadata::Binary>;
+type BinaryValue = tonic::metadata::MetadataValue<tonic::metadata::Binary>;
+
+/// One caller-supplied header. gRPC reserves names ending in `-bin` for binary
+/// values, which go on the wire base64-encoded; every other name is ASCII.
+#[derive(Clone)]
+enum ExtraMetadata {
+    Ascii(AsciiKey, AsciiValue),
+    Binary(BinaryKey, BinaryValue),
+}
+
+impl ExtraMetadata {
+    fn parse(name: &str, value: &str) -> Result<Self, String> {
+        let bad_name = || format!("header name {name:?} is not valid gRPC metadata");
+        if name.to_ascii_lowercase().ends_with("-bin") {
+            let key = BinaryKey::from_bytes(name.as_bytes()).map_err(|_| bad_name())?;
+            return Ok(Self::Binary(key, BinaryValue::from_bytes(value.as_bytes())));
+        }
+        let key = AsciiKey::from_bytes(name.as_bytes()).map_err(|_| bad_name())?;
+        let value = value
+            .parse::<AsciiValue>()
+            .map_err(|_| format!("the value of header {name:?} is not valid gRPC metadata"))?;
+        Ok(Self::Ascii(key, value))
+    }
+}
+
 /// Interceptor that attaches API key, request ID (UUID v4), and API version
-/// metadata to every outgoing gRPC request.
+/// metadata to every outgoing gRPC request, then the caller's own headers.
 #[derive(Clone)]
 struct MetadataInterceptor {
-    api_key: tonic::metadata::MetadataValue<tonic::metadata::Ascii>,
-    api_version: tonic::metadata::MetadataValue<tonic::metadata::Ascii>,
+    api_key: AsciiValue,
+    api_version: AsciiValue,
+    /// Inserted last, so a caller's header replaces the SDK's of the same name,
+    /// as `additional_headers` does on REST.
+    extra: Vec<ExtraMetadata>,
 }
 
 impl MetadataInterceptor {
-    fn new(
-        api_key: &str,
-        api_version: &str,
-    ) -> Result<Self, tonic::metadata::errors::InvalidMetadataValue> {
+    fn new(api_key: &str, api_version: &str, extra: &[(String, String)]) -> Result<Self, String> {
+        let invalid = |e: tonic::metadata::errors::InvalidMetadataValue| format!("{e}");
+        let extra = extra
+            .iter()
+            .map(|(name, value)| ExtraMetadata::parse(name, value))
+            .collect::<Result<_, String>>()?;
         Ok(Self {
-            api_key: api_key.parse()?,
-            api_version: api_version.parse()?,
+            api_key: api_key.parse().map_err(invalid)?,
+            api_version: api_version.parse().map_err(invalid)?,
+            extra,
         })
     }
 }
@@ -218,6 +271,16 @@ impl tonic::service::Interceptor for MetadataInterceptor {
                 .map_err(|_| tonic::Status::internal("failed to create request ID"))?,
         );
         metadata.insert("x-pinecone-api-version", self.api_version.clone());
+        for entry in &self.extra {
+            match entry {
+                ExtraMetadata::Ascii(key, value) => {
+                    metadata.insert(key.clone(), value.clone());
+                }
+                ExtraMetadata::Binary(key, value) => {
+                    metadata.insert_bin(key.clone(), value.clone());
+                }
+            }
+        }
         Ok(request)
     }
 }
@@ -756,8 +819,14 @@ impl GrpcChannel {
     ///                  retryable error. Signature: ``(host: str) -> None``. Used by the
     ///                  SDK's adaptive concurrency limiter to self-tune bulk-operation
     ///                  concurrency in response to throttling.
+    ///     additional_metadata: ``(name, value)`` pairs sent as metadata on every call,
+    ///                  after the SDK's own, so a name the SDK also sends is replaced.
+    ///     ca_certs_pem: PEM-encoded CA certificates. When given, the TLS handshake
+    ///                  trusts exactly these instead of the system roots, as REST does
+    ///                  with ``ssl_ca_certs``.
+    ///     proxy_headers: ``(name, value)`` pairs sent on the proxy's CONNECT request.
     #[new]
-    #[pyo3(signature = (endpoint, api_key, api_version, version, secure=true, timeout_s=None, connect_timeout_s=None, max_retries=None, backoff_factor_s=None, max_wait_s=None, source_tag=None, proxy_url=None, on_throttle=None))]
+    #[pyo3(signature = (endpoint, api_key, api_version, version, secure=true, timeout_s=None, connect_timeout_s=None, max_retries=None, backoff_factor_s=None, max_wait_s=None, source_tag=None, proxy_url=None, on_throttle=None, additional_metadata=None, ca_certs_pem=None, proxy_headers=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
@@ -774,6 +843,9 @@ impl GrpcChannel {
         source_tag: Option<&str>,
         proxy_url: Option<&str>,
         on_throttle: Option<Py<PyAny>>,
+        additional_metadata: Option<Vec<(String, String)>>,
+        ca_certs_pem: Option<Vec<u8>>,
+        proxy_headers: Option<Vec<(String, String)>>,
     ) -> PyResult<Self> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -796,8 +868,12 @@ impl GrpcChannel {
             .connect_timeout(connection_timeout);
 
         if secure {
+            let tls = match ca_certs_pem {
+                Some(pem) => ClientTlsConfig::new().ca_certificate(Certificate::from_pem(pem)),
+                None => ClientTlsConfig::new().with_native_roots(),
+            };
             endpoint_builder = endpoint_builder
-                .tls_config(ClientTlsConfig::new().with_native_roots())
+                .tls_config(tls)
                 .map_err(|e| pinecone_value_error(py, &format!("Failed to configure TLS: {e}")))?;
         }
 
@@ -814,14 +890,20 @@ impl GrpcChannel {
             if let Some(proxy_url_str) = proxy_url {
                 let proxy_dst =
                     parse_proxy_url(proxy_url_str).map_err(|msg| pinecone_value_error(py, &msg))?;
-                endpoint_builder.connect_with_connector_lazy(proxy_tunnel(proxy_dst))
+                let headers = proxy_header_map(proxy_headers.as_deref().unwrap_or_default())
+                    .map_err(|msg| pinecone_value_error(py, &msg))?;
+                endpoint_builder.connect_with_connector_lazy(proxy_tunnel(proxy_dst, headers))
             } else {
                 endpoint_builder.connect_lazy()
             }
         };
 
-        let interceptor = MetadataInterceptor::new(api_key, api_version)
-            .map_err(|e| pinecone_value_error(py, &format!("Invalid metadata value: {e}")))?;
+        let interceptor = MetadataInterceptor::new(
+            api_key,
+            api_version,
+            additional_metadata.as_deref().unwrap_or_default(),
+        )
+        .map_err(|e| pinecone_value_error(py, &format!("Invalid gRPC metadata: {e}")))?;
 
         let host = parse_host_from_endpoint(endpoint).unwrap_or_else(|| endpoint.to_string());
         let on_throttle_cb: Option<ThrottleCallback> = on_throttle.map(|py_cb| {
@@ -2028,7 +2110,7 @@ mod tests {
 
     #[test]
     fn interceptor_attaches_all_metadata_headers() {
-        let mut interceptor = MetadataInterceptor::new("test-api-key-123", "2026-07").unwrap();
+        let mut interceptor = MetadataInterceptor::new("test-api-key-123", "2026-07", &[]).unwrap();
         let request = tonic::Request::new(());
         let result = interceptor.call(request).unwrap();
         let metadata = result.metadata();
@@ -2206,8 +2288,55 @@ mod tests {
     }
 
     #[test]
+    fn interceptor_sends_additional_metadata_and_lets_it_replace_the_sdks() {
+        let extra = [
+            ("X-Team".to_string(), "search".to_string()),
+            ("Api-Key".to_string(), "override".to_string()),
+        ];
+        let mut interceptor = MetadataInterceptor::new("key", "2026-07", &extra).unwrap();
+        let result = interceptor.call(tonic::Request::new(())).unwrap();
+        let metadata = result.metadata();
+        assert_eq!(metadata.get("x-team").unwrap().to_str().unwrap(), "search");
+        let api_keys: Vec<_> = metadata.get_all("api-key").iter().collect();
+        assert_eq!(api_keys.len(), 1);
+        assert_eq!(api_keys[0].to_str().unwrap(), "override");
+    }
+
+    #[test]
+    fn interceptor_sends_bin_headers_as_binary_metadata() {
+        let extra = [("X-Trace-Bin".to_string(), "trace\u{1}bytes".to_string())];
+        let mut interceptor = MetadataInterceptor::new("key", "2026-07", &extra).unwrap();
+        let result = interceptor.call(tonic::Request::new(())).unwrap();
+        let value = result.metadata().get_bin("x-trace-bin").unwrap();
+        assert_eq!(value.to_bytes().unwrap().as_ref(), b"trace\x01bytes");
+        let (metadata, _, _) = result.into_parts();
+        let headers = metadata.into_headers();
+        let wire = headers.get("x-trace-bin").unwrap().to_str().unwrap();
+        assert_eq!(
+            base64::engine::general_purpose::STANDARD_NO_PAD
+                .decode(wire)
+                .unwrap(),
+            b"trace\x01bytes"
+        );
+    }
+
+    #[test]
+    fn interceptor_rejects_invalid_additional_metadata() {
+        let bad_name = [("bad name".to_string(), "v".to_string())];
+        let err = MetadataInterceptor::new("key", "2026-07", &bad_name)
+            .err()
+            .unwrap();
+        assert!(err.contains("\"bad name\""), "{err}");
+        let bad_value = [("x-ok".to_string(), "line\nbreak".to_string())];
+        let err = MetadataInterceptor::new("key", "2026-07", &bad_value)
+            .err()
+            .unwrap();
+        assert!(err.contains("\"x-ok\""), "{err}");
+    }
+
+    #[test]
     fn each_call_gets_distinct_request_id() {
-        let mut interceptor = MetadataInterceptor::new("key", "2026-07").unwrap();
+        let mut interceptor = MetadataInterceptor::new("key", "2026-07", &[]).unwrap();
         let mut ids = HashSet::new();
 
         for _ in 0..100 {
@@ -2331,7 +2460,7 @@ mod tests {
     }
 
     /// Open a tunnel through a one-shot fake proxy and return the CONNECT request it saw.
-    async fn captured_connect(proxy_userinfo: &str) -> String {
+    async fn captured_connect(proxy_userinfo: &str, extra_headers: &[(String, String)]) -> String {
         use std::io::{BufRead, BufReader, Write};
         use tonic::codegen::Service;
 
@@ -2359,7 +2488,7 @@ mod tests {
         let proxy_dst = format!("http://{proxy_userinfo}127.0.0.1:{port}")
             .parse()
             .unwrap();
-        let mut tunnel = proxy_tunnel(proxy_dst);
+        let mut tunnel = proxy_tunnel(proxy_dst, proxy_header_map(extra_headers).unwrap());
         tunnel
             .call("http://idx.svc.example.test:443".parse().unwrap())
             .await
@@ -2380,7 +2509,7 @@ mod tests {
 
     #[tokio::test]
     async fn tunnel_sends_basic_auth_from_proxy_url() {
-        let request = captured_connect("proxyuser:s3cret@").await;
+        let request = captured_connect("proxyuser:s3cret@", &[]).await;
         assert!(request.starts_with("CONNECT idx.svc.example.test:443 HTTP/1.1\r\n"));
         assert_eq!(
             proxy_authorization(&request),
@@ -2390,13 +2519,56 @@ mod tests {
 
     #[tokio::test]
     async fn tunnel_decodes_percent_encoded_credentials() {
-        let request = captured_connect("us%40r:p%3Ass%20w@").await;
+        let request = captured_connect("us%40r:p%3Ass%20w@", &[]).await;
         assert_eq!(proxy_authorization(&request), ["Basic dXNAcjpwOnNzIHc="]);
+    }
+
+    fn header_values<'a>(request: &'a str, name: &str) -> Vec<&'a str> {
+        request
+            .lines()
+            .filter_map(|line| {
+                let (n, value) = line.split_once(": ")?;
+                n.eq_ignore_ascii_case(name).then_some(value)
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn tunnel_sends_proxy_headers() {
+        let headers = [("X-Proxy-Team".to_string(), "search".to_string())];
+        let request = captured_connect("", &headers).await;
+        assert_eq!(header_values(&request, "x-proxy-team"), ["search"]);
+        assert!(proxy_authorization(&request).is_empty(), "{request}");
+    }
+
+    #[tokio::test]
+    async fn tunnel_url_credentials_win_over_a_proxy_authorization_header() {
+        let headers = [
+            (
+                "Proxy-Authorization".to_string(),
+                "Bearer from-headers".to_string(),
+            ),
+            ("X-Proxy-Team".to_string(), "search".to_string()),
+        ];
+        let request = captured_connect("proxyuser:s3cret@", &headers).await;
+        assert_eq!(
+            proxy_authorization(&request),
+            ["Basic cHJveHl1c2VyOnMzY3JldA=="]
+        );
+        assert_eq!(header_values(&request, "x-proxy-team"), ["search"]);
+    }
+
+    #[test]
+    fn proxy_header_map_rejects_invalid_headers() {
+        let err = proxy_header_map(&[("bad name".to_string(), "v".to_string())]).unwrap_err();
+        assert!(err.contains("\"bad name\""), "{err}");
+        let err = proxy_header_map(&[("x-ok".to_string(), "a\nb".to_string())]).unwrap_err();
+        assert!(err.contains("\"x-ok\""), "{err}");
     }
 
     #[tokio::test]
     async fn tunnel_without_userinfo_sends_no_auth() {
-        let request = captured_connect("").await;
+        let request = captured_connect("", &[]).await;
         assert!(proxy_authorization(&request).is_empty(), "{request}");
     }
 

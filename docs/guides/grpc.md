@@ -20,6 +20,17 @@ pc = Pinecone()
 index = pc.index(name="product-search", grpc=True)
 ```
 
+The index uses the client's settings, as an HTTP `Index` from the same client does:
+`additional_headers`, `proxy_url`, `proxy_headers`, `ssl_ca_certs`, `ssl_verify`,
+`connection_pool_maxsize`, `grpc_scheme`, and `timeout` when you set one. Without a
+`timeout`, the gRPC default of 20 seconds applies, not the client's 30. The gRPC channel
+has no equivalent for two of them, so they apply only to the methods that travel over
+REST: `ssl_verify=False`, because the channel always verifies the server's certificate,
+and `connection_pool_maxsize`, because the channel is a single HTTP/2 connection.
+`additional_headers` are sent as gRPC metadata, except `user-agent`, `content-type`, `te`
+and `grpc-status`, `grpc-message` and `grpc-message-type`, which the transport reserves. A
+name ending in `-bin` is binary metadata in gRPC, so its value is sent base64-encoded.
+
 If you already know the host, construct it directly. Every argument is keyword-only:
 
 ```python
@@ -57,7 +68,8 @@ wins. The scheme decides whether the connection uses TLS, and `secure` supplies 
 material, so `grpc_scheme="http"` is plaintext whatever `secure` says.
 `grpc_scheme="https"` with `secure=False` cannot connect, and `GrpcIndex` raises
 `PineconeValueError` when you build it. With `grpc_scheme` unset, the scheme follows
-`secure`.
+`secure`. A scheme you set also applies to the methods that travel over REST, and
+`index.host` reports it.
 
 ## Basic operations
 
@@ -113,6 +125,9 @@ index = GrpcIndex(host=host, retry_config=RetryConfig(max_retries=20))
 # `timeout` is the per-attempt deadline in seconds (default 20).
 index = GrpcIndex(host=host, timeout=120.0)
 ```
+
+`pc.index(..., grpc=True)` passes on the `timeout` you gave `Pinecone()`. If you gave
+none, the index keeps the 20-second default.
 
 A per-call `timeout=` applies alongside the index-level one, and the shorter fires. For
 `upsert_from_dataframe`, `total_timeout` bounds the whole ingest.
