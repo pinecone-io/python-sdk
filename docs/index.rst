@@ -76,6 +76,7 @@ reference section.
    :maxdepth: 1
    :caption: Migration and FAQ
 
+   migration/v11-migration
    migration/v11-error-fields
    migration/incompatible-resources
    migration/v10-1-upgrade

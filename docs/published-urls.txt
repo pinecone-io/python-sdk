@@ -54,6 +54,7 @@ migration/v10-1-upgrade.html
 migration/v10-grpc-partial-failures.html
 migration/v10-migration.html
 migration/v11-error-fields.html
+migration/v11-migration.html
 migration/v9-migration.html
 pinecone.html
 pinecone/config.html

@@ -92,7 +92,11 @@ class AsyncPinecone:
             control-plane request, e.g. ``{"X-Request-Source": "nightly-reindex"}``.
             A name matches the SDK's own headers (``X-Pinecone-Api-Version``,
             ``User-Agent``, ``Api-Key``) regardless of case, and your value
-            replaces the SDK's, so exactly one is sent.
+            replaces the SDK's, so exactly one is sent. Setting
+            ``X-Pinecone-Api-Version`` changes only that header: request bodies keep
+            this SDK's ``2026-10`` shapes, such as
+            ``read_capacity["dedicated"]["shards"]``, so a server answering as
+            ``2026-07`` rejects ``Dedicated`` read capacity on create and configure.
             When omitted, the client reads ``PINECONE_ADDITIONAL_HEADERS`` as a JSON
             object instead.
         source_tag (str | None): Attribution tag appended to the User-Agent, e.g.

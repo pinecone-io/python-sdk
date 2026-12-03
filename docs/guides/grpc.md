@@ -46,8 +46,8 @@ index = GrpcIndex(
 `with` or call `close()` when you are done:
 
 ```python
-with GrpcIndex(host="product-search-abc123.svc.pinecone.io") as index:
-    index.upsert(vectors=[("product-42", [0.012, -0.087, 0.153])])
+with GrpcIndex(host="product-search-abc123.svc.pinecone.io") as scoped:
+    scoped.upsert(vectors=[("product-42", [0.012, -0.087, 0.153])])
 ```
 
 ## Endpoint scheme
