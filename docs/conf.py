@@ -981,6 +981,15 @@ def _route_request(request):
         if method == "DELETE":
             return httpx.Response(204, content=b"",
                                   headers={"content-type": "application/json"})
+        if method == "PATCH":
+            _rc = json.loads(request.read() or b"{}").get("read_capacity") or {}
+            if _rc.get("mode") == "Dedicated":
+                _dedicated = {"node_type": "b1", "shards": 1, **_rc.get("dedicated", {})}
+                return httpx.Response(200, content=json.dumps({
+                    **_INDEX_RESPONSE,
+                    "read_capacity": {"mode": "Dedicated", "dedicated": _dedicated,
+                                      "status": {"state": "Ready"}},
+                }).encode(), headers={"content-type": "application/json"})
         return httpx.Response(200, content=json.dumps(_INDEX_RESPONSE).encode(),
                               headers={"content-type": "application/json"})
 

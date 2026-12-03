@@ -176,11 +176,16 @@ if TYPE_CHECKING:
     )
     from pinecone.models.indexes.list import IndexList  # noqa: F401
     from pinecone.models.indexes.read_capacity import (  # noqa: F401
+        ReadCapacityAutoScaling,
         ReadCapacityDedicatedConfig,
+        ReadCapacityDedicatedParams,
         ReadCapacityDedicatedResponse,
+        ReadCapacityManualScaling,
         ReadCapacityOnDemandResponse,
+        ReadCapacityParams,
         ReadCapacityResponse,
         ReadCapacityStatus,
+        ScalingConfigAuto,
         ScalingConfigManual,
     )
     from pinecone.models.indexes.requests import (  # noqa: F401
@@ -413,6 +418,11 @@ _LAZY_IMPORTS: dict[str, str] = {
     "ReadCapacityResponse": "pinecone.models.indexes.read_capacity",
     "ReadCapacityStatus": "pinecone.models.indexes.read_capacity",
     "ScalingConfigManual": "pinecone.models.indexes.read_capacity",
+    "ReadCapacityAutoScaling": "pinecone.models.indexes.read_capacity",
+    "ReadCapacityDedicatedParams": "pinecone.models.indexes.read_capacity",
+    "ReadCapacityManualScaling": "pinecone.models.indexes.read_capacity",
+    "ReadCapacityParams": "pinecone.models.indexes.read_capacity",
+    "ScalingConfigAuto": "pinecone.models.indexes.read_capacity",
     "ConfigureIndexRequest": "pinecone.models.indexes.requests",
     "CreateIndexRequest": "pinecone.models.indexes.requests",
     "BooleanField": "pinecone.models.indexes.schema",

@@ -57,6 +57,7 @@ if TYPE_CHECKING:
         VectorType,
     )
     from pinecone.models.indexes.index import IndexModel
+    from pinecone.models.indexes.read_capacity import ReadCapacityParams
     from pinecone.models.indexes.specs import EmbedConfig
 
 
@@ -706,7 +707,7 @@ class Pinecone:
         backup_id: str,
         deletion_protection: DeletionProtection | str | None = None,
         tags: Mapping[str, str] | None = None,
-        read_capacity: dict[str, Any] | None = None,
+        read_capacity: ReadCapacityParams | dict[str, Any] | None = None,
         timeout: int | None = None,
     ) -> CreateIndexFromBackupResponse | IndexModel:
         """Create a new index by restoring from a backup.
@@ -725,10 +726,12 @@ class Pinecone:
                 ``"disabled"``. Defaults to ``"disabled"`` server-side when omitted.
             tags (Mapping[str, str] | None): Optional key-value tags for the new index.
                 When omitted, the server copies the backup's own tags.
-            read_capacity (dict[str, Any] | None): Optional read capacity for the
-                restored index — ``{"mode": "OnDemand"}`` or ``{"mode": "Dedicated",
-                "dedicated": {"node_type": ..., "shards": ..., "scaling": "Manual",
-                "manual": {"replicas": ...}}}``. Omitted entirely
+            read_capacity (ReadCapacityParams | dict[str, Any] | None): Optional
+                read capacity for the restored index — ``{"mode": "OnDemand"}`` or
+                ``{"mode": "Dedicated", "dedicated": {"node_type": ..., "shards": ...,
+                "scaling": "Manual", "manual": {"replicas": ...}}}``, or ``"scaling":
+                "Auto"`` with ``"auto": {"min_replicas": ..., "max_replicas": ...}``
+                instead of ``manual``. Omitted entirely
                 when ``None``, leaving the server's on-demand default in place.
                 Serverless backups only; the server rejects a dedicated
                 configuration too small to hold the backup.
@@ -947,7 +950,7 @@ class Pinecone:
         embed: IndexEmbed | EmbedConfig | dict[str, Any],
         tags: Mapping[str, str] | None = None,
         deletion_protection: DeletionProtection | str | None = "disabled",
-        read_capacity: dict[str, Any] | None = None,
+        read_capacity: ReadCapacityParams | dict[str, Any] | None = None,
         schema: dict[str, Any] | None = None,
         timeout: int | None = None,
     ) -> IndexModel:
@@ -971,7 +974,8 @@ class Pinecone:
             tags (Mapping[str, str] | None): Optional key-value tags to attach.
             deletion_protection (DeletionProtection | str | None): ``"enabled"``
                 or ``"disabled"`` (default).
-            read_capacity (dict[str, Any] | None): Optional read capacity dict.
+            read_capacity (ReadCapacityParams | dict[str, Any] | None): Optional
+                read capacity dict.
             schema (dict[str, Any] | None): Optional metadata schema for
                 filterable metadata fields.
             timeout (int | None): Seconds to wait for the index to become ready.
@@ -1084,7 +1088,7 @@ class Pinecone:
         deletion_protection: DeletionProtection | str | None = None,
         tags: Mapping[str, str] | None = None,
         embed: Any = None,
-        read_capacity: dict[str, Any] | None = None,
+        read_capacity: ReadCapacityParams | dict[str, Any] | None = None,
         serverless_read_capacity: dict[str, Any] | None = None,
         **legacy_kwargs: Any,
     ) -> IndexModel:
@@ -1111,8 +1115,8 @@ class Pinecone:
                 existing tags on the server. Set a value to ``""`` to
                 delete that key.
             embed (Any): Not supported by this shim; passing a value raises.
-            read_capacity (dict[str, Any] | None): Updated read capacity,
-                e.g. ``{"mode": "OnDemand"}``.
+            read_capacity (ReadCapacityParams | dict[str, Any] | None): Updated
+                read capacity, e.g. ``{"mode": "OnDemand"}``.
             serverless_read_capacity (dict[str, Any] | None): Alias for
                 *read_capacity*.
 

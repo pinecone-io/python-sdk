@@ -3,20 +3,29 @@
 ``IndexModel.read_capacity`` is either on-demand or dedicated, told apart by
 the ``mode`` key — see :data:`ReadCapacityResponse`. A ``mode`` this SDK does
 not know reads as ``None``, so describing or listing such an index still works.
+
+:class:`ReadCapacityParams` is the matching request shape, the
+``read_capacity=`` argument of ``pc.indexes.create`` and
+``pc.indexes.configure``.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Literal, TypedDict
 
 from msgspec import Struct
 
 __all__ = [
+    "ReadCapacityAutoScaling",
     "ReadCapacityDedicatedConfig",
+    "ReadCapacityDedicatedParams",
     "ReadCapacityDedicatedResponse",
+    "ReadCapacityManualScaling",
     "ReadCapacityOnDemandResponse",
+    "ReadCapacityParams",
     "ReadCapacityResponse",
     "ReadCapacityStatus",
+    "ScalingConfigAuto",
     "ScalingConfigManual",
 ]
 
@@ -43,6 +52,26 @@ class ScalingConfigManual(Struct, kw_only=True):
     shards: int | None = None
 
 
+class ScalingConfigAuto(Struct, kw_only=True):
+    """The replica bounds Pinecone autoscales an index between.
+
+    Present when ``scaling`` is ``"Auto"``: Pinecone adds and removes
+    replicas as read load changes, never going outside these bounds. Both
+    are per shard. ``status.current_replicas`` reports where the autoscaler
+    is now.
+
+    Attributes:
+        min_replicas: The fewest replicas per shard Pinecone scales down to.
+            At least 1, so an autoscaled index can't pause; to pause one,
+            switch it to ``"Manual"`` scaling with ``replicas`` set to 0.
+        max_replicas: The most replicas per shard Pinecone scales up to.
+            Read node limits count the index at ``shards × max_replicas``.
+    """
+
+    min_replicas: int
+    max_replicas: int
+
+
 class ReadCapacityStatus(Struct, kw_only=True):
     """Whether an index's read capacity is provisioned and serving.
 
@@ -57,8 +86,10 @@ class ReadCapacityStatus(Struct, kw_only=True):
         current_shards: Current number of active shards. ``None`` for an
             index with on-demand read capacity, which has no fixed shard
             count.
-        current_replicas: Current number of active replicas. ``None`` for
-            an index with on-demand read capacity, which has no fixed
+        current_replicas: Current number of active replicas per shard.
+            For an autoscaled index this is where the autoscaler is now,
+            and it changes without ``state`` leaving ``"Ready"``. ``None``
+            for an index with on-demand read capacity, which has no fixed
             replica count.
         error_message: Message describing a read-capacity configuration
             issue; ``None`` unless ``state`` is ``"Error"``.
@@ -84,15 +115,16 @@ class ReadCapacityDedicatedConfig(Struct, kw_only=True):
             reports the live count. ``None`` if the server omits it.
         manual: The fixed replica count, as a :class:`ScalingConfigManual`.
             Present when ``scaling`` is ``"Manual"``.
-        auto: The replica autoscaling bounds, ``{"min_replicas": ...,
-            "max_replicas": ...}``. Present when ``scaling`` is ``"Auto"``.
+        auto: The replica autoscaling bounds, as a
+            :class:`ScalingConfigAuto`. Present when ``scaling`` is
+            ``"Auto"``, in which case ``manual`` is ``None``.
     """
 
     node_type: str
     scaling: str
     shards: int | None = None
     manual: ScalingConfigManual | None = None
-    auto: dict[str, Any] | None = None
+    auto: ScalingConfigAuto | None = None
 
     def __post_init__(self) -> None:
         if self.manual is None:
@@ -141,3 +173,163 @@ class ReadCapacityDedicatedResponse(Struct, tag="Dedicated", tag_field="mode", k
 #: ``dedicated``, which only one variant has. A ``mode`` the SDK does not know
 #: decodes ``IndexModel.read_capacity`` as ``None`` instead of failing.
 ReadCapacityResponse = ReadCapacityOnDemandResponse | ReadCapacityDedicatedResponse
+
+
+class ReadCapacityManualScaling(TypedDict):
+    """The ``manual`` block of a :class:`ReadCapacityDedicatedParams`.
+
+    A plain dict with one key; this :class:`~typing.TypedDict` only gives
+    your editor and type checker the key name.
+
+    Attributes:
+        replicas (int): Replicas per shard. ``0`` pauses the index: it stops
+            serving reads, and the read tier stops costing anything, until
+            you raise it again.
+    """
+
+    replicas: int
+
+
+class ReadCapacityAutoScaling(TypedDict):
+    """The ``auto`` block of a :class:`ReadCapacityDedicatedParams`.
+
+    A plain dict; this :class:`~typing.TypedDict` only gives your editor and
+    type checker the key names. Both bounds are required every time, even on
+    :meth:`~pinecone.client.indexes.Indexes.configure`: there is no changing
+    one bound alone. The server rejects a ``min_replicas`` below 1 and a
+    ``max_replicas`` below ``min_replicas``.
+
+    Attributes:
+        min_replicas (int): The fewest replicas per shard Pinecone scales
+            down to.
+        max_replicas (int): The most replicas per shard Pinecone scales up
+            to.
+    """
+
+    min_replicas: int
+    max_replicas: int
+
+
+class ReadCapacityDedicatedParams(TypedDict, total=False):
+    """The ``dedicated`` block of a :class:`ReadCapacityParams`.
+
+    A plain dict; this :class:`~typing.TypedDict` only gives your editor and
+    type checker the key names. Every key is optional to the type, but what
+    the server requires depends on the call:
+
+    - **Creating a dedicated index**, or moving an on-demand one to
+      dedicated, needs ``node_type``, ``shards``, ``scaling``, and the block
+      that matches ``scaling``.
+    - **Changing a dedicated index** with
+      :meth:`~pinecone.client.indexes.Indexes.configure` needs only what
+      changes. A key you leave out keeps its current value, and changing
+      only ``node_type`` or ``shards`` keeps the current scaling, ``Auto``
+      bounds included.
+
+    ``scaling`` and its block always go together: ``"Manual"`` with
+    ``manual``, ``"Auto"`` with ``auto``. The server rejects either one sent
+    alone, and a block that doesn't match ``scaling``.
+
+    Attributes:
+        node_type (str): ``"b1"``, or ``"t1"`` for more processing power and
+            memory per node.
+        shards (int): How many shards to split the data across, at least 1.
+            Autoscaling never changes it.
+        scaling (str): ``"Manual"`` for a fixed replica count, or ``"Auto"``
+            to have Pinecone move it between bounds. ``"Auto"`` needs an
+            organization enabled for replica autoscaling; otherwise the
+            server answers 403 and the SDK raises
+            :exc:`~pinecone.errors.exceptions.ForbiddenError`.
+        manual (ReadCapacityManualScaling): The replica count, with
+            ``"Manual"``.
+        auto (ReadCapacityAutoScaling): The replica bounds, with ``"Auto"``.
+    """
+
+    node_type: str
+    shards: int
+    scaling: Literal["Manual", "Auto"]
+    manual: ReadCapacityManualScaling
+    auto: ReadCapacityAutoScaling
+
+
+class _ReadCapacityParamsRequired(TypedDict):
+    """Required fields of :class:`ReadCapacityParams`."""
+
+    mode: Literal["OnDemand", "Dedicated"]
+
+
+class ReadCapacityParams(_ReadCapacityParamsRequired, total=False):
+    """The ``read_capacity=`` argument of ``create`` and ``configure``, typed.
+
+    A plain dict; this :class:`~typing.TypedDict` only gives your editor and
+    type checker the key names, and a dict with the same keys works
+    everywhere this does. ``{"mode": "OnDemand"}`` asks for read capacity
+    that scales with traffic and bills per read. ``"Dedicated"`` asks for
+    read nodes provisioned for the index alone, configured by ``dedicated``.
+
+    An index with dedicated read capacity can't go back to on-demand; the
+    server rejects that with a 400.
+
+    Attributes:
+        mode (str): ``"OnDemand"`` or ``"Dedicated"``.
+        dedicated (ReadCapacityDedicatedParams): The dedicated read tier, with
+            ``"Dedicated"``.
+
+    Examples:
+        Dedicated read capacity on one shard, with Pinecone moving the
+        replica count between 1 and 3 as load changes:
+
+        .. code-block:: python
+
+            from pinecone import Pinecone, ReadCapacityParams
+
+            pc = Pinecone()
+            read_capacity: ReadCapacityParams = {
+                "mode": "Dedicated",
+                "dedicated": {
+                    "node_type": "b1",
+                    "shards": 1,
+                    "scaling": "Auto",
+                    "auto": {"min_replicas": 1, "max_replicas": 3},
+                },
+            }
+            pc.indexes.create(
+                name="support-tickets",
+                schema={
+                    "fields": {
+                        "embedding": {"type": "dense_vector", "dimension": 1536, "metric": "cosine"}
+                    }
+                },
+                read_capacity=read_capacity,
+            )
+
+        Raising the ceiling later. Both bounds go in every time, and
+        ``node_type`` and ``shards`` keep their values:
+
+        .. code-block:: python
+
+            pc.indexes.configure(
+                "support-tickets",
+                read_capacity={
+                    "mode": "Dedicated",
+                    "dedicated": {
+                        "scaling": "Auto",
+                        "auto": {"min_replicas": 1, "max_replicas": 6},
+                    },
+                },
+            )
+
+        Switching back to a fixed count turns autoscaling off:
+
+        .. code-block:: python
+
+            pc.indexes.configure(
+                "support-tickets",
+                read_capacity={
+                    "mode": "Dedicated",
+                    "dedicated": {"scaling": "Manual", "manual": {"replicas": 2}},
+                },
+            )
+    """
+
+    dedicated: ReadCapacityDedicatedParams

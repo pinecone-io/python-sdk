@@ -199,6 +199,26 @@ Read capacity models
    :members:
    :show-inheritance:
 
+.. autoclass:: pinecone.models.indexes.read_capacity.ScalingConfigAuto
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.indexes.read_capacity.ReadCapacityParams
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.indexes.read_capacity.ReadCapacityDedicatedParams
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.indexes.read_capacity.ReadCapacityManualScaling
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.indexes.read_capacity.ReadCapacityAutoScaling
+   :members:
+   :show-inheritance:
+
 Vector models
 -------------
 

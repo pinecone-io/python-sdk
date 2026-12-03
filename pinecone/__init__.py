@@ -283,11 +283,16 @@ if TYPE_CHECKING:
     )
     from pinecone.models.indexes.list import IndexList
     from pinecone.models.indexes.read_capacity import (
+        ReadCapacityAutoScaling,
         ReadCapacityDedicatedConfig,
+        ReadCapacityDedicatedParams,
         ReadCapacityDedicatedResponse,
+        ReadCapacityManualScaling,
         ReadCapacityOnDemandResponse,
+        ReadCapacityParams,
         ReadCapacityResponse,
         ReadCapacityStatus,
+        ScalingConfigAuto,
         ScalingConfigManual,
     )
     from pinecone.models.indexes.requests import (
@@ -534,9 +539,13 @@ __all__ = [
     "RankedDocument",
     "RateLimitError",
     "RateLimitException",
+    "ReadCapacityAutoScaling",
     "ReadCapacityDedicatedConfig",
+    "ReadCapacityDedicatedParams",
     "ReadCapacityDedicatedResponse",
+    "ReadCapacityManualScaling",
     "ReadCapacityOnDemandResponse",
+    "ReadCapacityParams",
     "ReadCapacityResponse",
     "ReadCapacityStatus",
     "RerankConfig",
@@ -552,6 +561,7 @@ __all__ = [
     "RoleBindingList",
     "RoleBindingModel",
     "RoleName",
+    "ScalingConfigAuto",
     "ScalingConfigManual",
     "SchemaBuilder",
     "ScoredVector",
@@ -803,18 +813,31 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "RankedDocument": ("pinecone.models.inference.rerank", "RankedDocument"),
     "RateLimitError": ("pinecone.errors.exceptions", "RateLimitError"),
     "RateLimitException": ("pinecone.errors.exceptions", "RateLimitException"),
+    "ReadCapacityAutoScaling": (
+        "pinecone.models.indexes.read_capacity",
+        "ReadCapacityAutoScaling",
+    ),
     "ReadCapacityDedicatedConfig": (
         "pinecone.models.indexes.read_capacity",
         "ReadCapacityDedicatedConfig",
+    ),
+    "ReadCapacityDedicatedParams": (
+        "pinecone.models.indexes.read_capacity",
+        "ReadCapacityDedicatedParams",
     ),
     "ReadCapacityDedicatedResponse": (
         "pinecone.models.indexes.read_capacity",
         "ReadCapacityDedicatedResponse",
     ),
+    "ReadCapacityManualScaling": (
+        "pinecone.models.indexes.read_capacity",
+        "ReadCapacityManualScaling",
+    ),
     "ReadCapacityOnDemandResponse": (
         "pinecone.models.indexes.read_capacity",
         "ReadCapacityOnDemandResponse",
     ),
+    "ReadCapacityParams": ("pinecone.models.indexes.read_capacity", "ReadCapacityParams"),
     "ReadCapacityResponse": ("pinecone.models.indexes.read_capacity", "ReadCapacityResponse"),
     "ReadCapacityStatus": ("pinecone.models.indexes.read_capacity", "ReadCapacityStatus"),
     "RerankConfig": ("pinecone.models.vectors.search", "RerankConfig"),
@@ -830,6 +853,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "RoleBindingList": ("pinecone.models.admin.role_binding", "RoleBindingList"),
     "RoleBindingModel": ("pinecone.models.admin.role_binding", "RoleBindingModel"),
     "RoleName": ("pinecone.models.admin.role_binding", "RoleName"),
+    "ScalingConfigAuto": ("pinecone.models.indexes.read_capacity", "ScalingConfigAuto"),
     "ScalingConfigManual": ("pinecone.models.indexes.read_capacity", "ScalingConfigManual"),
     "SchemaBuilder": ("pinecone.schema_builder", "SchemaBuilder"),
     "ScoredVector": ("pinecone.models.vectors.vector", "ScoredVector"),

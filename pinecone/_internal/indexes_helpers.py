@@ -12,7 +12,7 @@ import re
 import time
 import warnings
 from collections.abc import Awaitable, Callable, Mapping
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 from pinecone._internal.validation import require_non_empty
 
@@ -112,21 +112,24 @@ def _legacy_manual_shards_warning(legacy: Any, current: Any) -> str:
 
 
 def hoist_legacy_manual_shards(
-    read_capacity: dict[str, Any] | None, *, patch: bool, stacklevel: int = 3
+    read_capacity: Mapping[str, Any] | None, *, patch: bool, stacklevel: int = 3
 ) -> dict[str, Any] | None:
     """Send a 2026-07 ``dedicated.manual.shards`` as the 2026-10 ``dedicated.shards``.
 
     ``dedicated.shards`` wins when both are set, so a block copied from describe
-    cannot undo a shard change (Go v8 does the same). On configure, a ``manual``
-    block that only carried the shard count is dropped with its ``scaling``,
-    because 2026-10 rejects ``scaling`` sent without its block. On create it is
-    sent as ``manual: {}``: create requires ``scaling``, its block and
-    ``manual.replicas`` (as 2026-07 did), and the spec gives ``replicas`` no
-    default, so the server's error names the missing field rather than the SDK
-    choosing a replica count.
+    cannot undo a shard change (Go v8 does the same). A ``manual`` block that
+    only carried the shard count is dropped, because 2026-10 rejects a block
+    that does not match ``scaling``, and on configure a ``scaling: Manual`` left
+    without its block goes with it, because 2026-10 rejects ``scaling`` sent
+    alone. A create with ``scaling: Manual`` sends it as ``manual: {}``: create
+    requires ``scaling``, its block and ``manual.replicas`` (as 2026-07 did), and
+    the spec gives ``replicas`` no default, so the server's error names the
+    missing field rather than the SDK choosing a replica count.
     """
+    if read_capacity is None:
+        return None
     if not isinstance(read_capacity, dict):
-        return read_capacity
+        return cast("dict[str, Any]", read_capacity)
     dedicated = read_capacity.get("dedicated")
     if not isinstance(dedicated, dict):
         return read_capacity
@@ -143,11 +146,11 @@ def hoist_legacy_manual_shards(
     remaining = {key: value for key, value in manual.items() if key != "shards"}
     if new_dedicated.get("shards") is None and manual["shards"] is not None:
         new_dedicated["shards"] = manual["shards"]
-    if remaining or not patch:
+    if remaining or (not patch and new_dedicated.get("scaling") == "Manual"):
         new_dedicated["manual"] = remaining
     else:
         del new_dedicated["manual"]
-        if new_dedicated.get("scaling") == "Manual":
+        if patch and new_dedicated.get("scaling") == "Manual":
             del new_dedicated["scaling"]
     return {**read_capacity, "dedicated": new_dedicated}
 

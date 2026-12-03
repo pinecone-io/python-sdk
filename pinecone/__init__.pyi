@@ -50,7 +50,7 @@ from pinecone.models.imports.model import ImportModel as ImportModel, StartImpor
 from pinecone.models.indexes.deployment import ByocDeployment as ByocDeployment, IndexDeployment as IndexDeployment, ManagedDeployment as ManagedDeployment, PodDeployment as PodDeployment
 from pinecone.models.indexes.index import ByocSpecInfo as ByocSpecInfo, IndexModel as IndexModel, IndexSpec as IndexSpec, IndexStatus as IndexStatus, IndexTags as IndexTags, ModelIndexEmbed as ModelIndexEmbed, PodSpecInfo as PodSpecInfo, ServerlessSpecInfo as ServerlessSpecInfo
 from pinecone.models.indexes.list import IndexList as IndexList
-from pinecone.models.indexes.read_capacity import ReadCapacityDedicatedConfig as ReadCapacityDedicatedConfig, ReadCapacityDedicatedResponse as ReadCapacityDedicatedResponse, ReadCapacityOnDemandResponse as ReadCapacityOnDemandResponse, ReadCapacityResponse as ReadCapacityResponse, ReadCapacityStatus as ReadCapacityStatus, ScalingConfigManual as ScalingConfigManual
+from pinecone.models.indexes.read_capacity import ReadCapacityAutoScaling as ReadCapacityAutoScaling, ReadCapacityDedicatedConfig as ReadCapacityDedicatedConfig, ReadCapacityDedicatedParams as ReadCapacityDedicatedParams, ReadCapacityDedicatedResponse as ReadCapacityDedicatedResponse, ReadCapacityManualScaling as ReadCapacityManualScaling, ReadCapacityOnDemandResponse as ReadCapacityOnDemandResponse, ReadCapacityParams as ReadCapacityParams, ReadCapacityResponse as ReadCapacityResponse, ReadCapacityStatus as ReadCapacityStatus, ScalingConfigAuto as ScalingConfigAuto, ScalingConfigManual as ScalingConfigManual
 from pinecone.models.indexes.requests import ConfigureIndexRequest as ConfigureIndexRequest, CreateIndexRequest as CreateIndexRequest
 from pinecone.models.indexes.schema import BooleanField as BooleanField, DenseVectorField as DenseVectorField, FieldEmbedConfig as FieldEmbedConfig, FieldSparseEmbedConfig as FieldSparseEmbedConfig, FloatField as FloatField, FullTextSearchConfig as FullTextSearchConfig, IndexSchema as IndexSchema, IndexSchemaField as IndexSchemaField, IntegerField as IntegerField, LegacyMetadataField as LegacyMetadataField, NgramConfig as NgramConfig, SemanticTextField as SemanticTextField, SparseVectorField as SparseVectorField, StringField as StringField, StringListField as StringListField
 from pinecone.models.indexes.specs import ByocSpec as ByocSpec, EmbedConfig as EmbedConfig, IntegratedSpec as IntegratedSpec, PodSpec as PodSpec, ServerlessSpec as ServerlessSpec
@@ -239,9 +239,13 @@ __all__ = [
     "RankedDocument",
     "RateLimitError",
     "RateLimitException",
+    "ReadCapacityAutoScaling",
     "ReadCapacityDedicatedConfig",
+    "ReadCapacityDedicatedParams",
     "ReadCapacityDedicatedResponse",
+    "ReadCapacityManualScaling",
     "ReadCapacityOnDemandResponse",
+    "ReadCapacityParams",
     "ReadCapacityResponse",
     "ReadCapacityStatus",
     "RerankConfig",
@@ -257,6 +261,7 @@ __all__ = [
     "RoleBindingList",
     "RoleBindingModel",
     "RoleName",
+    "ScalingConfigAuto",
     "ScalingConfigManual",
     "SchemaBuilder",
     "ScoredVector",

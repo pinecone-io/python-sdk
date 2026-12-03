@@ -44,6 +44,7 @@ from pinecone.errors.exceptions import (
 from pinecone.models.backups.model import BackupModel
 from pinecone.models.enums import Metric, PodType, VectorType
 from pinecone.models.indexes.index import IndexModel
+from pinecone.models.indexes.read_capacity import ReadCapacityParams
 from pinecone.models.indexes.requests import ConfigureIndexRequest, CreateIndexRequest
 from pinecone.models.indexes.schema import IndexSchema
 from pinecone.models.pagination import Page, Paginator
@@ -82,7 +83,7 @@ def _require_fields_dict(param: str, schema: dict[str, Any] | IndexSchema) -> No
         )
 
 
-def _require_non_empty_dict(param: str, value: dict[str, Any] | None) -> None:
+def _require_non_empty_dict(param: str, value: Mapping[str, Any] | None) -> None:
     if value is not None and not value:
         raise PineconeValueError(f"{param} cannot be an empty dict")
 
@@ -340,7 +341,7 @@ class Indexes:
         schema: dict[str, Any] | IndexSchema | None = None,
         name: str | None = None,
         deployment: dict[str, Any] | None = None,
-        read_capacity: dict[str, Any] | None = None,
+        read_capacity: ReadCapacityParams | dict[str, Any] | None = None,
         deletion_protection: str | None = None,
         tags: Mapping[str, str] | None = None,
         cmek_id: str | None = None,
@@ -405,10 +406,15 @@ class Indexes:
                 deprecated ``spec=``.
             read_capacity: Read capacity for a managed or BYOC index, either
                 ``{"mode": "OnDemand"}`` or ``{"mode": "Dedicated",
-                "dedicated": {"node_type": ..., "shards": ..., "scaling":
-                "Manual", "manual": {"replicas": ...}}}``. A 2026-07
-                ``manual.shards`` still works: it is deprecated and sent as
-                ``dedicated.shards``, which wins when both are given.
+                "dedicated": {...}}`` with ``node_type``, ``shards``,
+                ``scaling``, and the block that matches ``scaling``: ``"manual":
+                {"replicas": ...}`` for ``"Manual"``, or ``"auto":
+                {"min_replicas": ..., "max_replicas": ...}`` for ``"Auto"``,
+                which needs an organization enabled for replica autoscaling.
+                :class:`~pinecone.models.indexes.read_capacity.ReadCapacityParams`
+                types the keys. A 2026-07 ``manual.shards`` still works: it is
+                deprecated and sent as ``dedicated.shards``, which wins when
+                both are given.
             deletion_protection: ``"enabled"`` to block :meth:`delete` on
                 this index until it's set back to ``"disabled"`` (the
                 default).
@@ -643,7 +649,7 @@ class Indexes:
         deletion_protection: str | None = None,
         tags: Mapping[str, str] | None = None,
         schema: dict[str, Any] | None = None,
-        read_capacity: dict[str, Any] | None = None,
+        read_capacity: ReadCapacityParams | dict[str, Any] | None = None,
         timeout: int | None = None,
     ) -> IndexModel:
         """Create a legacy integrated index, served by the legacy Records API.
@@ -771,7 +777,7 @@ class Indexes:
         *,
         deployment: dict[str, Any] | None = None,
         schema: dict[str, Any] | IndexSchema | None = None,
-        read_capacity: dict[str, Any] | None = None,
+        read_capacity: ReadCapacityParams | dict[str, Any] | None = None,
         deletion_protection: str | None = None,
         tags: Mapping[str, str] | None = None,
         replicas: int | None = None,
@@ -804,9 +810,15 @@ class Indexes:
             read_capacity: Updated read capacity dict, either
                 ``{"mode": "OnDemand"}`` or ``{"mode": "Dedicated",
                 "dedicated": {...}}`` with any of ``node_type``, ``shards``,
-                and ``scaling`` plus its matching ``manual`` block. Applies to
-                managed and BYOC indexes. A 2026-07 ``manual.shards`` is
-                deprecated and sent as ``dedicated.shards``.
+                and ``scaling`` plus its matching block: ``"manual":
+                {"replicas": ...}`` for ``"Manual"``, or ``"auto":
+                {"min_replicas": ..., "max_replicas": ...}`` for ``"Auto"``.
+                Keys you leave out keep their current value; changing only
+                ``node_type`` or ``shards`` keeps the current scaling,
+                ``Auto`` bounds included. Applies to managed and BYOC
+                indexes. :class:`~pinecone.models.indexes.read_capacity.ReadCapacityParams`
+                types the keys. A 2026-07 ``manual.shards`` is deprecated and
+                sent as ``dedicated.shards``.
             deletion_protection: ``"enabled"`` to block :meth:`delete` on
                 this index, ``"disabled"`` to allow it again.
             tags: Tag updates, merged into the index's existing tags. Set a
@@ -863,6 +875,24 @@ class Indexes:
             ``index.tags`` comes back ``{"env": "prod"}``:
 
             >>> index = pc.indexes.configure("my-index", tags={"env": "prod", "team": ""})
+
+            Turn on replica autoscaling for an index with dedicated read
+            capacity. ``node_type`` and ``shards`` are left out, so they
+            keep their values; ``status.current_replicas`` on a later
+            describe shows where the autoscaler is:
+
+            >>> index = pc.indexes.configure(
+            ...     "support-tickets",
+            ...     read_capacity={
+            ...         "mode": "Dedicated",
+            ...         "dedicated": {
+            ...             "scaling": "Auto",
+            ...             "auto": {"min_replicas": 1, "max_replicas": 4},
+            ...         },
+            ...     },
+            ... )
+            >>> index.read_capacity.dedicated.auto
+            ScalingConfigAuto(min_replicas=1, max_replicas=4)
 
         .. note::
            Only ``semantic_text`` field parameters (``read_parameters``/

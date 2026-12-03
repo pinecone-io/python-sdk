@@ -10,7 +10,10 @@ import pytest
 from pinecone._internal.adapters.indexes_adapter import IndexesAdapter
 from pinecone.errors.exceptions import ResponseParsingError
 from pinecone.models.indexes.index import IndexModel
-from pinecone.models.indexes.read_capacity import ReadCapacityDedicatedResponse
+from pinecone.models.indexes.read_capacity import (
+    ReadCapacityDedicatedResponse,
+    ScalingConfigAuto,
+)
 from pinecone.models.indexes.schema import (
     BooleanField,
     FloatField,
@@ -126,7 +129,7 @@ def test_describe_decodes_a_2026_10_auto_dedicated_index() -> None:
     assert rc.dedicated.scaling == "Auto"
     assert rc.dedicated.shards == 3
     assert rc.dedicated.manual is None
-    assert rc.dedicated.auto == {"min_replicas": 1, "max_replicas": 4}
+    assert rc.dedicated.auto == ScalingConfigAuto(min_replicas=1, max_replicas=4)
 
 
 def test_describe_passes_an_unknown_scaling_strategy_through() -> None:
