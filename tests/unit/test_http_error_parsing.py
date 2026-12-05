@@ -100,6 +100,17 @@ class TestMessageExtraction:
         response = _make_response(400, json=body)
         assert _extract_message_and_error_code(body, response) == ("Invalid URI: bad", None)
 
+    @pytest.mark.parametrize(
+        "body",
+        [{"code": 3, "message": "", "details": []}, {"code": 3, "details": []}],
+        ids=["empty-message", "no-message"],
+    )
+    def test_rpc_status_body_without_a_message_keeps_its_code(self, body: object) -> None:
+        response = _make_response(400, json=body)
+        msg, error_code = _extract_message_and_error_code(body, response)
+        assert msg == response.text
+        assert error_code == "INVALID_ARGUMENT"
+
     def test_priority_canonical_beats_top_level(self) -> None:
         body = {"error": {"code": "X", "message": "from error"}, "message": "from top"}
         response = _make_response(400, json=body)

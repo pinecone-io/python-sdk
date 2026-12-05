@@ -844,11 +844,11 @@ def _extract_message_and_error_code(body: Any, response: httpx.Response) -> tupl
                     error_code = code
                 if isinstance(msg, str) and msg:
                     return msg, error_code
+            if error_code is None:
+                error_code = _rpc_status_code_name(body.get("code"))
             for key in ("message", "detail", "description"):
                 val = body.get(key)
                 if isinstance(val, str) and val:
-                    if error_code is None and key == "message":
-                        error_code = _rpc_status_code_name(body.get("code"))
                     return val, error_code
 
         raw = response.text.strip()

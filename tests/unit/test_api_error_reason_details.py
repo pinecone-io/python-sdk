@@ -755,6 +755,20 @@ RPC_STATUS_DUPLICATE: dict[str, Any] = {
 }
 
 
+RPC_STATUS_NO_MESSAGE: dict[str, Any] = {
+    "code": 3,
+    "details": [
+        {
+            "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+            "reason": "FIELD_REQUIRED",
+            "domain": "pinecone.io",
+            "metadata": {"field": "x"},
+        }
+    ],
+}
+RPC_STATUS_EMPTY_MESSAGE: dict[str, Any] = {**RPC_STATUS_NO_MESSAGE, "message": ""}
+
+
 class TestRpcStatusBodies:
     def test_error_info_supplies_reason_and_details(self) -> None:
         exc = _raise(400, RPC_STATUS_ALIAS_TARGETED)
@@ -843,6 +857,19 @@ class TestRpcStatusBodies:
         exc = _raise(400, {"code": code, "message": "m", "details": []})
         assert exc.code == expected
 
+    @pytest.mark.parametrize(
+        "body",
+        [RPC_STATUS_EMPTY_MESSAGE, RPC_STATUS_NO_MESSAGE],
+        ids=["empty-message", "no-message"],
+    )
+    def test_code_is_kept_without_a_message(self, body: dict[str, Any]) -> None:
+        exc = _raise(400, body)
+        assert type(exc) is ApiError
+        assert exc.code == "INVALID_ARGUMENT"
+        assert exc.reason == "FIELD_REQUIRED"
+        assert exc.details == {"field": "x"}
+        assert str(exc).startswith("[400 INVALID_ARGUMENT] ")
+
     def test_error_object_body_ignores_top_level_details(self) -> None:
         body = {
             "error": {"code": "INVALID_ARGUMENT", "message": "bad"},
@@ -884,3 +911,32 @@ class TestRpcStatusBodies:
         assert exc.value.code == "FAILED_PRECONDITION"
         assert exc.value.reason == "NAMESPACE_TARGETED_BY_ALIAS"
         assert exc.value.details == RPC_STATUS_ALIAS_TARGETED["details"][0]["metadata"]
+
+    @respx.mock
+    def test_sync_data_plane_client_keeps_code_without_a_message(self) -> None:
+        respx.get(f"{BASE_URL}/namespaces/movies").mock(
+            return_value=httpx.Response(400, json=RPC_STATUS_EMPTY_MESSAGE)
+        )
+        client = _sync_client()
+        try:
+            with pytest.raises(ApiError) as exc:
+                client.get("/namespaces/movies")
+        finally:
+            client.close()
+        assert exc.value.code == "INVALID_ARGUMENT"
+        assert exc.value.reason == "FIELD_REQUIRED"
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_async_data_plane_client_keeps_code_without_a_message(self) -> None:
+        respx.get(f"{BASE_URL}/namespaces/movies").mock(
+            return_value=httpx.Response(400, json=RPC_STATUS_EMPTY_MESSAGE)
+        )
+        client = _async_client()
+        try:
+            with pytest.raises(ApiError) as exc:
+                await client.get("/namespaces/movies")
+        finally:
+            await client.close()
+        assert exc.value.code == "INVALID_ARGUMENT"
+        assert exc.value.reason == "FIELD_REQUIRED"
