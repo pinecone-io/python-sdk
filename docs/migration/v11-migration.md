@@ -189,8 +189,6 @@ TODO(doc-mig): `ModelInfo.modalities` and `supported_on`, `list_models(modality=
 `APIKeyModel.created_at`, `UserModel.accounts`, `egress_bytes` on document and search
 usage, `Page.usage`, and `create_index_from_backup(deployment=...)`.
 
-TODO(doc-mig): fused (RRF) document search, only if it ships in `11.0.0`.
-
 (v11-behavior-changes)=
 ## Behavior changes
 

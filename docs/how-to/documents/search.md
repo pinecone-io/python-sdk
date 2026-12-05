@@ -212,8 +212,7 @@ Currently, a `dense_vector`, `sparse_vector`, `embed`, or `sparse_embed` clause 
 the only clause in `score_by`. To rank by meaning and keep only documents that contain
 certain words, add a text-match filter, as in [Filter the search](#filter-the-search).
 To rank by both meaning and keywords, run one search per clause and merge the results in
-your code, for example with
-[reciprocal rank fusion](https://docs.pinecone.io/guides/search/reciprocal-rank-fusion).
+your code.
 
 ## Choose what comes back
 
