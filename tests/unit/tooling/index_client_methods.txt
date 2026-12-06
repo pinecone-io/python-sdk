@@ -1,0 +1,40 @@
+# Public top-level methods allowed on the index clients.
+# Checked by tests/unit/tooling/test_index_client_methods.py.
+#
+# New operations go under a resource property (index.documents,
+# index.namespaces, index.namespace_aliases), not here. Adding a name
+# needs human code-owner approval; agents must not add names on their own.
+#
+# A bare name is allowed on Index, AsyncIndex and GrpcIndex.
+# "Class: name" is allowed on that class only.
+cancel_import
+close
+create_namespace
+delete
+delete_namespace
+describe_import
+describe_index_stats
+describe_namespace
+fetch
+fetch_by_metadata
+list
+list_imports
+list_imports_paginated
+list_namespaces
+list_namespaces_paginated
+list_paginated
+query
+query_namespaces
+search
+search_records
+start_import
+update
+upsert
+upsert_from_dataframe
+upsert_records
+GrpcIndex: delete_async
+GrpcIndex: fetch_async
+GrpcIndex: query_async
+GrpcIndex: query_namespaces_async
+GrpcIndex: update_async
+GrpcIndex: upsert_async
