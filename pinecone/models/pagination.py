@@ -173,6 +173,8 @@ class Paginator(IncompatibleDisplay, Generic[T]):
                     return
                 yield item
                 count += 1
+            if self._limit is not None and count >= self._limit:
+                return
             if not page.pagination_token:
                 return
             token = page.pagination_token
@@ -219,6 +221,8 @@ class Paginator(IncompatibleDisplay, Generic[T]):
                     return
                 count += len(page.items)
             yield page
+            if self._limit is not None and count >= self._limit:
+                return
             if not page.pagination_token:
                 return
             token = page.pagination_token
@@ -350,6 +354,8 @@ class AsyncPaginator(IncompatibleDisplay, Generic[T]):
                     return
                 yield item
                 count += 1
+            if self._limit is not None and count >= self._limit:
+                return
             if not page.pagination_token:
                 return
             token = page.pagination_token
@@ -397,6 +403,8 @@ class AsyncPaginator(IncompatibleDisplay, Generic[T]):
                     return
                 count += len(page.items)
             yield page
+            if self._limit is not None and count >= self._limit:
+                return
             if not page.pagination_token:
                 return
             token = page.pagination_token

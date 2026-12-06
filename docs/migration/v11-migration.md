@@ -750,6 +750,15 @@ while True:
 
 Nothing warns. A loop that hung on such a listing in `10.x` now finishes.
 
+(v11-paginator-limit)=
+### A list with `limit` stops at the limit
+
+When `limit` runs out exactly at the end of a page, a list paginator stops there.
+`10.x` fetched one more page first, so its `pagination_token` pointed past a page
+that was never read, and resuming from it skipped that page. `11.0.0` makes one
+fewer request, and resuming from `pagination_token` continues from the next unread
+item.
+
 (v11-error-text)=
 ### Error text changes
 
