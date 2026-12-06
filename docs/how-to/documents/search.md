@@ -188,8 +188,10 @@ To weight terms or combine several full-text clauses, see [Combine clauses](#com
 
 `text` and `query_string` clauses can share one `score_by` list. They are OR'd: a
 document that matches any clause is returned, and one that matches several scores the
-sum of its scores. Repeating a clause does not up-weight it; to weight a term, give it a
-`^N` boost inside a `QueryStringQuery`, such as `title:aqueduct^3`. To require terms
+sum of its scores. Repeating a clause does not up-weight it, but one query written as
+both a `text` and a `query_string` clause is not a repeat: a document matching both
+scores the sum of the two. To weight a term, give it a `^N` boost inside a
+`QueryStringQuery`, such as `title:aqueduct^3`. To require terms
 together, use `AND` inside one `QueryStringQuery`.
 
 This search matches "roman aqueduct" in `title` or `body`, and ranks documents whose

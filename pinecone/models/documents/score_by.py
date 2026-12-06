@@ -13,9 +13,10 @@ rejected rather than dropped, so an option that has no effect cannot go unnotice
 ``text`` and ``query_string`` clauses can be combined in one search to score on several
 signals at once. The clauses are OR'd: a document matching any of them is returned, and
 one matching several scores the sum of the scores from each clause it matches. Repeating
-a clause, naming a field twice, or writing one query as both a ``text`` and a
-``query_string`` clause scores it once, so repeating a clause does not up-weight it; a
-``^N`` boost in a ``query_string`` clause does up-weight a term. A vector clause, and an
+a clause or naming a field twice scores it once, so repeating a clause does not up-weight
+it. Writing one query as both a ``text`` and a ``query_string`` clause is not a repeat: a
+document matching both scores the sum of the two; a ``^N`` boost in a ``query_string``
+clause does up-weight a term. A vector clause, and an
 ``embed`` or ``sparse_embed`` clause, has to stand alone.
 """
 

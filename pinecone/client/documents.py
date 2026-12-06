@@ -408,11 +408,11 @@ class Documents:
                 that matches any clause is returned, and one that matches
                 several scores the sum of the scores from each clause it
                 matches. A ``text`` clause naming several ``fields`` works the
-                same way across those fields. Repeating a clause, naming a
-                field twice, or writing one query as both a ``text`` and a
-                ``query_string`` clause scores it once, so repeating a clause
-                does not up-weight it. To
-                weight a term, give it a ``^N`` boost in a
+                same way across those fields. Repeating a clause or naming a
+                field twice scores it once, so repeating a clause does not
+                up-weight it. Writing one query as both a ``text`` and a
+                ``query_string`` clause is not a repeat: a document matching
+                both scores the sum of the two. To weight a term, give it a ``^N`` boost in a
                 :class:`~pinecone.models.documents.score_by.QueryStringQuery`,
                 such as ``title:entropy^5``; a ``text`` clause has no boost. To
                 require several terms together, use ``AND`` inside one
