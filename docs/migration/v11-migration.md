@@ -703,6 +703,9 @@ organization without replica autoscaling, so don't retry it.
 `e.code` is the server's error code. `10.x` named it `e.error_code`, which still
 works in `11.0.0`.
 
+`index.update(dry_run=True)` applies only to an update by `filter`, where it returns
+the match count without writing. Don't set `dry_run` on an update by `id`.
+
 (v11-error-reason)=
 ### `ApiError.reason` is the server's reason
 

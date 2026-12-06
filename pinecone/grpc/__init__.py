@@ -1409,8 +1409,9 @@ class GrpcIndex:
                 vectors to patch, e.g. ``{"genre": {"$eq": "drama"}}``. Must carry at
                 least one condition.
             dry_run (bool): Report how many records the *filter* would touch without
-                writing anything. Ignored for a by-ID update. Run it first when the
-                filter is broader than you can check by eye.
+                writing anything. Applies only to an update by *filter*; don't set it
+                on an update by *id*. Run it first when the filter is broader than you
+                can check by eye.
             timeout (float | None): Deadline in seconds for this call. It can only
                 shorten the index's own ``timeout``, which also applies, so the
                 shorter of the two fires.

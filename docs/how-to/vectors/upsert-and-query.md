@@ -306,6 +306,8 @@ index.update(
 )
 ```
 
+`dry_run` applies only to an update by `filter`; don't set it on an update by `id`.
+
 An update applies asynchronously, so a read straight afterwards can still see the old
 value.
 
