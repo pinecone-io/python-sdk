@@ -22,9 +22,7 @@ from scripts.find_orphaned_helpers import find_orphaned_helpers
 
 ACKNOWLEDGED_ORPHANS = frozenset(
     {
-        "build_byoc_body",
         "build_integrated_body",
-        "validate_read_capacity",
         "_normalize_schema",
         "chunked",
         "with_progress",
