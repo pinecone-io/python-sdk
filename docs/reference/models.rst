@@ -494,6 +494,10 @@ Inference models
    :members:
    :show-inheritance:
 
+.. autoclass:: pinecone.models.inference.embed.UnknownEmbedding
+   :members:
+   :show-inheritance:
+
 .. autodata:: pinecone.models.inference.embed.Embedding
 
 .. autoclass:: pinecone.models.inference.embed.EmbeddingsList

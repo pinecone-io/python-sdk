@@ -55,7 +55,7 @@ from pinecone.models.indexes.read_capacity import ReadCapacityAutoScaling as Rea
 from pinecone.models.indexes.requests import ConfigureIndexRequest as ConfigureIndexRequest, CreateIndexRequest as CreateIndexRequest
 from pinecone.models.indexes.schema import BooleanField as BooleanField, DenseVectorField as DenseVectorField, FieldEmbedConfig as FieldEmbedConfig, FieldSparseEmbedConfig as FieldSparseEmbedConfig, FloatField as FloatField, FullTextSearchConfig as FullTextSearchConfig, IndexSchema as IndexSchema, IndexSchemaField as IndexSchemaField, IntegerField as IntegerField, LegacyMetadataField as LegacyMetadataField, NgramConfig as NgramConfig, SemanticTextField as SemanticTextField, SparseVectorField as SparseVectorField, StringField as StringField, StringListField as StringListField
 from pinecone.models.indexes.specs import ByocSpec as ByocSpec, EmbedConfig as EmbedConfig, IntegratedSpec as IntegratedSpec, PodSpec as PodSpec, ServerlessSpec as ServerlessSpec
-from pinecone.models.inference.embed import DenseEmbedding as DenseEmbedding, EmbeddingsList as EmbeddingsList, SparseEmbedding as SparseEmbedding
+from pinecone.models.inference.embed import DenseEmbedding as DenseEmbedding, EmbeddingsList as EmbeddingsList, SparseEmbedding as SparseEmbedding, UnknownEmbedding as UnknownEmbedding
 from pinecone.models.inference.model_list import ModelInfoList as ModelInfoList
 from pinecone.models.inference.models import ModelInfo as ModelInfo
 from pinecone.models.inference.rerank import RankedDocument as RankedDocument, RerankResult as RerankResult
@@ -308,6 +308,7 @@ __all__ = [
     "TokenResponse",
     "UnauthorizedError",
     "UnauthorizedException",
+    "UnknownEmbedding",
     "UpdateBackupScheduleRequest",
     "UpdateDocumentRecord",
     "UpdateDocumentsRequest",

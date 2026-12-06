@@ -234,6 +234,7 @@ if TYPE_CHECKING:
         EmbeddingsList,
         EmbedUsage,
         SparseEmbedding,
+        UnknownEmbedding,
     )
     from pinecone.models.inference.model_list import ModelInfoList  # noqa: F401
     from pinecone.models.inference.models import (  # noqa: F401
@@ -472,6 +473,7 @@ _LAZY_IMPORTS: dict[str, str] = {
     "EmbeddingsList": "pinecone.models.inference.embed",
     "EmbedUsage": "pinecone.models.inference.embed",
     "SparseEmbedding": "pinecone.models.inference.embed",
+    "UnknownEmbedding": "pinecone.models.inference.embed",
     "ModelInfoList": "pinecone.models.inference.model_list",
     "ModelInfo": "pinecone.models.inference.models",
     "ModelInfoSupportedParameter": "pinecone.models.inference.models",

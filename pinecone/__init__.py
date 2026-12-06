@@ -338,7 +338,12 @@ if TYPE_CHECKING:
         PodSpec,
         ServerlessSpec,
     )
-    from pinecone.models.inference.embed import DenseEmbedding, EmbeddingsList, SparseEmbedding
+    from pinecone.models.inference.embed import (
+        DenseEmbedding,
+        EmbeddingsList,
+        SparseEmbedding,
+        UnknownEmbedding,
+    )
     from pinecone.models.inference.model_list import ModelInfoList
     from pinecone.models.inference.models import ModelInfo
     from pinecone.models.inference.rerank import RankedDocument, RerankResult
@@ -622,6 +627,7 @@ __all__ = [
     "TokenResponse",
     "UnauthorizedError",
     "UnauthorizedException",
+    "UnknownEmbedding",
     "UpdateBackupScheduleRequest",
     "UpdateDocumentRecord",
     "UpdateDocumentsRequest",
@@ -928,6 +934,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "TokenResponse": ("pinecone.models.admin.token", "TokenResponse"),
     "UnauthorizedError": ("pinecone.errors.exceptions", "UnauthorizedError"),
     "UnauthorizedException": ("pinecone.errors.exceptions", "UnauthorizedException"),
+    "UnknownEmbedding": ("pinecone.models.inference.embed", "UnknownEmbedding"),
     "UpdateBackupScheduleRequest": (
         "pinecone.models.backups.schedules",
         "UpdateBackupScheduleRequest",
