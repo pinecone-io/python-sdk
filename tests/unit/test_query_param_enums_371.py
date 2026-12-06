@@ -2,7 +2,7 @@
 
 ``VectorType`` is a ``(str, Enum)`` mixin and httpx encodes every query value
 with ``str()``, which for that kind of enum returns ``"VectorType.DENSE"``
-rather than ``"dense"``. ``require_one_of`` validates the argument without
+rather than ``"dense"``. The SDK validated the argument without
 normalizing it, so a member passed to ``list_models(vector_type=...)`` survived
 validation and went on the wire mangled.
 
@@ -253,7 +253,8 @@ class TestTheOldShapeStillFails:
             pc.inference.list_models(vector_type="VectorType.DENSE")
 
         assert str(excinfo.value) == (
-            "vector_type must be one of 'dense', 'sparse', got 'VectorType.DENSE'"
+            "vector_type got 'VectorType.DENSE', the str() of a VectorType member. "
+            "Pass VectorType.DENSE or its value 'dense'."
         )
         assert not route.calls
 

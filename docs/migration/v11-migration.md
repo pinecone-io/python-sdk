@@ -432,6 +432,23 @@ else:
 
 Nothing raises, unless your code does arithmetic with the count.
 
+(v11-open-list-models)=
+### `list_models` filters this SDK doesn't list are sent
+
+The `type` and `vector_type` filters of `pc.inference.list_models()` are no
+longer checked against a fixed list, since Pinecone can add model types without a
+new API version. `10.x` raised `PineconeValueError` for a value outside its list
+and sent nothing; `11.0.0` sends it, and the server accepts it or answers with an
+`ApiError`. A blank value is still refused before sending, and so is the `str()`
+of a `VectorType` member, such as `"VectorType.DENSE"`, though its message now
+reads `vector_type got 'VectorType.DENSE', the str() of a VectorType member. Pass
+VectorType.DENSE or its value 'dense'.`
+
+A filter value that isn't a string raises `PineconeTypeError`
+(`type must be a string, got int`) where `10.x` raised `PineconeValueError`. Code
+that catches `ValueError` around the call misses the new class; catch
+`PineconeError`, which covers both.
+
 (v11-client-side-checks)=
 ### More requests are checked before they're sent
 

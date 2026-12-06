@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from pinecone import AsyncPinecone
-from pinecone.errors import PineconeTypeError, PineconeValueError
+from pinecone.errors import ApiError, PineconeTypeError, PineconeValueError
 from pinecone.errors.exceptions import ValidationError
 from pinecone.models.inference.embed import SparseEmbedding
 
@@ -572,11 +572,11 @@ async def test_rerank_dict_documents_with_rank_fields_async(async_client: AsyncP
 async def test_list_models_filter_by_vector_type_and_invalid_values_async(
     async_client: AsyncPinecone,
 ) -> None:
-    """async list_models() supports vector_type filter and rejects invalid type/vector_type values.
+    """async list_models() filters by vector_type and sends filter values it doesn't list.
 
-    Verifies unified-inf-0020 on the async transport: only "embed"/"rerank" accepted for type,
-    only "dense"/"sparse" accepted for vector_type. Invalid values raise PineconeValueError
-    client-side.
+    Out-of-list type/vector_type values reach the server, which either accepts them
+    or answers with an ApiError. Only a blank value or the str() of a VectorType
+    member is refused client-side.
     """
     # vector_type="dense" → only dense embed models returned
     dense_result = await async_client.inference.list_models(vector_type="dense")
@@ -594,13 +594,20 @@ async def test_list_models_filter_by_vector_type_and_invalid_values_async(
             f"Expected vector_type='sparse', got {model_info.vector_type!r} for model {model_info.model!r}"
         )
 
-    # invalid type → PineconeValueError, no HTTP call
-    with pytest.raises(PineconeValueError):
-        await async_client.inference.list_models(type="invalid_type")
+    # out-of-list values are sent; the server's answer surfaces
+    for kwargs in ({"type": "invalid_type"}, {"vector_type": "invalid_vector_type"}):
+        try:
+            await async_client.inference.list_models(**kwargs)
+        except ApiError:
+            pass
 
-    # invalid vector_type → PineconeValueError, no HTTP call
+    # blank values and the str() of a VectorType member are refused client-side
     with pytest.raises(PineconeValueError):
-        await async_client.inference.list_models(vector_type="invalid_vector_type")
+        await async_client.inference.list_models(type="  ")
+    with pytest.raises(PineconeValueError):
+        await async_client.inference.list_models(vector_type="")
+    with pytest.raises(PineconeValueError):
+        await async_client.inference.list_models(vector_type="VectorType.DENSE")
 
 
 @pytest.mark.integration

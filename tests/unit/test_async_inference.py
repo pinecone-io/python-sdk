@@ -341,18 +341,6 @@ async def test_async_list_models(inference: AsyncInference) -> None:
 
 
 @pytest.mark.asyncio
-async def test_async_list_models_invalid_type_raises(inference: AsyncInference) -> None:
-    with pytest.raises(ValidationError, match="must be one of"):
-        await inference.list_models(type="invalid")
-
-
-@pytest.mark.asyncio
-async def test_async_list_models_invalid_vector_type_raises(inference: AsyncInference) -> None:
-    with pytest.raises(ValidationError, match="must be one of"):
-        await inference.list_models(vector_type="invalid")
-
-
-@pytest.mark.asyncio
 async def test_async_list_models_rerank_vector_type_raises(inference: AsyncInference) -> None:
     with pytest.raises(ValidationError, match="vector_type is not supported"):
         await inference.list_models(type="rerank", vector_type="dense")

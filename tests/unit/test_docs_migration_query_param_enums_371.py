@@ -13,8 +13,9 @@ The guide makes four claims this file holds to:
    When a Python release or a ``StrEnum`` migration makes that stop being true,
    this fails and the guide's premise needs rewriting.
 3. Passing ``.value`` and passing the member produce the same URL.
-4. The mangled literal is rejected with the error the guide prints, before any
-   request is made.
+4. The mangled literal is rejected with ``PineconeValueError``, before any
+   request is made. The guide prints the 10.x message; 11.0.0 reworded it (see
+   the v11 guide), and ``test_query_param_enums_371.py`` pins the current text.
 
 The guide also quotes the server's wording for the rejected value. That string
 comes from the backend, not from this SDK, so what is checkable here is that the
@@ -110,16 +111,13 @@ def test_the_value_spelling_the_guide_keeps_is_identical_to_the_member() -> None
 
 
 @respx.mock
-def test_the_mangled_literal_example_raises_the_error_the_guide_prints() -> None:
+def test_the_mangled_literal_example_is_refused_before_sending() -> None:
     source = next(s for s in CALLS if "PineconeValueError" in s)
-    expected = re.search(r"# PineconeValueError: (.+)", source)
-    assert expected, "the mangled-literal block no longer shows its error message"
 
     route = respx.get(f"{BASE_URL}/models").mock(return_value=httpx.Response(200, json=MODEL_LIST))
-    with pytest.raises(PineconeValueError) as excinfo:
+    with pytest.raises(PineconeValueError):
         exec(source, {**NAMESPACE, "pc": Pinecone(api_key="key", host=BASE_URL)})  # noqa: S102
 
-    assert str(excinfo.value) == expected.group(1).strip()
     assert not route.calls
 
 

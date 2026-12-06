@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError, ValidationError
+from pinecone.models.enums import VectorType
 
 
 def require_str(name: str, value: Any) -> None:
@@ -26,6 +27,26 @@ def require_non_empty(name: str, value: str) -> None:
     require_str(name, value)
     if not value.strip():
         raise ValidationError(f"{name} must be a non-empty string")
+
+
+def require_vector_type_filter(value: str) -> None:
+    """Refuse a blank ``vector_type`` filter and the ``str()`` of a ``VectorType``.
+
+    Any other value goes to the server as given, so a vector type added after
+    this SDK was released still works. ``"VectorType.DENSE"`` is what
+    ``str(VectorType.DENSE)`` produces, never a value the API defines.
+    """
+    require_non_empty("vector_type", value)
+    if type(value) is str and value.startswith("VectorType."):
+        member = VectorType.__members__.get(value.removeprefix("VectorType."))
+        if member is None:
+            raise ValidationError(
+                f"vector_type got {value!r}, which is not the value of any vector type."
+            )
+        raise ValidationError(
+            f"vector_type got {value!r}, the str() of a VectorType member. "
+            f"Pass VectorType.{member.name} or its value {member.value!r}."
+        )
 
 
 def require_positive(name: str, value: int) -> None:

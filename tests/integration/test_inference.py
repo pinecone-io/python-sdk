@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from pinecone import Pinecone
-from pinecone.errors import PineconeTypeError, PineconeValueError
+from pinecone.errors import ApiError, PineconeTypeError, PineconeValueError
 from pinecone.errors.exceptions import ValidationError
 from pinecone.models.inference.embed import SparseEmbedding
 from tests.integration.conftest import (  # noqa: F401 — re-exported for type use
@@ -591,11 +591,11 @@ def test_embed_inputs_validation_rest(client: Pinecone) -> None:
 
 @pytest.mark.integration
 def test_list_models_filter_by_vector_type_and_invalid_values(client: Pinecone) -> None:
-    """list_models() supports vector_type filter and rejects invalid type/vector_type values.
+    """list_models() filters by vector_type and sends filter values it doesn't list.
 
-    Verifies unified-inf-0020: the list-models operation accepts only "embed" and "rerank"
-    as the type filter, and only "dense" and "sparse" as the vector-type filter. Invalid
-    values are rejected client-side with PineconeValueError before any HTTP request.
+    Out-of-list type/vector_type values reach the server, which either accepts them
+    or answers with an ApiError. Only a blank value or the str() of a VectorType
+    member is refused client-side.
     """
     # vector_type="dense" → only dense embed models returned
     dense_result = client.inference.list_models(vector_type="dense")
@@ -613,13 +613,20 @@ def test_list_models_filter_by_vector_type_and_invalid_values(client: Pinecone) 
             f"Expected vector_type='sparse', got {model_info.vector_type!r} for model {model_info.model!r}"
         )
 
-    # invalid type → PineconeValueError, no HTTP call
-    with pytest.raises(PineconeValueError):
-        client.inference.list_models(type="invalid_type")
+    # out-of-list values are sent; the server's answer surfaces
+    for kwargs in ({"type": "invalid_type"}, {"vector_type": "invalid_vector_type"}):
+        try:
+            client.inference.list_models(**kwargs)
+        except ApiError:
+            pass
 
-    # invalid vector_type → PineconeValueError, no HTTP call
+    # blank values and the str() of a VectorType member are refused client-side
     with pytest.raises(PineconeValueError):
-        client.inference.list_models(vector_type="invalid_vector_type")
+        client.inference.list_models(type="  ")
+    with pytest.raises(PineconeValueError):
+        client.inference.list_models(vector_type="")
+    with pytest.raises(PineconeValueError):
+        client.inference.list_models(vector_type="VectorType.DENSE")
 
 
 @pytest.mark.integration

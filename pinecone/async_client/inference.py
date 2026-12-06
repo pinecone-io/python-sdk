@@ -17,8 +17,8 @@ from pinecone._internal.adapters.inference_adapter import (
 from pinecone._internal.constants import INFERENCE_API_VERSION
 from pinecone._internal.validation import (
     require_non_empty,
-    require_one_of,
     require_rerank_top_n,
+    require_vector_type_filter,
 )
 from pinecone.errors.exceptions import ValidationError
 from pinecone.models import enums as _enums
@@ -87,10 +87,14 @@ class AsyncModelResource:
             you want the model identifiers alone.
 
         Raises:
-            :exc:`PineconeValueError`: If *type* or *vector_type* is not one of
-                the values above, or if *vector_type* is paired with
-                ``type="rerank"``. The client rejects that pairing rather than
-                ignoring it.
+            :exc:`PineconeValueError`: If *type* or *vector_type* is blank,
+                if *vector_type* starts with ``"VectorType."`` (the ``str()``
+                of a ``VectorType`` member), or if *vector_type* is paired
+                with ``type="rerank"``. The client rejects that pairing rather
+                than ignoring it. A value this SDK does not list is sent as
+                given, and the server decides.
+            :exc:`PineconeTypeError`: If *type* or *vector_type* is not a
+                string.
 
         Examples:
 
@@ -519,10 +523,14 @@ class AsyncInference:
             you want the model identifiers alone.
 
         Raises:
-            :exc:`PineconeValueError`: If *type* or *vector_type* is not one of
-                the values above, or if *vector_type* is paired with
-                ``type="rerank"``. The client rejects that pairing rather than
-                ignoring it.
+            :exc:`PineconeValueError`: If *type* or *vector_type* is blank,
+                if *vector_type* starts with ``"VectorType."`` (the ``str()``
+                of a ``VectorType`` member), or if *vector_type* is paired
+                with ``type="rerank"``. The client rejects that pairing rather
+                than ignoring it. A value this SDK does not list is sent as
+                given, and the server decides.
+            :exc:`PineconeTypeError`: If *type* or *vector_type* is not a
+                string.
 
         Examples:
 
@@ -557,11 +565,11 @@ class AsyncInference:
            Added *modality*.
         """
         if type is not None:
-            require_one_of("type", type, ("embed", "rerank"))
+            require_non_empty("type", type)
         if vector_type is not None:
             if type == "rerank":
                 raise ValidationError("vector_type is not supported when type='rerank'")
-            require_one_of("vector_type", vector_type, ("dense", "sparse"))
+            require_vector_type_filter(vector_type)
 
         params: dict[str, Any] = {}
         if type is not None:
