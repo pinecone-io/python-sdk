@@ -364,6 +364,17 @@ print(rc.dedicated.shards)  # 2
 print(rc.dedicated.manual.shards)  # 2, deprecated
 ```
 
+(v11-open-score-by-type)=
+### A `score_by` clause type this SDK doesn't list is sent
+
+The `type` of a dict `score_by` clause in `index.documents.search()` is no longer
+checked against the clause types this SDK knows, since Pinecone can add clause
+types without a new API version. `10.x` raised `PineconeValueError` for an
+unknown type and sent nothing; `11.0.0` sends the clause as given, and the server
+accepts it or answers with an `ApiError`. A clause with no `type`, or a blank one,
+is still refused before sending with `PineconeValueError`, and a `type` that is not
+a string raises `PineconeTypeError`.
+
 (v11-deprecated-vector-fields)=
 ### Deprecated vector fields count integrated embedding
 
@@ -789,7 +800,7 @@ item.
 Message text that changed, for code that matches on it. Branch on the exception
 class, `status_code`, and the server's error code instead.
 
-- A dict `score_by` clause with an unknown key or type names the clause and the
+- A dict `score_by` clause with an unknown key names the clause and the
   keys it accepts. For an `embed` clause with a `params` key, `11.0.0` says
   ``'score_by[0]' (type 'embed'): Object contains unknown field `params`. Clauses of
   type 'embed' accept the keys: type, query, field, fields, parameters.`` where

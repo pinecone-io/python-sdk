@@ -39,8 +39,10 @@ def test_query_string_does_not_advertise_the_keys_it_rejects() -> None:
     assert str(excinfo.value).endswith("accept the keys: type, query.")
 
 
-@pytest.mark.parametrize("clause", [{"query": "x"}, {"type": "bogus", "query": "x"}])
-def test_missing_or_unknown_type_lists_the_types(clause: dict[str, Any]) -> None:
+@pytest.mark.parametrize("clause", [{"query": "x"}, {"type": "", "query": "x"}])
+def test_missing_or_blank_type_lists_the_types(clause: dict[str, Any]) -> None:
     with pytest.raises(PineconeValueError, match=r"^'score_by\[0\]': ") as excinfo:
         _search(clause)
-    assert "'type' must be one of 'text', 'query_string', 'dense_vector'" in str(excinfo.value)
+    assert "needs a non-blank 'type', such as 'text', 'query_string', 'dense_vector'" in str(
+        excinfo.value
+    )

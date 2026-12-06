@@ -66,8 +66,22 @@ _CLAUSES_BY_TAG = {
 _UNADVERTISED_KEYS = {"query_string": {"field", "fields"}, "text": {"field"}}
 
 
-def _convert_score_by_item(index: int, item: dict[str, Any]) -> DocumentScoringMethod:
-    """Convert a dict clause, naming its position, type and accepted keys on failure."""
+def _convert_score_by_item(
+    index: int, item: dict[str, Any]
+) -> DocumentScoringMethod | dict[str, Any]:
+    """Convert a dict clause, naming its position, type and accepted keys on failure.
+
+    A clause whose ``type`` this SDK does not know is returned as given, so a
+    clause type added to the API later reaches the server, which decides.
+    """
+    tag = item.get("type")
+    if tag is not None and not isinstance(tag, str):
+        raise PineconeTypeError(
+            f"'score_by[{index}]': a dict clause's 'type' must be a string, "
+            f"got {type(tag).__name__}."
+        )
+    if tag and tag.strip() and tag not in _CLAUSES_BY_TAG:
+        return item
     try:
         clause_struct: DocumentScoringMethod = msgspec.convert(item, type=DocumentScoringMethod)
     except msgspec.ValidationError as exc:
@@ -77,7 +91,8 @@ def _convert_score_by_item(index: int, item: dict[str, Any]) -> DocumentScoringM
         if clause is None:
             types = ", ".join(repr(name) for name in _CLAUSES_BY_TAG)
             raise msgspec.ValidationError(
-                f"'score_by[{index}]': {exc}. A dict clause's 'type' must be one of {types}."
+                f"'score_by[{index}]': {exc}. A dict clause needs a non-blank 'type', "
+                f"such as {types}."
             ) from exc
         hidden = _UNADVERTISED_KEYS.get(tag, set())
         keys = ", ".join(
@@ -167,10 +182,12 @@ class SearchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
     Attributes:
         score_by: How to rank the documents, at least one clause. Each may be a typed
             :data:`~pinecone.models.documents.score_by.DocumentScoringMethod` variant or a
-            plain dict with a ``type`` key. Several ``text`` and ``query_string`` clauses
-            can be combined to score on more than one signal at once; a
-            ``dense_vector``, ``sparse_vector``, ``embed`` or ``sparse_embed`` clause has
-            to stand alone, and combining one with anything else is rejected here.
+            plain dict with a ``type`` key. A dict whose ``type`` this SDK does not
+            know is sent as given, and the server decides whether it is valid. Several
+            ``text`` and ``query_string`` clauses can be combined to score on more than
+            one signal at once; a ``dense_vector``, ``sparse_vector``, ``embed`` or
+            ``sparse_embed`` clause has to stand alone, and combining one with anything
+            else is rejected here.
         top_k: How many documents to return.
         include_fields: Which of your fields to return on each match. Omitting it, and
             passing ``[]``, both mean the same thing: only ``_id`` and ``_score`` come
@@ -191,7 +208,8 @@ class SearchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
             operator with a ``400``. The two kinds combine under ``$and``.
 
     Raises:
-        PineconeTypeError: If a ``score_by`` item is neither a dict nor a clause type.
+        PineconeTypeError: If a ``score_by`` item is neither a dict nor a clause type,
+            or is a dict whose ``type`` is not a string.
         TypeError: If ``top_k`` is not an integer (a bool is not accepted).
         ValueError: If ``score_by`` is empty or holds more clauses than one request
             accepts, if a vector clause is combined with another clause, or if ``top_k``

@@ -251,9 +251,7 @@ class TestSearchDocuments:
 
     def test_invalid_clause_dict_rejected(self, index: Index) -> None:
         with pytest.raises(PineconeValueError):
-            index.documents.search(
-                namespace=NS, top_k=5, score_by=[{"type": "bogus", "query": "x"}]
-            )
+            index.documents.search(namespace=NS, top_k=5, score_by=[{"query": "x"}])
 
 
 class TestFetchDocuments:

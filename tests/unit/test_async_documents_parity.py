@@ -166,7 +166,7 @@ _ERROR_CASES: list[tuple[str, dict[str, Any]]] = [
         "search",
         {"namespace": NS, "top_k": 10001, "score_by": [QueryStringQuery(query="r")]},
     ),
-    ("search", {"namespace": NS, "top_k": 5, "score_by": [{"type": "bogus"}]}),
+    ("search", {"namespace": NS, "top_k": 5, "score_by": [{"type": ""}]}),
     ("search", {"namespace": "", "top_k": 5, "score_by": [QueryStringQuery(query="r")]}),
     ("fetch", {"namespace": NS}),
     ("fetch", {"namespace": NS, "ids": ["a"], "filter": {"x": {"$eq": 1}}}),
