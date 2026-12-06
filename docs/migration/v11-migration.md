@@ -787,6 +787,18 @@ class, `status_code`, and the server's error code instead.
   `repr(exc)` shows `code=` where `10.x` showed `error_code=`, and adds `reason=` and
   `details=` when they are set.
 
+(v11-open-import-error-mode)=
+### An import `error_mode` this SDK doesn't list is sent
+
+The `error_mode` of `start_import()` is no longer checked against `"continue"` and
+`"abort"`, since Pinecone can add modes without a new API version. `10.x` raised
+`PineconeValueError` for any other value and sent nothing; `11.0.0` sends it,
+lowercased, and the server accepts it or answers with an `ApiError`. A blank
+value is still refused before sending.
+
+An `error_mode` that isn't a string raises `PineconeTypeError`
+(`error_mode must be a string, got int`) where `10.x` raised `AttributeError`.
+
 (v11-unknown-values)=
 ### Values this SDK version doesn't know read as `None`
 

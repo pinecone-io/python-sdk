@@ -110,11 +110,6 @@ class TestStartImport:
         body = json.loads(route.calls.last.request.content)
         assert body["errorMode"] == {"onError": "abort"}
 
-    def test_start_import_invalid_error_mode(self, mock_channel: MagicMock) -> None:
-        idx = _make_grpc_index(mock_channel)
-        with pytest.raises(ValidationError, match="error_mode"):
-            idx.start_import(uri="s3://bucket/data/", error_mode="invalid")
-
     @respx.mock
     def test_start_import_with_integration_id(self, mock_channel: MagicMock) -> None:
         route = respx.post(_IMPORTS_URL).mock(

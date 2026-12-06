@@ -38,6 +38,7 @@ from pinecone._internal.validation import (
     require_creatable_namespace_name,
     require_delete_selectors,
     require_in_range,
+    require_non_empty,
     require_non_empty_filter,
     require_query_selectors,
     require_update_selectors,
@@ -2056,9 +2057,10 @@ class AsyncIndex:
             handle the other import methods take.
 
         Raises:
-            :exc:`PineconeValueError`: If *error_mode* is supplied but is neither
-                ``"continue"`` nor ``"abort"``. Raised before any HTTP request is
-                made.
+            :exc:`PineconeValueError`: If *error_mode* is blank. Raised before
+                any HTTP request is made. A mode this SDK does not list is sent as
+                given, lowercased, and the server decides.
+            :exc:`PineconeTypeError`: If *error_mode* is not a string.
             :exc:`ApiError`: If the server rejects *uri* (for example, an
                 ``s3://`` URI on an index not hosted on AWS) or the index uses
                 integrated embedding.
@@ -2105,11 +2107,8 @@ class AsyncIndex:
              import.
         """
         if error_mode is not None:
+            require_non_empty("error_mode", error_mode)
             error_mode = error_mode.lower()
-            if error_mode not in ("continue", "abort"):
-                raise ValidationError(
-                    f"error_mode must be 'continue' or 'abort', got {error_mode!r}"
-                )
 
         body: dict[str, Any] = {"uri": uri}
         if error_mode is not None:

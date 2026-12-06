@@ -130,12 +130,6 @@ class TestStartImport:
         body = json.loads(request.content)
         assert body["errorMode"] == {"onError": "abort"}
 
-    def test_start_import_invalid_error_mode(self) -> None:
-        """Verify error_mode='skip' raises ValidationError."""
-        idx = _make_index()
-        with pytest.raises(ValidationError, match="error_mode"):
-            idx.start_import(uri="s3://bucket/data/", error_mode="skip")
-
     @respx.mock
     def test_start_import_with_integration_id(self) -> None:
         """Verify integrationId appears in body when set."""

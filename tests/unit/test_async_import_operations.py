@@ -146,13 +146,6 @@ class TestAsyncStartImport:
         body = json.loads(request.content)
         assert body["errorMode"] == {"onError": "abort"}
 
-    @pytest.mark.asyncio
-    async def test_async_start_import_error_mode_validation(self) -> None:
-        """Verify invalid error_mode raises ValidationError."""
-        idx = _make_async_index()
-        with pytest.raises(ValidationError, match="error_mode"):
-            await idx.start_import(uri="s3://bucket/data/", error_mode="skip")
-
     @respx.mock
     @pytest.mark.asyncio
     async def test_async_start_import_with_integration_id(self) -> None:
