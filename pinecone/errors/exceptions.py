@@ -240,10 +240,9 @@ class ApiError(PineconeError):
     Branch on ``code`` and ``reason``, never on the message text.
 
     ``body`` is the parsed JSON response, or ``None`` when the response is
-    not JSON, such as a plain-text ``400`` or ``422``; the text is then in
-    ``message`` and ``str(exc)``. ``str(exc)`` renders the status,
-    the error code, the reason and details when set, and the request id;
-    quote ``request_id`` when you open a support ticket.
+    not JSON. ``str(exc)`` renders the status, the error code, the reason and
+    details when set, and the request id; quote ``request_id`` when you open
+    a support ticket.
 
     Over gRPC, ``code`` is the gRPC status name, and ``reason`` and
     ``details`` come from a ``google.rpc.ErrorInfo`` attached to the status,
