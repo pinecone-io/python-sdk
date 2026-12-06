@@ -7,9 +7,9 @@ stubs. No TODO(doc-mig) line may reach a release. -->
 
 `11.0.0` moves the SDK to Pinecone API version `2026-10`. The API adds replica
 autoscaling for dedicated read capacity and namespace aliases, and it reports the
-indexes, collections, backups, and restore jobs that use features `2026-10` can't
-represent. The SDK sends `X-Pinecone-Api-Version: 2026-10` on every control-plane,
-data-plane, inference, admin, and Assistant request.
+indexes, collections, backups, backup schedules, and restore jobs that use features
+`2026-10` can't represent. The SDK sends `X-Pinecone-Api-Version: 2026-10` on
+every control-plane, data-plane, inference, admin, and Assistant request.
 
 Setting `X-Pinecone-Api-Version` through `additional_headers` replaces that header
 but not the request shapes: the SDK still sends `2026-10` bodies, such as
@@ -29,15 +29,35 @@ that breaks follows a few patterns:
   before the request is sent.
 - Passing an `embed` key to `create_for_model` that the server doesn't accept,
   such as `processing_location` or `"dimension": 0`. `10.x` dropped such keys;
-  `11.0.0` sends them, and the server rejects them with an `ApiError` whose
-  `code` is `INVALID_ARGUMENT`.
+  `11.0.0` sends them, and the server rejects them with an `ApiError` (400 or 422).
+- Catching `PineconeValueError` for a `deletion_protection`, `deployment_type`,
+  legacy `metric` or `vector_type`, or API key role the SDK didn't know. `11.0.0`
+  sends the value as written, so the server's refusal raises `ApiError` instead.
+- Calling `configure(schema=...)` with a `semantic_text` field under a name the
+  index's field doesn't have. It now raises `PineconeValueError` before sending;
+  `10.x` let the server rename the field.
+- Catching `PineconeTypeError` for a request body nested more than 254 levels
+  deep. It now raises `PineconeValueError`.
+- Filtering documents with `$eq` on a `datetime` that a `10.x` update stored. A
+  UTC `datetime` is now written with `+00:00` where `10.x` wrote `Z`, so the
+  filter stops matching.
+- Catching `ResponseParsingError` when describing an index whose read capacity
+  mode or `deployment_type` this SDK doesn't know. Describe now succeeds with
+  `read_capacity` or `deployment` set to `None`, so reading through it, as in
+  `.read_capacity.mode`, raises `AttributeError`.
 - Catching `ForbiddenError` when a read capacity change collides with one still
   being applied. That collision now raises `ConflictError`.
 - Reading `ApiError.reason` for the HTTP reason phrase, such as `"Not Found"`. It
   now holds the server's reason, and is `None` when the server sends none.
-- Catching a gRPC `ABORTED`, `FAILED_PRECONDITION`, `RESOURCE_EXHAUSTED`, or other
-  status as a bare `PineconeError` or `ApiError`. Over gRPC these now raise the
-  class REST raises, such as `ConflictError` or `FailedPreconditionError`.
+- Telling gRPC errors apart by class. Over gRPC, `ABORTED`, `FAILED_PRECONDITION`,
+  `RESOURCE_EXHAUSTED`, and other statuses now raise the class REST raises, such
+  as `ConflictError` or `FailedPreconditionError`, where `10.x` raised a bare
+  `PineconeError` or a plain `ApiError`. `except PineconeError` and
+  `except ApiError` still catch them, but a handler that catches `ApiError` first,
+  or a `type(e) is PineconeError` check, takes a different branch.
+- Retrying failed bulk batches by `BatchError.retryable`. It is now `False` for
+  gRPC `FAILED_PRECONDITION`, `OUT_OF_RANGE`, and `UNIMPLEMENTED`, and `True` for
+  a REST `ABORTED` or `CANCELLED`.
 - Using a client after `close()` or after its `with` block ends, or catching
   `RuntimeError` from such a call. It now raises `PineconeError`.
 - Setting a short `Pinecone(timeout=...)` and using `pc.index(..., grpc=True)`. The
@@ -47,13 +67,16 @@ Most entries under [Behavior changes](#v11-behavior-changes) change a result
 without an exception or a warning to point you to them. If you use dedicated read
 capacity, read [Describing an autoscaled index](#v11-autoscaled-index) and
 [Server errors follow 2026-10](#v11-server-errors) first. If you count or
-inventory indexes, collections, backups, or restore jobs, read
+inventory indexes, collections, backups, backup schedules, or restore jobs, read
 [List calls can leave items out](#v11-list-omits-items).
 
 The snippets run in order against one client. `support-tickets` is a document
 index on dedicated read capacity that autoscales between one and three replicas.
 `product-search` is a document index on dedicated read capacity with two shards
-and one replica. In a before/after pair, the before block is code written for
+and one replica; its schema's dense vector field is `embedding`. `article-search`
+is an index created with the deprecated top-level `dimension=` and `metric=`,
+which the vector API (`query`, `upsert`) needs, so the gRPC snippets use it. In a
+before/after pair, the before block is code written for
 `10.x`, and a `# SomeError: ...` comment under a line shows what that line does in
 `11.0.0`.
 
@@ -72,7 +95,8 @@ pip install --upgrade "pinecone>=11,<12"
 ```
 
 Python 3.10 is still supported in `11.0.0`. A later major version will drop it.
-The `grpc` and `asyncio` extras are unchanged.
+`pip install pinecone` still includes gRPC and asyncio support; there are no
+extras to add.
 
 (v11-whats-new)=
 ## What's new: replica autoscaling
@@ -113,7 +137,8 @@ New in `11.0.0`, all additions:
   and `ReadCapacityAutoScaling` type the `read_capacity=` dict. `ScalingConfigAuto`
   is the response model for the bounds, and `ReadCapacityDedicatedConfig.shards`
   holds the shard count (see [Shards moved](#v11-shards-moved)).
-- `Usage.egress_bytes` on vector query, fetch, and list responses, REST and gRPC:
+- `Usage.egress_bytes` on vector query, fetch, fetch-by-metadata, and list
+  responses, REST and gRPC:
   the bytes the response was billed for, or `None` when the server doesn't report
   it.
 - Search results read by key. A `Document` from `documents.search` or
@@ -140,20 +165,25 @@ New in `11.0.0`, all additions:
   carries every field the schema requires.
 - Every SDK exception can be pickled, so an `ApiError` raised in a
   `ProcessPoolExecutor` worker reaches the parent instead of breaking the pool.
-- Over gRPC, `PineconeConnectionError.__cause__` holds the transport error
-  underneath, as it already did over REST, and `grpc_status` is `"UNAVAILABLE"`.
+- Over gRPC, `PineconeConnectionError.__cause__` holds a builtin `ConnectionError`
+  naming the transport error underneath, such as a refused connection, and
+  `grpc_status` is `"UNAVAILABLE"`. Over REST, `__cause__` is the httpx transport
+  error, as before.
 - An integer larger than 2\*\*53 in magnitude in a document upsert or update
   emits a `UserWarning`. Pinecone stores document numbers as 64-bit floats, so such
   a value comes back rounded. Store it as a string in a field the schema doesn't
   declare as `integer` or `float` to keep it exact.
 
   ```python
+  embedding = [0.012, -0.087, 0.153]  # 1536-dim vector
   index.documents.upsert(
-      namespace="orders", documents=[{"_id": "order-1", "snowflake": 1789012345678901234}]
+      namespace="orders",
+      documents=[{"_id": "order-1", "embedding": embedding, "snowflake": 1789012345678901234}],
   )
   # UserWarning: documents[0].snowflake holds an integer larger than 2**53 in magnitude.
   index.documents.upsert(
-      namespace="orders", documents=[{"_id": "order-1", "snowflake": "1789012345678901234"}]
+      namespace="orders",
+      documents=[{"_id": "order-1", "embedding": embedding, "snowflake": "1789012345678901234"}],
   )
   ```
 
@@ -174,15 +204,25 @@ New in `11.0.0`, all additions:
   namespaces = index.list_namespaces_paginated(timeout=10)
   ```
 
-TODO(doc-mig): `pc.indexes.list_incompatible()`, `pc.collections.list_incompatible()`,
-the `incompatible` attribute on every list result, `IncompatibleResourceWarning`, and
-the link to `migration/incompatible-resources`.
+- `pc.indexes.list_incompatible()` and `pc.collections.list_incompatible()`, sync
+  and async, return the indexes and collections `2026-10` can't describe, as a
+  plain list, without a warning. Every list result of indexes, collections,
+  backups, restore jobs, backup schedules, and schedule history has an
+  `incompatible` attribute, an empty list when nothing was left out. The first
+  list response of each type that leaves something out emits one
+  `IncompatibleResourceWarning`. See [List calls can leave items
+  out](#v11-list-omits-items) and [Resources this API version can't
+  describe](incompatible-resources.md).
+- `ImportModel.validation_result`, from `describe_import` and `list_imports`,
+  counts the records that passed and failed validation in `import_successes` and
+  `import_errors`. It is `None` until validation has run.
+- `SearchRecordsResponse.namespace` names the namespace that served an
+  `index.search` call, or is `None` when the server doesn't report it.
 
 TODO(doc-mig): namespace aliases (`create_namespace_alias` and the five other methods
 on `Index`, `AsyncIndex`, and `GrpcIndex`).
 
 TODO(doc-mig): `ModelInfo.modalities` and `supported_on`, `list_models(modality=...)`,
-`ImportModel.validation_result`, `SearchRecordsResponse.namespace`,
 `APIKeyModel.created_at`, `UserModel.accounts`, `egress_bytes` on document and search
 usage, `Page.usage`, and `create_index_from_backup(deployment=...)`.
 
@@ -195,22 +235,48 @@ an update.
 (v11-list-omits-items)=
 ### List calls can leave items out
 
-Under `2026-10`, the server leaves an index, collection, backup, or restore job
-that uses a feature `2026-10` can't represent out of list results, with no error.
-Code that counts or inventories them sees fewer items than exist.
+Under `2026-10`, the server leaves an index, collection, backup, backup schedule,
+or restore job that uses a feature `2026-10` can't represent out of list results,
+with no error. Code that counts or inventories them sees fewer items than exist.
+`docs-v2` below is such an index.
 
 **Before: `10.x`**
 
 ```python
 index_count = sum(1 for _ in pc.indexes.list())  # under 11.0.0 this count leaves out indexes 2026-10 can't represent
+# IncompatibleResourceWarning: Some indexes in this project use features that API version 2026-10 can't represent
 ```
 
 **After: `11.0.0`**
 
-TODO(doc-mig): the after snippet, counting with `pc.indexes.list_incompatible()`,
-what each list result reports for the omitted items, the one-time
-`IncompatibleResourceWarning`, describe raising `FailedPreconditionError` with reason
-`RESOURCE_INCOMPATIBLE_WITH_API_VERSION`, and pages holding fewer than `limit` items.
+```python
+indexes = pc.indexes.list()
+index_count = sum(1 for _ in indexes) + len(indexes.incompatible)
+print([entry.name for entry in indexes.incompatible])  # ['docs-v2']
+```
+
+Every list result has an `incompatible` attribute that names what the server left
+out, with the API versions that can describe each one. It is an empty list when
+nothing was left out. A paginator, such as the one `pc.indexes.list()` returns,
+fills it in as you iterate. A single page, such as `pc.backups.list()`, carries
+its own entries, and they count toward `limit`, so a page can hold fewer items
+than `limit`, or none, while `pagination.next` still points to more.
+`pc.indexes.list_incompatible()` and `pc.collections.list_incompatible()` return
+only the entries.
+
+The first list response of each resource type that leaves something out emits
+one `IncompatibleResourceWarning`, a `UserWarning`. Describing or configuring one
+of these resources raises `FailedPreconditionError` with reason
+`RESOURCE_INCOMPATIBLE_WITH_API_VERSION`. Deleting it works unless deletion
+protection is on, and `pc.indexes.exists()` returns `True` for it.
+
+```python
+pc.indexes.describe("docs-v2")
+# FailedPreconditionError: [412 FAILED_PRECONDITION]
+```
+
+[Resources this API version can't describe](incompatible-resources.md) covers
+bulk deletes, async, and turning the warning into an error.
 
 (v11-autoscaled-index)=
 ### Describing an autoscaled index
@@ -298,9 +364,35 @@ print(rc.dedicated.manual.shards)  # 2, deprecated
 (v11-deprecated-vector-fields)=
 ### Deprecated vector fields count integrated embedding
 
-TODO(doc-mig): the deprecated `index.dimension`, `index.metric`, and
-`index.vector_type` now read the sole `semantic_text` field of an index created
-with `create_for_model`, where `10.x` raised `AttributeError`.
+On an index created with `create_for_model`, the deprecated `index.dimension`,
+`index.metric`, and `index.vector_type` now read the index's `semantic_text`
+field when it is the schema's only vector field, and `index.embed.dimension`
+reports the model's width. `10.x` raised `AttributeError` for all three and read
+`embed.dimension` as `None`. `docs` below is such an index, embedding its `body`
+field with `llama-text-embed-v2`.
+
+**Before: `10.x`**
+
+```python
+docs = pc.indexes.describe("docs")
+try:
+    dimension = docs.dimension  # 11.0.0: 1024; 10.x: AttributeError
+except AttributeError:
+    dimension = None
+```
+
+**After: `11.0.0`**
+
+```python
+docs = pc.indexes.describe("docs")
+print(docs.dimension, docs.metric, docs.vector_type)  # 1024 cosine dense
+print(docs.schema.fields["body"].dimension)  # 1024, without the deprecated accessor
+```
+
+Nothing warns: code that caught the `AttributeError` now gets a value. A sparse
+model reports no dimension, so on its index `dimension` and `vector_type` still
+raise `AttributeError`, and `metric` reads the field's metric when the server
+reports one.
 
 (v11-modality-deprecated)=
 ### `ModelInfo.modality` is deprecated
@@ -371,10 +463,13 @@ dropped the field without an error.
 
 ```python
 index.documents.upsert(
-    namespace="products", documents=[{"_id": "sku-2", "rating": float("nan")}]
+    namespace="products",
+    documents=[{"_id": "sku-2", "embedding": embedding, "rating": float("nan")}],
 )
 # PineconeValueError: at documents[0].rating: Request body cannot be JSON-encoded: float nan is not finite
-index.documents.upsert(namespace="products", documents=[{"_id": "sku-2", "rating": None}])
+index.documents.upsert(
+    namespace="products", documents=[{"_id": "sku-2", "embedding": embedding, "rating": None}]
+)
 ```
 
 **Deeply nested bodies.** A body nested more than 254 levels deep, such as a
@@ -434,13 +529,38 @@ except PineconeError as e:  # 10.x: the ValueError escaped this handler
     print(e)
 ```
 
-TODO(doc-mig): `configure(schema=...)` raising `PineconeValueError` for a
-`semantic_text` key that isn't one of the index's semantic text fields.
+**A `semantic_text` field under another name in `configure`.** When you pass
+`schema=`, `configure` now describes the index first, one extra request. If a
+`semantic_text` entry is keyed by a name that isn't one of the index's
+`semantic_text` fields, it raises `PineconeValueError` and sends nothing. `10.x`
+sent it, and the server renamed the field, and its field map, to that key, so
+records written with the old field name stopped being embedded. Sync and async.
 
-TODO(doc-mig): the opposite direction. Request values the SDK used to refuse
-(`deletion_protection`, `deployment_type`, legacy `metric` and `vector_type`, API key
-roles) are sent as written, and a value the server doesn't accept comes back as an
-`ApiError` instead of `PineconeValueError`.
+```python
+pc.indexes.configure(
+    "docs",
+    schema={"fields": {"text": {"type": "semantic_text", "model": "llama-text-embed-v2"}}},
+)
+# PineconeValueError: schema field 'text' isn't a semantic_text field of index 'docs'; its semantic_text field is 'body'.
+```
+
+**Values sent as written.** This one goes the other way. `10.x` refused, with
+`PineconeValueError`, a `deletion_protection` other than `"enabled"` or
+`"disabled"`, a `deployment_type` other than `"managed"`, `"pod"`, or `"byoc"`,
+a legacy `metric` or `vector_type` outside the values it knew, and an API key
+role missing from `APIKeyRole`. `11.0.0` sends each as written, so a value newer
+than this SDK goes through, and one the server doesn't accept raises the
+server's `ApiError`. A value that isn't a string still raises `PineconeTypeError`
+before the request.
+
+```python
+from pinecone import ApiError
+
+try:
+    pc.indexes.configure("product-search", deletion_protection="on")
+except ApiError as e:  # 10.x: PineconeValueError, before any request
+    print(e.status_code)  # 400
+```
 
 (v11-create-for-model-embed)=
 ### `create_for_model` sends every `embed` key
@@ -454,7 +574,7 @@ now judges those values, and rejects the ones it doesn't accept.
 
 ```python
 pc.indexes.create_for_model(
-    name="docs",
+    name="manuals",
     cloud="aws",
     region="us-east-1",
     embed={"model": "llama-text-embed-v2", "field_map": {"text": "body"}, "dimension": 0},
@@ -469,7 +589,7 @@ set it to a value the model supports, to get the default.
 
 ```python
 pc.indexes.create_for_model(
-    name="docs",
+    name="manuals",
     cloud="aws",
     region="us-east-1",
     embed={"model": "llama-text-embed-v2", "field_map": {"text": "body"}},
@@ -541,7 +661,7 @@ on the client you take a gRPC index from, and the index keeps 20 seconds.
 
 ```python
 pc_short = Pinecone(api_key="your-api-key", timeout=5)
-grpc_index = pc_short.index("product-search", grpc=True)
+grpc_index = pc_short.index("article-search", grpc=True)
 grpc_index.query(vector=[0.012, -0.087, 0.153], top_k=10)  # 1536-dim vector
 ```
 
@@ -551,7 +671,7 @@ grpc_index.query(vector=[0.012, -0.087, 0.153], top_k=10)  # 1536-dim vector
 
 ```python
 pc_data = Pinecone(api_key="your-api-key")  # no timeout: gRPC calls keep 20 seconds
-grpc_index = pc_data.index("product-search", grpc=True)
+grpc_index = pc_data.index("article-search", grpc=True)
 grpc_index.query(vector=[0.012, -0.087, 0.153], top_k=10)  # 1536-dim vector
 ```
 
@@ -559,6 +679,8 @@ Or set `Pinecone(timeout=...)` at least as long as your slowest gRPC call needs.
 `RetryConfig` passed to `Pinecone` also reaches a gRPC index's
 REST-backed methods now, so `max_retries` and `retryable_status_codes` change how
 often `search`, `search_records`, `upsert_records`, and the import methods retry.
+Those methods retry connection errors and timeouts too, so `max_retries`
+multiplies their per-call timeout.
 
 (v11-http-host)=
 ### A configured gRPC scheme applies to the whole gRPC index
@@ -580,16 +702,40 @@ With no scheme configured, nothing changes. An `http` host given without a port 
 dialled on port 443 by both the gRPC and the REST calls. A plaintext `http://` connection sends
 your API key without TLS, so use it only for Pinecone Local or a local proxy.
 
-TODO(doc-mig): a host written with an uppercase scheme (`HTTP://localhost:5081`) is
-recognized instead of getting `https://` prepended.
+A host written with an uppercase scheme now keeps that scheme, in lowercase, on
+REST and gRPC indexes. `10.x` didn't recognize it and prepended `https://`, so
+`HTTP://localhost:5081` became `https://HTTP://localhost:5081` and every request
+failed.
+
+```python
+print(pc.index(host="HTTP://localhost:5081").host)  # http://localhost:5081
+```
 
 (v11-last-page-token)=
 ### The last page of a list has a `None` token
 
-TODO(doc-mig): an empty `next` cursor reads as `None`, so `index.list()`,
-`list_imports()`, `list_namespaces()`, `documents.list()`, and the admin listings stop
-instead of requesting the same page forever, and `pagination_token` is `None` after the
-last page.
+A server can end a listing with an empty `next` token, `""`, instead of leaving
+the token out. `11.0.0` reads `""` as `None`. `10.x` read it as another page, so
+`index.list()`, `list_imports()`, `list_namespaces()`, `documents.list()`, and the
+admin listings of users, service accounts, invites, and role bindings requested
+the same page forever. Those calls now stop, and `pagination.next` on the last
+page of a `*_paginated` call is `None`.
+
+A loop that pages by hand should stop on `pagination.next`, not on `pagination`:
+the last page can carry a `pagination` object whose `next` is `None`.
+
+```python
+namespace_names: list[str] = []
+token = None
+while True:
+    page = index.list_namespaces_paginated(pagination_token=token)
+    namespace_names += [namespace.name for namespace in page.namespaces]
+    token = page.pagination.next if page.pagination else None
+    if token is None:
+        break
+```
+
+Nothing warns. A loop that hung on such a listing in `10.x` now finishes.
 
 (v11-error-text)=
 ### Error text changes
@@ -650,9 +796,31 @@ mode = rc.mode if rc is not None else "unknown"
 names = [i.name for i in pc.indexes.list()]  # includes archive-search; 10.x left it out
 ```
 
-TODO(doc-mig): the same rule for schema field types, `deployment_type`, assistant
-content blocks, API key roles, and list items, which `10.x` dropped or failed on; an
-embedding with an unknown `vector_type` read as `UnknownEmbedding`; and one example.
+The same rule covers every response, where `10.x` raised `ResponseParsingError`
+for the whole response:
+
+- A schema field of a type this SDK doesn't know is left out of
+  `index.schema.fields`. `10.x` also left the index out of `pc.indexes.list()`.
+- A `deployment_type` this SDK doesn't know reads as `deployment=None`, and the
+  deprecated `spec` as an empty `IndexSpec`. `IndexModel.deployment` is now typed
+  `IndexDeployment | None`.
+- An API key role this SDK doesn't know stays the `str` the API sent, so
+  `APIKeyModel.roles` is typed `list[APIKeyRole | str]` and `.value` fails on that
+  entry. `10.x` failed to read the key, and any key list holding it.
+- An embedding of a `vector_type` this SDK doesn't know comes back from
+  `pc.inference.embed` as an `UnknownEmbedding`, importable from
+  `pinecone.models.inference`, holding `vector_type` and the raw item.
+- Anywhere else, an unknown value reads as `None` where the field allows it, and
+  an unknown item in a list, such as an Assistant content block, is left out.
+
+```python
+from pinecone import Admin, APIKeyRole
+
+admin = Admin(client_id="your-client-id", client_secret="your-client-secret")
+key = admin.api_keys.describe(api_key_id="key-abc123")
+roles = [role.value if isinstance(role, APIKeyRole) else role for role in key.roles]
+print(roles)  # ['ProjectEditor', 'IndexAuditor']
+```
 
 (v11-server-errors)=
 ### Server errors follow 2026-10
@@ -660,10 +828,10 @@ embedding with an unknown `vector_type` read as `UnknownEmbedding`; and one exam
 The API returns errors under the `2026-10` rules. A read capacity change made while
 another is still being applied, including the provisioning right after create,
 fails with error code `ABORTED`. Under `2026-07` the same case was refused as
-forbidden, so it now raises `ConflictError` where `10.x` raised `ForbiddenError`. The SDK
-doesn't retry a `ConflictError`. `create` stops waiting once the index is ready, which
-can come before its dedicated read capacity is: `read_capacity.status.state` is still
-`"Migrating"` or `"Scaling"` until it is.
+forbidden, so it now raises `ConflictError` where `10.x` raised `ForbiddenError`. Over
+REST, the SDK doesn't retry a `ConflictError`. `create` stops waiting once the index is
+ready, which can come before its dedicated read capacity is: `read_capacity.status.state`
+is still `"Migrating"` or `"Scaling"` until it is.
 
 **Before: `10.x`**
 
@@ -768,7 +936,7 @@ settings](#v11-grpc-settings), with a write that conflicts with another.
 from pinecone import ApiError, PineconeError
 
 try:
-    grpc_index.upsert(vectors=[("vec-1", [0.012, -0.087, 0.153])], namespace="products")  # 1536-dim vector
+    grpc_index.upsert(vectors=[("vec-1", [0.012, -0.087, 0.153])], namespace="articles")  # 1536-dim vector
 except ApiError as e:
     outcome = f"rejected with HTTP {e.status_code}"  # 11.0.0: ABORTED lands here
 except PineconeError:
@@ -781,7 +949,7 @@ except PineconeError:
 from pinecone import ConflictError
 
 try:
-    grpc_index.upsert(vectors=[("vec-1", [0.012, -0.087, 0.153])], namespace="products")  # 1536-dim vector
+    grpc_index.upsert(vectors=[("vec-1", [0.012, -0.087, 0.153])], namespace="articles")  # 1536-dim vector
 except ConflictError as e:
     outcome = f"{e.code}: retry the write"
 ```

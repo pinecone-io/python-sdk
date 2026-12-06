@@ -6,6 +6,14 @@ attributes: `code`, `reason` and `details`, next to `message`, `status_code`,
 errors: control-plane errors carry them on API version 2026-10 and later, and index
 data-plane errors on any API version.
 
+The snippets run in order against one client:
+
+```python
+from pinecone import Pinecone
+
+pc = Pinecone(api_key="your-api-key")
+```
+
 ## `reason` is the server's reason, not the HTTP phrase
 
 In 10.x, `exc.reason` held the HTTP reason phrase, such as `"Bad Request"`. From
@@ -21,10 +29,7 @@ from pinecone import ApiError
 try:
     pc.indexes.describe("movie-recommendations")
 except ApiError as exc:
-    # 10.x
-    print(exc.reason)  # "Not Found"
-    # 11.0
-    print(http.HTTPStatus(exc.status_code).phrase)  # "Not Found"
+    print(http.HTTPStatus(exc.status_code).phrase)  # "Not Found", what 10.x put in exc.reason
     print(exc.reason)  # None, or the server's reason, such as "TOO_MANY_DOCUMENTS"
 ```
 
@@ -60,13 +65,14 @@ keys as typed attributes; a key that is missing or of the wrong type reads `None
 `ErrorReason` names the reasons the API documents, such as
 `NAMESPACE_TARGETED_BY_ALIAS`, except those of the namespace-alias endpoints; its
 members are strings, so they compare equal to `exc.reason`. Compare `exc.reason`
-to a plain string for a reason it doesn't name.
+to a plain string for a reason it doesn't name. `catalog-v2` below is an index
+that API version 2026-10 can't describe.
 
 ```python
 from pinecone import ErrorReason, FailedPreconditionError
 
 try:
-    pc.indexes.describe("movie-recommendations")
+    pc.indexes.describe("catalog-v2")
 except FailedPreconditionError as exc:
     if exc.reason == ErrorReason.RESOURCE_INCOMPATIBLE_WITH_API_VERSION:
         details = exc.typed_details

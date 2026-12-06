@@ -25,7 +25,11 @@ import pytest
 import respx
 
 import pinecone
+from pinecone._internal import incompatible_warning
 from tests.factories import make_index_response
+
+# The page's list calls warn again after pytest.warns changes the filters.
+pytestmark = pytest.mark.filterwarnings("ignore::pinecone.IncompatibleResourceWarning")
 
 GUIDE = Path(__file__).resolve().parents[2] / "docs/migration/v11-migration.md"
 EXPECTED = re.compile(r"# (\w+(?:Error|Warning)): (.*)")
@@ -61,7 +65,51 @@ UNKNOWN_MODE = make_index_response(
     name="archive-search",
     read_capacity={"mode": "Elastic", "status": {"state": "Ready"}},
 )
-DOCS = make_index_response(name="docs")
+LEGACY = make_index_response(
+    name="article-search",
+    host="article-search-abc1234.svc.us-east1-gcp.pinecone.io",
+    schema={"fields": {"_values": {"type": "dense_vector", "dimension": 1536, "metric": "cosine"}}},
+)
+DOCS = make_index_response(
+    name="docs",
+    schema={
+        "fields": {
+            "body": {
+                "type": "semantic_text",
+                "model": "llama-text-embed-v2",
+                "metric": "cosine",
+                "dimension": 1024,
+            }
+        }
+    },
+)
+INDEXES = {
+    "indexes": [AUTOSCALED, MANUAL, UNKNOWN_MODE],
+    "incompatible_indexes": [
+        {
+            "name": "docs-v2",
+            "minimum_api_version": "2027-04",
+            "preview_api_version": None,
+            "message": "docs-v2 uses features that API version 2026-10 can't represent.",
+        }
+    ],
+}
+INCOMPATIBLE_412 = {
+    "error": {
+        "code": "FAILED_PRECONDITION",
+        "reason": "RESOURCE_INCOMPATIBLE_WITH_API_VERSION",
+        "message": "Index docs-v2 uses features that API version 2026-10 can't represent.",
+    },
+    "status": 412,
+}
+DELETION_PROTECTION_400 = {
+    "error": {
+        "code": "INVALID_ARGUMENT",
+        "message": "deletion_protection must be 'enabled' or 'disabled'.",
+    },
+    "status": 400,
+}
+API_KEY = {"id": "key-abc123", "project_id": "proj-1", "roles": ["ProjectEditor", "IndexAuditor"]}
 DATA = f"https://{MANUAL['host']}"
 ORGANIZATION = {
     "id": "org-abc123",
@@ -99,7 +147,16 @@ BLOCKS = _blocks()
 
 
 def _create_for_model(request: httpx.Request) -> httpx.Response:
-    if "dimension" in json.loads(request.content)["embed"]:
+    body = json.loads(request.content)
+    if body["name"] == "docs":
+        return httpx.Response(
+            409,
+            json={
+                "error": {"code": "ALREADY_EXISTS", "message": "Resource docs already exists"},
+                "status": 409,
+            },
+        )
+    if "dimension" in body["embed"]:
         return httpx.Response(
             400,
             json={
@@ -118,8 +175,14 @@ def _data_plane(request: httpx.Request) -> httpx.Response:
             200, json={"matches": [match], "namespace": "products", "usage": {"read_units": 1}}
         )
     if path.endswith("/documents/upsert"):
-        count = len(json.loads(request.content)["documents"])
-        return httpx.Response(202, json={"upserted_count": count})
+        documents = json.loads(request.content)["documents"]
+        missing = [doc["_id"] for doc in documents if "embedding" not in doc]
+        if missing:
+            message = f"Document with id {missing[0]} is missing required schema field 'embedding'"
+            return httpx.Response(
+                400, json={"error": {"code": "INVALID_ARGUMENT", "message": message}, "status": 400}
+            )
+        return httpx.Response(202, json={"upserted_count": len(documents)})
     if path.endswith("/documents/update"):
         return httpx.Response(200, json={"matched_records": 1})
     if path.endswith("/documents/fetch"):
@@ -128,7 +191,11 @@ def _data_plane(request: httpx.Request) -> httpx.Response:
         )
     if path == "/namespaces" and request.method == "GET":
         return httpx.Response(
-            200, json={"namespaces": [{"name": "products", "record_count": 3}], "pagination": None}
+            200,
+            json={
+                "namespaces": [{"name": "products", "record_count": 3}],
+                "pagination": {"next": ""},
+            },
         )
     raise AssertionError(f"the page reached an unstubbed data-plane route: {request.url}")
 
@@ -144,6 +211,19 @@ class _ConfigureSupportTickets:
             self.conflicts += 1
             return httpx.Response(409, json=ABORTED)
         return httpx.Response(200, json=AUTOSCALED)
+
+
+def _configure_product_search(request: httpx.Request) -> httpx.Response:
+    if "deletion_protection" in json.loads(request.content):
+        return httpx.Response(400, json=DELETION_PROTECTION_400)
+    return httpx.Response(200, json=MANUAL)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_incompatible_warning() -> Iterator[None]:
+    incompatible_warning._warned.clear()
+    yield
+    incompatible_warning._warned.clear()
 
 
 @pytest.fixture
@@ -174,10 +254,20 @@ def stubs(grpc_channel: MagicMock, monkeypatch: pytest.MonkeyPatch) -> Iterator[
             return_value=httpx.Response(200, json=MANUAL)
         )
         router.patch(f"{CONTROL}/indexes/product-search", name="configure-manual").mock(
-            return_value=httpx.Response(200, json=MANUAL)
+            side_effect=_configure_product_search
         )
-        router.get(f"{CONTROL}/indexes").mock(
-            return_value=httpx.Response(200, json={"indexes": [AUTOSCALED, MANUAL, UNKNOWN_MODE]})
+        router.get(f"{CONTROL}/indexes").mock(return_value=httpx.Response(200, json=INDEXES))
+        router.get(f"{CONTROL}/indexes/article-search").mock(
+            return_value=httpx.Response(200, json=LEGACY)
+        )
+        router.get(f"{CONTROL}/indexes/docs-v2").mock(
+            return_value=httpx.Response(412, json=INCOMPATIBLE_412)
+        )
+        router.patch(f"{CONTROL}/indexes/docs", name="configure-docs").mock(
+            return_value=httpx.Response(200, json=DOCS)
+        )
+        router.get(f"{CONTROL}/admin/api-keys/key-abc123").mock(
+            return_value=httpx.Response(200, json=API_KEY)
         )
         router.get(f"{CONTROL}/indexes/retired-index").mock(
             return_value=httpx.Response(404, json=NOT_FOUND)
@@ -249,7 +339,11 @@ def test_every_block_runs_in_order_as_the_page_says(stubs: respx.MockRouter) -> 
 
 def test_both_shard_shapes_send_the_same_request(stubs: respx.MockRouter) -> None:
     _run_page({})
-    bodies = [json.loads(call.request.content) for call in stubs["configure-manual"].calls]
+    bodies = [
+        body
+        for call in stubs["configure-manual"].calls
+        if "read_capacity" in (body := json.loads(call.request.content))
+    ]
     assert len(bodies) == 2
     assert bodies[0] == bodies[1]
     assert bodies[0]["read_capacity"]["dedicated"]["shards"] == 2
@@ -287,7 +381,48 @@ def test_an_unknown_read_capacity_mode_reads_as_none(stubs: respx.MockRouter) ->
     assert namespace["rc"] is None
     assert namespace["mode"] == "unknown"
     assert "archive-search" in namespace["names"]
-    assert namespace["index_count"] == 3
+
+
+def test_the_index_count_includes_the_incompatible_index(stubs: respx.MockRouter) -> None:
+    namespace: dict[str, Any] = {}
+    _run_page(namespace)
+    assert namespace["index_count"] == len(INDEXES["indexes"]) + 1
+    assert [entry.name for entry in namespace["indexes"].incompatible] == ["docs-v2"]
+
+
+def test_the_deprecated_vector_fields_read_the_semantic_text_field(
+    stubs: respx.MockRouter,
+) -> None:
+    namespace: dict[str, Any] = {}
+    _run_page(namespace)
+    assert namespace["dimension"] == 1024
+    docs = namespace["docs"]
+    assert (docs.dimension, docs.metric, docs.vector_type) == (1024, "cosine", "dense")
+
+
+def test_the_semantic_text_guard_sends_no_patch(stubs: respx.MockRouter) -> None:
+    _run_page({})
+    assert stubs["configure-docs"].call_count == 0
+
+
+def test_an_unlisted_deletion_protection_reaches_the_server(stubs: respx.MockRouter) -> None:
+    _run_page({})
+    sent = [json.loads(call.request.content) for call in stubs["configure-manual"].calls]
+    assert {"deletion_protection": "on"} in sent
+
+
+def test_the_paging_loop_stops_on_an_empty_next_token(stubs: respx.MockRouter) -> None:
+    namespace: dict[str, Any] = {}
+    _run_page(namespace)
+    assert namespace["namespace_names"] == ["products"]
+    assert namespace["token"] is None
+
+
+def test_an_unknown_api_key_role_stays_a_string(stubs: respx.MockRouter) -> None:
+    namespace: dict[str, Any] = {}
+    _run_page(namespace)
+    assert namespace["roles"] == ["ProjectEditor", "IndexAuditor"]
+    assert namespace["key"].roles[0] is pinecone.APIKeyRole.PROJECT_EDITOR
 
 
 def test_create_for_model_without_the_rejected_key_creates_the_index(
@@ -332,4 +467,6 @@ def test_the_grpc_index_takes_the_client_timeout_unless_the_call_sets_one(
         call.args[GRPC_TIMEOUT_ARG] for call in grpc_channel.GrpcChannel.call_args_list
     ]
     assert channel_timeouts[-3:-1] == [5.0, 20.0]
+    grpc_hosts = [call.args[0] for call in grpc_channel.GrpcChannel.call_args_list[-3:-1]]
+    assert all("article-search" in host for host in grpc_hosts), grpc_hosts
     assert namespace["local"].host == "http://localhost:5081"
