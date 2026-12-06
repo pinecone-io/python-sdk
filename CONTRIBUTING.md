@@ -1,3 +1,4 @@
 # Contributing
 
 - **Index client API shape:** put new data-plane operations under a resource property (`index.documents`, `index.namespaces`, `index.namespace_aliases`), not as top-level methods on `Index`, `AsyncIndex` or `GrpcIndex`. `tests/unit/tooling/test_index_client_methods.py` enforces this against `tests/unit/tooling/index_client_methods.txt`; adding a name there needs human code-owner approval, and agents must not add names on their own.
+- **Pinecone client API shape:** put new control-plane operations under a resource property (`pc.indexes`, `pc.collections`, `pc.backups`, `pc.restore_jobs`, `pc.backup_schedules`, `pc.inference`, `pc.assistants`, or a new one), not as top-level methods on `Pinecone`, `AsyncPinecone` or `PineconeGRPC`. `tests/unit/tooling/test_pinecone_client_methods.py` enforces this against `tests/unit/tooling/pinecone_client_methods.txt`; adding a name there needs human code-owner approval, and agents must not add names on their own.
