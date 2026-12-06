@@ -239,7 +239,9 @@ class ApiError(PineconeError):
     ``body["error"]["details"]``.
     Branch on ``code`` and ``reason``, never on the message text.
 
-    ``body`` is the parsed JSON response. ``str(exc)`` renders the status,
+    ``body`` is the parsed JSON response, or ``None`` when the response is
+    not JSON, such as a plain-text ``400`` or ``422``; the text is then in
+    ``message`` and ``str(exc)``. ``str(exc)`` renders the status,
     the error code, the reason and details when set, and the request id;
     quote ``request_id`` when you open a support ticket.
 
