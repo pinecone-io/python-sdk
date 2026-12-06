@@ -105,6 +105,10 @@ class ErrorReason(str, Enum):
         WRITE_TO_ALIAS: With error code ``FAILED_PRECONDITION``
             (:class:`FailedPreconditionError`), when a delete or update addresses
             a namespace alias. Writes must address a namespace directly.
+
+    The alias reasons are set by the vector and namespace operations. The same
+    conditions on :attr:`~pinecone.index.Index.documents` raise the same classes
+    with ``reason`` ``None``.
     """
 
     RESOURCE_INCOMPATIBLE_WITH_API_VERSION = "RESOURCE_INCOMPATIBLE_WITH_API_VERSION"
