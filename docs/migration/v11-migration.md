@@ -104,9 +104,8 @@ Switching to `"scaling": "Manual"` with a `manual` block turns autoscaling off.
 [Serverless indexes](../how-to/indexes/serverless.md) has the full how-to.
 
 Replica autoscaling is in private preview, available on request. For an
-organization without it, the server answers 403 and the SDK raises
-`ForbiddenError`. [Contact Pinecone support](https://support.pinecone.io) to
-request access.
+organization without it, the SDK raises `ForbiddenError`.
+[Contact Pinecone support](https://support.pinecone.io) to request access.
 
 New in `11.0.0`, all additions:
 

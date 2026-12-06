@@ -238,8 +238,7 @@ class ReadCapacityDedicatedParams(TypedDict, total=False):
         scaling (str): ``"Manual"`` for a fixed replica count, or ``"Auto"``
             to have Pinecone move it between bounds. ``"Auto"`` needs an
             organization enabled for replica autoscaling; otherwise the
-            server answers 403 and the SDK raises
-            :exc:`~pinecone.errors.exceptions.ForbiddenError`.
+            SDK raises :exc:`~pinecone.errors.exceptions.ForbiddenError`.
         manual (ReadCapacityManualScaling): The replica count, with
             ``"Manual"``.
         auto (ReadCapacityAutoScaling): The replica bounds, with ``"Auto"``.
