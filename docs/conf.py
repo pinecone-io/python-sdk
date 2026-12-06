@@ -812,6 +812,39 @@ def _vectors_query_response(request):
             "usage": {"readUnits": 1}}
 
 
+_ALIAS_TIMESTAMP = "2026-09-01T12:00:00Z"
+_ALIASES = {"movies": "movies-2026-09", "movies-staging": "movies-2026-10",
+            "shows": "shows-2026-08"}
+
+
+def _alias(name, target, updated=_ALIAS_TIMESTAMP):
+    return {"name": name, "target_namespace": target,
+            "created_at": _ALIAS_TIMESTAMP, "updated_at": updated}
+
+
+def _namespace_alias_response(request):
+    path = request.url.path
+    method = request.method
+    if path.endswith("/namespace-aliases"):
+        if method == "POST":
+            body = json.loads(request.content or b"{}")
+            return _alias(body["name"], body["target_namespace"])
+        params = request.url.params
+        aliases = [
+            _alias(name, target) for name, target in sorted(_ALIASES.items())
+            if name.startswith(params.get("prefix", ""))
+            and params.get("target_namespace") in (None, target)
+        ]
+        return {"namespace_aliases": aliases, "total_count": len(aliases)}
+    name = path.rsplit("/", 1)[-1]
+    if method == "PATCH":
+        body = json.loads(request.content or b"{}")
+        return _alias(name, body["target_namespace"], "2026-10-01T09:30:00Z")
+    if method == "DELETE":
+        return {}
+    return _alias(name, _ALIASES[name])
+
+
 def _incompatible(id_field, value, kind):
     return {
         id_field: value,
@@ -1162,6 +1195,11 @@ def _route_request(request):
             "percentComplete": 50.0, "recordsImported": 12000,
             "validationResult": {"importSuccesses": 12000, "importErrors": 0}}).encode(),
                               headers={"content-type": "application/json"})
+
+    if "/namespace-aliases" in path:
+        return httpx.Response(
+            200, content=json.dumps(_namespace_alias_response(request)).encode(),
+            headers={"content-type": "application/json"})
 
     # Above the generic data-plane branch: its "/upsert" and "/fetch" substring
     # tests would otherwise shadow /namespaces/{ns}/documents/upsert and .../fetch.

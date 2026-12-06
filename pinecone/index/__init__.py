@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     import pandas as pd  # type: ignore[import-untyped]
 
     from pinecone.client.documents import Documents
+    from pinecone.client.namespace_aliases import NamespaceAliases
 
 from pinecone._internal.adapters.imports_adapter import ImportsAdapter
 from pinecone._internal.adapters.vectors_adapter import VectorsAdapter, extract_response_info
@@ -195,6 +196,7 @@ class Index:
         self._adapter = VectorsAdapter()
         self._imports_adapter = ImportsAdapter()
         self._documents: Documents | None = None
+        self._namespace_aliases: NamespaceAliases | None = None
 
         from pinecone._legacy.async_req import (
             _DEFAULT_POOL_THREADS,
@@ -212,6 +214,32 @@ class Index:
     def host(self) -> str:
         """The data plane host URL for this index."""
         return self._host
+
+    @property
+    def namespace_aliases(self) -> NamespaceAliases:
+        """Entry point for namespace alias operations on this index.
+
+        An alias is a second name for a namespace. Reads that use it are served from the
+        namespace it points at. The returned resource creates, describes, repoints,
+        deletes and lists aliases. The same instance is returned on every access.
+
+        Returns:
+            :class:`~pinecone.client.namespace_aliases.NamespaceAliases` instance.
+
+        Examples:
+            >>> idx = pc.index(name="movie-search")
+            >>> idx.namespace_aliases.describe(name="movies").target_namespace
+            'movies-2026-09'
+
+        .. seealso::
+           :class:`~pinecone.client.namespace_aliases.NamespaceAliases`: every alias
+           operation, with an example each.
+        """
+        if self._namespace_aliases is None:
+            from pinecone.client.namespace_aliases import NamespaceAliases as _NamespaceAliases
+
+            self._namespace_aliases = _NamespaceAliases(http=self._http, adapter=self._adapter)
+        return self._namespace_aliases
 
     @property
     def documents(self) -> Documents:
@@ -1570,7 +1598,9 @@ class Index:
         Raises:
             :exc:`PineconeValueError`: If *name* violates the rules above, or *schema*
                 is malformed. Raised before any request is sent.
-            :exc:`ConflictError`: a namespace of that name already exists.
+            :exc:`ConflictError`: a namespace of that name already exists, or a
+                namespace alias holds the name (``reason``
+                ``"NAME_IN_USE_BY_ALIAS"``).
 
         Examples:
             .. code-block:: python
@@ -1685,7 +1715,11 @@ class Index:
 
         Irreversible: every record in the namespace is deleted, and the namespace itself
         stops existing. To empty a namespace but keep it, use :meth:`delete` with
-        ``delete_all=True``.
+        ``delete_all=True``. A namespace that a namespace alias points at cannot be
+        deleted until every such alias is repointed or deleted; find them with
+        :meth:`namespace_aliases.list
+        <pinecone.client.namespace_aliases.NamespaceAliases.list>` and its
+        ``target_namespace`` filter.
 
         Args:
             name (str): Name of the namespace to delete, e.g. ``"movies-deprecated"``.
@@ -1702,6 +1736,9 @@ class Index:
                 before any request is sent.
             :exc:`TypeError`: If unexpected keyword arguments are passed.
             :exc:`NotFoundError`: no namespace of that name exists on the index.
+            :exc:`FailedPreconditionError`: a namespace alias points at the namespace
+                (``reason`` ``"NAMESPACE_TARGETED_BY_ALIAS"``). Repoint or delete
+                the alias, then retry.
 
         Examples:
             .. code-block:: python

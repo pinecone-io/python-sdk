@@ -685,6 +685,14 @@ Namespace models
    :members:
    :show-inheritance:
 
+.. autoclass:: pinecone.models.namespaces.models.NamespaceAliasDescription
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.namespaces.models.ListNamespaceAliasesResponse
+   :members:
+   :show-inheritance:
+
 Pagination models
 -----------------
 

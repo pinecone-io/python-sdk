@@ -11,6 +11,7 @@ use tonic::service::interceptor::InterceptedService;
 use tonic::transport::{Certificate, Channel, ClientTlsConfig};
 
 use crate::proto;
+use crate::proto::namespace_alias_service_client::NamespaceAliasServiceClient;
 use crate::proto::vector_service_client::VectorServiceClient;
 use crate::retry::{retry_on_transient_request, RetryConfig, ThrottleCallback};
 
@@ -830,7 +831,33 @@ fn py_dict_to_metadata_schema(dict: &Bound<'_, PyDict>) -> PyResult<proto::Metad
     Ok(proto::MetadataSchema { fields })
 }
 
+/// Convert a proto `NamespaceAliasDescription` to a Python dict.
+///
+/// The timestamps become RFC 3339 strings, the form the REST API sends, so both
+/// transports decode into the same model. Both are required by the API; a
+/// response without one is a malformed response, not an alias without a time.
+fn namespace_alias_description_to_py_dict(
+    py: Python<'_>,
+    alias: &proto::NamespaceAliasDescription,
+) -> PyResult<Py<PyDict>> {
+    let timestamp = |ts: &Option<prost_types::Timestamp>, field: &str| -> PyResult<String> {
+        ts.as_ref().map(ToString::to_string).ok_or_else(|| {
+            response_parsing_error(
+                py,
+                &format!("NamespaceAliasDescription is missing required field '{field}'"),
+            )
+        })
+    };
+    let dict = PyDict::new(py);
+    dict.set_item("name", &alias.name)?;
+    dict.set_item("target_namespace", &alias.target_namespace)?;
+    dict.set_item("created_at", timestamp(&alias.created_at, "created_at")?)?;
+    dict.set_item("updated_at", timestamp(&alias.updated_at, "updated_at")?)?;
+    Ok(dict.unbind())
+}
+
 type VectorClient = VectorServiceClient<InterceptedService<Channel, MetadataInterceptor>>;
+type AliasClient = NamespaceAliasServiceClient<InterceptedService<Channel, MetadataInterceptor>>;
 
 /// A gRPC channel wrapper exposed to Python.
 #[pyclass]
@@ -838,20 +865,66 @@ pub struct GrpcChannel {
     /// `None` once `close()` has run; the channel's connection closes when the
     /// last clone of the client drops.
     client: RwLock<Option<VectorClient>>,
+    /// The `NamespaceAliasService` stub over the same connection as `client`;
+    /// `None` once `close()` has run.
+    alias_client: RwLock<Option<AliasClient>>,
     runtime: tokio::runtime::Runtime,
     retry_config: RetryConfig,
 }
 
+const CLOSED_CLIENT_MESSAGE: &str = "This client has been closed, so it cannot send requests. \
+     Create a new client instead of reusing one after close() or after its with block exits.";
+
 impl GrpcChannel {
     fn client(&self, py: Python<'_>) -> PyResult<VectorClient> {
         let guard = self.client.read().unwrap_or_else(|e| e.into_inner());
-        guard.clone().ok_or_else(|| {
-            pinecone_error(
-                py,
-                "This client has been closed, so it cannot send requests. Create a new \
-                 client instead of reusing one after close() or after its with block exits.",
-            )
-        })
+        guard
+            .clone()
+            .ok_or_else(|| pinecone_error(py, CLOSED_CLIENT_MESSAGE))
+    }
+
+    fn alias_client(&self, py: Python<'_>) -> PyResult<AliasClient> {
+        let guard = self.alias_client.read().unwrap_or_else(|e| e.into_inner());
+        guard
+            .clone()
+            .ok_or_else(|| pinecone_error(py, CLOSED_CLIENT_MESSAGE))
+    }
+
+    /// Send one `NamespaceAliasService` rpc with the channel's retry policy and an
+    /// optional per-call timeout, releasing the GIL while it is in flight.
+    fn call_alias_rpc<Req, Resp, F, Fut>(
+        &self,
+        py: Python<'_>,
+        request: Req,
+        timeout_s: Option<f64>,
+        rpc: F,
+    ) -> PyResult<Resp>
+    where
+        Req: Clone + Send,
+        Resp: Send,
+        F: Fn(AliasClient, tonic::Request<Req>) -> Fut + Send + Sync,
+        Fut: std::future::Future<Output = Result<tonic::Response<Resp>, tonic::Status>> + Send,
+    {
+        let timeout = timeout_s
+            .map(|secs| secs_to_duration(py, secs, "timeout_s"))
+            .transpose()?;
+        let client = self.alias_client(py)?;
+        let retry_config = self.retry_config.clone();
+        // result_large_err: same closure-return pattern as the first site in `upsert`.
+        #[allow(clippy::result_large_err)]
+        let response = py
+            .detach(|| {
+                self.runtime
+                    .block_on(retry_on_transient_request(&retry_config, request, |r| {
+                        let mut req = tonic::Request::new(r);
+                        if let Some(dur) = timeout {
+                            req.set_timeout(dur);
+                        }
+                        rpc(client.clone(), req)
+                    }))
+            })
+            .map_err(status_to_py_err)?;
+        Ok(response.into_inner())
     }
 }
 
@@ -998,6 +1071,11 @@ impl GrpcChannel {
         };
 
         Ok(Self {
+            alias_client: RwLock::new(Some(
+                NamespaceAliasServiceClient::with_interceptor(channel.clone(), interceptor.clone())
+                    .max_decoding_message_size(MAX_MESSAGE_SIZE)
+                    .max_encoding_message_size(MAX_MESSAGE_SIZE),
+            )),
             client: RwLock::new(Some(
                 VectorServiceClient::with_interceptor(channel, interceptor)
                     .max_decoding_message_size(MAX_MESSAGE_SIZE)
@@ -1014,6 +1092,10 @@ impl GrpcChannel {
     /// client, and the connection closes when the last clone drops.
     fn close(&self) {
         self.client
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        self.alias_client
             .write()
             .unwrap_or_else(|e| e.into_inner())
             .take();
@@ -1698,6 +1780,158 @@ impl GrpcChannel {
         .map_err(status_to_py_err)?;
 
         let dict = PyDict::new(py);
+        Ok(dict.unbind())
+    }
+
+    /// Create a namespace alias.
+    ///
+    /// Args:
+    ///     name: The name of the alias to create.
+    ///     target_namespace: The namespace the alias resolves to.
+    ///     timeout_s: Per-call timeout in seconds. None uses the client-level default.
+    ///
+    /// Returns:
+    ///     Dict with "name", "target_namespace", "created_at" and "updated_at".
+    #[pyo3(signature = (name, target_namespace, timeout_s=None))]
+    fn create_namespace_alias(
+        &self,
+        py: Python<'_>,
+        name: &str,
+        target_namespace: &str,
+        timeout_s: Option<f64>,
+    ) -> PyResult<Py<PyDict>> {
+        let request = proto::CreateNamespaceAliasRequest {
+            name: name.to_string(),
+            target_namespace: target_namespace.to_string(),
+        };
+        let inner = self.call_alias_rpc(py, request, timeout_s, |mut c, req| async move {
+            c.create_namespace_alias(req).await
+        })?;
+        namespace_alias_description_to_py_dict(py, &inner)
+    }
+
+    /// Describe a namespace alias.
+    ///
+    /// Args:
+    ///     alias_name: The name of the alias to describe.
+    ///     timeout_s: Per-call timeout in seconds. None uses the client-level default.
+    ///
+    /// Returns:
+    ///     Dict with "name", "target_namespace", "created_at" and "updated_at".
+    #[pyo3(signature = (alias_name, timeout_s=None))]
+    fn describe_namespace_alias(
+        &self,
+        py: Python<'_>,
+        alias_name: &str,
+        timeout_s: Option<f64>,
+    ) -> PyResult<Py<PyDict>> {
+        let request = proto::DescribeNamespaceAliasRequest {
+            alias_name: alias_name.to_string(),
+        };
+        let inner = self.call_alias_rpc(py, request, timeout_s, |mut c, req| async move {
+            c.describe_namespace_alias(req).await
+        })?;
+        namespace_alias_description_to_py_dict(py, &inner)
+    }
+
+    /// Repoint a namespace alias at a different namespace.
+    ///
+    /// Args:
+    ///     alias_name: The name of the alias to repoint.
+    ///     target_namespace: The namespace the alias resolves to after the repoint.
+    ///     timeout_s: Per-call timeout in seconds. None uses the client-level default.
+    ///
+    /// Returns:
+    ///     Dict with "name", "target_namespace", "created_at" and "updated_at".
+    #[pyo3(signature = (alias_name, target_namespace, timeout_s=None))]
+    fn repoint_namespace_alias(
+        &self,
+        py: Python<'_>,
+        alias_name: &str,
+        target_namespace: &str,
+        timeout_s: Option<f64>,
+    ) -> PyResult<Py<PyDict>> {
+        let request = proto::RepointNamespaceAliasRequest {
+            alias_name: alias_name.to_string(),
+            target_namespace: target_namespace.to_string(),
+        };
+        let inner = self.call_alias_rpc(py, request, timeout_s, |mut c, req| async move {
+            c.repoint_namespace_alias(req).await
+        })?;
+        namespace_alias_description_to_py_dict(py, &inner)
+    }
+
+    /// Delete a namespace alias.
+    ///
+    /// Args:
+    ///     alias_name: The name of the alias to delete.
+    ///     timeout_s: Per-call timeout in seconds. None uses the client-level default.
+    ///
+    /// Returns:
+    ///     None.
+    #[pyo3(signature = (alias_name, timeout_s=None))]
+    fn delete_namespace_alias(
+        &self,
+        py: Python<'_>,
+        alias_name: &str,
+        timeout_s: Option<f64>,
+    ) -> PyResult<()> {
+        let request = proto::DeleteNamespaceAliasRequest {
+            alias_name: alias_name.to_string(),
+        };
+        self.call_alias_rpc(py, request, timeout_s, |mut c, req| async move {
+            c.delete_namespace_alias(req).await
+        })?;
+        Ok(())
+    }
+
+    /// List namespace aliases (single page).
+    ///
+    /// Args:
+    ///     pagination_token: Token to continue a previous listing (optional).
+    ///     limit: Max number of aliases to return (optional).
+    ///     prefix: Alias name prefix filter (optional).
+    ///     target_namespace: Return only aliases resolving to this namespace (optional).
+    ///     timeout_s: Per-call timeout in seconds. None uses the client-level default.
+    ///
+    /// Returns:
+    ///     Dict with "namespace_aliases" (list of alias description dicts),
+    ///     optional "pagination" dict, and "total_count" when the server sends it.
+    #[pyo3(signature = (pagination_token=None, limit=None, prefix=None, target_namespace=None, timeout_s=None))]
+    fn list_namespace_aliases(
+        &self,
+        py: Python<'_>,
+        pagination_token: Option<&str>,
+        limit: Option<u32>,
+        prefix: Option<&str>,
+        target_namespace: Option<&str>,
+        timeout_s: Option<f64>,
+    ) -> PyResult<Py<PyDict>> {
+        let request = proto::ListNamespaceAliasesRequest {
+            pagination_token: pagination_token.map(str::to_string),
+            limit,
+            prefix: prefix.map(str::to_string),
+            target_namespace: target_namespace.map(str::to_string),
+        };
+        let inner = self.call_alias_rpc(py, request, timeout_s, |mut c, req| async move {
+            c.list_namespace_aliases(req).await
+        })?;
+
+        let aliases: Vec<Py<PyDict>> = inner
+            .namespace_aliases
+            .iter()
+            .map(|alias| namespace_alias_description_to_py_dict(py, alias))
+            .collect::<PyResult<_>>()?;
+        let dict = PyDict::new(py);
+        dict.set_item("namespace_aliases", aliases)?;
+        if let Some(ref pag) = inner.pagination {
+            let pag_dict = PyDict::new(py);
+            pag_dict.set_item("next", &pag.next)?;
+            dict.set_item("pagination", pag_dict)?;
+        }
+        if let Some(total_count) = inner.total_count {
+            dict.set_item("total_count", total_count)?;
+        }
         Ok(dict.unbind())
     }
 

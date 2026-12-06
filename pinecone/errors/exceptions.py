@@ -92,9 +92,9 @@ class ErrorReason(str, Enum):
             resets or the plan changes. Embedding limits set it today, with
             ``field`` and ``model``.
         NAME_IN_USE_BY_ALIAS: With error code ``ALREADY_EXISTS``
-            (:class:`ConflictError`), when creating a namespace,
-            or an upsert that would create one, uses a name a namespace alias
-            already holds. Write to the alias's target namespace instead.
+            (:class:`ConflictError`), when creating a namespace, or a vector
+            upsert that would create one, uses a name a namespace alias already
+            holds. Write to the alias's target namespace instead.
         NAMESPACE_TARGETED_BY_ALIAS: With error code ``FAILED_PRECONDITION``
             (:class:`FailedPreconditionError`), when deleting a namespace that
             one or more aliases point at. Repoint or delete those aliases first.
@@ -103,8 +103,9 @@ class ErrorReason(str, Enum):
             deleting a namespace by a name that belongs to an alias. Use the
             namespace-alias operations for aliases.
         WRITE_TO_ALIAS: With error code ``FAILED_PRECONDITION``
-            (:class:`FailedPreconditionError`), when a delete or update addresses
-            a namespace alias. Writes must address a namespace directly.
+            (:class:`FailedPreconditionError`), when a vector delete or update
+            addresses a namespace alias. Writes must address a namespace
+            directly.
 
     The alias reasons are set by the vector and namespace operations. The same
     conditions on :attr:`~pinecone.index.Index.documents` raise the same classes

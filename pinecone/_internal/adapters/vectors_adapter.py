@@ -11,7 +11,9 @@ import httpx
 
 from pinecone._internal.adapters._decode import decode_response, decode_response_lax
 from pinecone.models.namespaces.models import (
+    ListNamespaceAliasesResponse,
     ListNamespacesResponse,
+    NamespaceAliasDescription,
     NamespaceDescription,
 )
 from pinecone.models.response_info import ResponseInfo
@@ -140,6 +142,24 @@ class VectorsAdapter:
               int; strict decoding raises ValidationError (claim IT-0010).
         """
         return decode_response_lax(data, ListNamespacesResponse)
+
+    @staticmethod
+    def to_namespace_alias_description(data: bytes) -> NamespaceAliasDescription:
+        """Decode raw JSON bytes into a NamespaceAliasDescription.
+
+        Transformations:
+            - Direct decode; the alias API uses snake_case natively.
+        """
+        return decode_response(data, NamespaceAliasDescription)
+
+    @staticmethod
+    def to_list_namespace_aliases_response(data: bytes) -> ListNamespaceAliasesResponse:
+        """Decode raw JSON bytes into a ListNamespaceAliasesResponse.
+
+        Transformations:
+            - Direct decode; the alias API uses snake_case natively.
+        """
+        return decode_response(data, ListNamespaceAliasesResponse)
 
     @staticmethod
     def to_delete_response(data: bytes) -> None:

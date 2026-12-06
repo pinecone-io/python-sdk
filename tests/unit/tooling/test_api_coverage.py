@@ -787,20 +787,8 @@ FENCED_OPS = (
     "db_control:describe_conversion_job",
     "db_control:list_conversion_jobs",
 )
-NAMESPACE_ALIAS_OPS = (
-    "db_data:createNamespaceAlias",
-    "db_data:deleteNamespaceAlias",
-    "db_data:describeNamespaceAlias",
-    "db_data:listNamespaceAliases",
-    "db_data:repointNamespaceAlias",
-    "db_data_grpc:CreateNamespaceAlias",
-    "db_data_grpc:DeleteNamespaceAlias",
-    "db_data_grpc:DescribeNamespaceAlias",
-    "db_data_grpc:ListNamespaceAliases",
-    "db_data_grpc:RepointNamespaceAlias",
-)
 TRACKED_GAP_OPS: tuple[str, ...] = ()
-DELIBERATE_OMISSIONS = (EXEMPT_OP, *FENCED_OPS, *NAMESPACE_ALIAS_OPS)
+DELIBERATE_OMISSIONS = (EXEMPT_OP, *FENCED_OPS)
 ALL_EXEMPT_OPS = (*DELIBERATE_OMISSIONS, *TRACKED_GAP_OPS)
 
 
@@ -842,8 +830,6 @@ def test_every_exemption_is_named_and_cites_its_decision() -> None:
     assert "issuecomment-5365004482" in cov.COVERAGE_EXEMPTIONS[EXEMPT_OP]
     for op_id in FENCED_OPS:
         assert "fenced from the 2026-10 release by decision" in cov.COVERAGE_EXEMPTIONS[op_id]
-    for op_id in NAMESPACE_ALIAS_OPS:
-        assert "namespace aliases" in cov.COVERAGE_EXEMPTIONS[op_id]
     assert set(cov.TRACKED_GAPS) == set(TRACKED_GAP_OPS)
     for op_id in TRACKED_GAP_OPS:
         assert "in a follow-up" in cov.COVERAGE_EXEMPTIONS[op_id]
@@ -954,7 +940,7 @@ def test_release_milestone_status_counts_a_later_release_milestone_too() -> None
 def test_the_real_manifest_has_exactly_the_named_deliberate_omissions() -> None:
     """The exempt ops are named ids, and they are the only ones the gate excuses.
 
-    A bare 113/131 would read the same if a different operation silently
+    A bare 123/131 would read the same if a different operation silently
     dropped out, so this asserts which operations are missing, not how many.
     """
     ops = manifest_operations()

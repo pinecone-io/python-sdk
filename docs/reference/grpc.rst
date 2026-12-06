@@ -43,6 +43,9 @@ directly.
   :meth:`~pinecone.grpc.GrpcIndex.delete_namespace`,
   :meth:`~pinecone.grpc.GrpcIndex.list_namespaces`,
   :meth:`~pinecone.grpc.GrpcIndex.list_namespaces_paginated`
+- **Namespace aliases**: :attr:`~pinecone.grpc.GrpcIndex.namespace_aliases`, a
+  :class:`~pinecone.grpc.namespace_aliases.GrpcNamespaceAliases` resource (``create``, ``describe``, ``update``,
+  ``delete``, ``list``, ``list_paginated``). See `GrpcNamespaceAliases`_ below.
 - **Bulk import**: :meth:`~pinecone.grpc.GrpcIndex.start_import`,
   :meth:`~pinecone.grpc.GrpcIndex.describe_import`,
   :meth:`~pinecone.grpc.GrpcIndex.cancel_import`,
@@ -63,6 +66,14 @@ directly.
    :show-inheritance:
    :special-members: __init__, __enter__, __exit__
    :member-order: bysource
+
+GrpcNamespaceAliases
+--------------------
+
+.. autoclass:: pinecone.grpc.namespace_aliases.GrpcNamespaceAliases
+   :members:
+   :undoc-members: False
+   :show-inheritance:
 
 PineconeFuture
 --------------

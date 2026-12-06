@@ -17,9 +17,8 @@ uv run python scripts/api_coverage.py --gate     # the epoch stop condition
 An operation cut from the release by decision is named in
 `COVERAGE_EXEMPTIONS` in `scripts/api_coverage.py`, with a link to the
 `DECISION:` comment that cut it or the decision text. The 2026-10 entries are
-`db_metrics:fetch_prometheus_targets`, the cost-usage export and index
-conversion operations (never shipped by this SDK), and the namespace alias
-operations, which a follow-up change claims. An exemption excuses exactly the
+`db_metrics:fetch_prometheus_targets` and the cost-usage export and index
+conversion operations (never shipped by this SDK). An exemption excuses exactly the
 operation it names, the operation stays visible in `--report` and `--gaps`,
 and the gate fails if the operation later gains coverage while the entry is
 still there.
@@ -190,16 +189,18 @@ test ends; the `claim` fixture fails the test at teardown otherwise:
 
 The `db_data_grpc` claims cannot be made against a mocked channel — the rpc
 method and metadata only exist on a real one. `_grpc_harness.py` runs a genuine
-in-process `grpc.server` on a loopback ephemeral port, and
-`test_db_data_grpc_2026_07.py` points the SDK's real transport (`GrpcIndex`
-over the Rust tonic channel) at it. The server's interceptor captures the
+in-process `grpc.server` on a loopback ephemeral port, serving both
+`VectorService` and `NamespaceAliasService`, and
+`test_db_data_grpc_2026_07.py` and `test_db_data_namespace_aliases_grpc_2026_10.py`
+point the SDK's real transport (`GrpcIndex` over the Rust tonic channel) at it. The server's interceptor captures the
 `:path` and invocation metadata off the wire; its servicer decodes requests
 with protoc-generated stubs regenerated each session from the vendored
 `rust/proto/db_data_2026-10.proto` — an implementation independent of the
 client's prost codec — and answers with protoc-built messages the real client
 must decode. `test_grpc_harness_guards.py` cross-checks the generated
 descriptor against the manifest's rpc entries, so the line-oriented proto
-parse in `scripts/api_coverage.py` and protoc must agree on all 12 rpcs.
+parse in `scripts/api_coverage.py` and protoc must agree on all 17 rpcs, across
+both services.
 
 ## Fixture validation against the OAS response schema
 

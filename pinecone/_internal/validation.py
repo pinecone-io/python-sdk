@@ -83,6 +83,9 @@ NAMESPACE_NAME_MAX_LEN = 512
 NAMESPACE_LIST_LIMIT_MAX = 100
 """Largest ``limit`` ``listNamespaces`` accepts."""
 
+UINT32_MAX = 2**32 - 1
+"""Largest value a protobuf ``uint32`` field can carry."""
+
 RESERVED_DEFAULT_NAMESPACE = "__default__"
 """Alias for the namespace requests address when they omit one.
 
@@ -295,6 +298,18 @@ def require_valid_list_limit(param: str, value: Any) -> None:
     if isinstance(value, bool) or not isinstance(value, int):
         raise ValidationError(f"{param} must be an integer, got {type(value).__name__}")
     require_in_range(param, value, 1, LIST_LIMIT_MAX)
+
+
+def require_valid_alias_list_limit(param: str, value: Any) -> None:
+    """Raise unless *value* fits the ``uint32`` field ``listNamespaceAliases`` sends it in.
+
+    The server owns the page-size range and rejects a value outside it. This check only
+    stops a value gRPC cannot encode from failing as a raw ``OverflowError`` or
+    ``TypeError``, and applies on REST too so both transports reject the same values.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise PineconeTypeError(f"{param} must be an integer, got {type(value).__name__}")
+    require_in_range(param, value, 0, UINT32_MAX)
 
 
 def require_valid_fetch_by_metadata_limit(param: str, value: Any) -> None:

@@ -15,6 +15,8 @@ from urllib.parse import quote
 if TYPE_CHECKING:
     import pandas as pd  # type: ignore[import-untyped]
 
+    from pinecone.grpc.namespace_aliases import GrpcNamespaceAliases
+
 from pinecone._internal.adapters.imports_adapter import ImportsAdapter
 from pinecone._internal.adapters.vectors_adapter import VectorsAdapter, extract_response_info
 from pinecone._internal.adaptive import _AdaptiveLimiterRegistry
@@ -678,6 +680,7 @@ class GrpcIndex:
             ca_certs_pem=ca_certs_pem,
             proxy_headers=list(rest_config.proxy_headers.items()) or None,
         )
+        self._namespace_aliases: GrpcNamespaceAliases | None = None
 
         self._executor = ThreadPoolExecutor()
         self._closed = False
@@ -701,6 +704,35 @@ class GrpcIndex:
     def host(self) -> str:
         """The data plane host URL for this index."""
         return self._host
+
+    @property
+    def namespace_aliases(self) -> GrpcNamespaceAliases:
+        """Entry point for namespace alias operations on this index.
+
+        An alias is a second name for a namespace. Reads that use it are served from the
+        namespace it points at. The returned resource creates, describes, repoints,
+        deletes and lists aliases. The same instance is returned on every access.
+
+        Returns:
+            :class:`~pinecone.grpc.namespace_aliases.GrpcNamespaceAliases` instance.
+
+        Examples:
+            .. code-block:: python
+
+                idx = pc.index(name="movie-search", grpc=True)
+                print(idx.namespace_aliases.describe(name="movies").target_namespace)
+
+        .. seealso::
+           :class:`~pinecone.grpc.namespace_aliases.GrpcNamespaceAliases`: every alias
+           operation, with an example each.
+        """
+        if self._namespace_aliases is None:
+            from pinecone.grpc.namespace_aliases import (
+                GrpcNamespaceAliases as _GrpcNamespaceAliases,
+            )
+
+            self._namespace_aliases = _GrpcNamespaceAliases(channel=self._channel)
+        return self._namespace_aliases
 
     def upsert(
         self,
@@ -2688,7 +2720,9 @@ class GrpcIndex:
         Raises:
             :exc:`PineconeValueError`: If *name* violates the rules above, or *schema*
                 is malformed. Raised before any request is sent.
-            :exc:`ConflictError`: a namespace of that name already exists.
+            :exc:`ConflictError`: a namespace of that name already exists, or a
+                namespace alias holds the name (``reason``
+                ``"NAME_IN_USE_BY_ALIAS"``).
 
         Examples:
             .. code-block:: python
@@ -2800,7 +2834,11 @@ class GrpcIndex:
 
         Irreversible: every record in the namespace is deleted, and the namespace itself
         stops existing. To empty a namespace but keep it, use :meth:`delete` with
-        ``delete_all=True``.
+        ``delete_all=True``. A namespace that a namespace alias points at cannot be
+        deleted until every such alias is repointed or deleted; find them with
+        :meth:`namespace_aliases.list
+        <pinecone.grpc.namespace_aliases.GrpcNamespaceAliases.list>` and its
+        ``target_namespace`` filter.
 
         Args:
             name (str): Name of the namespace to delete, e.g. ``"movies-deprecated"``.
@@ -2818,6 +2856,9 @@ class GrpcIndex:
                 before any request is sent.
             :exc:`TypeError`: If unexpected keyword arguments are passed.
             :exc:`NotFoundError`: no namespace of that name exists on the index.
+            :exc:`FailedPreconditionError`: a namespace alias points at the namespace
+                (``reason`` ``"NAMESPACE_TARGETED_BY_ALIAS"``). Repoint or delete
+                the alias, then retry.
 
         Examples:
             .. code-block:: python

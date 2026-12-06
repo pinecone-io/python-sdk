@@ -218,9 +218,11 @@ New in `11.0.0`, all additions:
   `import_errors`. It is `None` until validation has run.
 - `SearchRecordsResponse.namespace` names the namespace that served an
   `index.search` call, or is `None` when the server doesn't report it.
-
-TODO(doc-mig): namespace aliases (`create_namespace_alias` and the five other methods
-on `Index`, `AsyncIndex`, and `GrpcIndex`).
+- Namespace aliases. `index.namespace_aliases` on `Index`, `AsyncIndex`, and `GrpcIndex`
+  creates, describes, updates (repoints), deletes and lists namespace aliases. Point readers
+  at an alias, load new data into another namespace, then move every reader to it with one
+  `update` call. See [Serve reads from a stable
+  name](../how-to/vectors/namespaces.md#serve-reads-from-a-stable-name-with-namespace-aliases).
 
 TODO(doc-mig): `ModelInfo.modalities` and `supported_on`, `list_models(modality=...)`,
 `APIKeyModel.created_at`, `UserModel.accounts`, `egress_bytes` on document and search

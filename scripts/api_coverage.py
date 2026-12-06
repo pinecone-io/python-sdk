@@ -124,10 +124,6 @@ _FENCED_COST_USAGE = (
 _FENCED_CONVERSION = (
     "fenced from the 2026-10 release by decision: the SDK has never shipped index conversion"
 )
-_NAMESPACE_ALIASES = (
-    "namespace aliases ship in the 2026-10 release on a follow-up change that "
-    "claims these operations; delete these entries with it"
-)
 
 
 # Operations whose 2026-10 response requires a field the SDK model does not
@@ -145,16 +141,6 @@ COVERAGE_EXEMPTIONS: dict[str, str] = {
     "db_control:list_conversion_jobs": _FENCED_CONVERSION,
     "db_control:describe_conversion_job": _FENCED_CONVERSION,
     "db_control:cancel_conversion_job": _FENCED_CONVERSION,
-    "db_data:listNamespaceAliases": _NAMESPACE_ALIASES,
-    "db_data:createNamespaceAlias": _NAMESPACE_ALIASES,
-    "db_data:describeNamespaceAlias": _NAMESPACE_ALIASES,
-    "db_data:repointNamespaceAlias": _NAMESPACE_ALIASES,
-    "db_data:deleteNamespaceAlias": _NAMESPACE_ALIASES,
-    "db_data_grpc:CreateNamespaceAlias": _NAMESPACE_ALIASES,
-    "db_data_grpc:ListNamespaceAliases": _NAMESPACE_ALIASES,
-    "db_data_grpc:DescribeNamespaceAlias": _NAMESPACE_ALIASES,
-    "db_data_grpc:RepointNamespaceAlias": _NAMESPACE_ALIASES,
-    "db_data_grpc:DeleteNamespaceAlias": _NAMESPACE_ALIASES,
     **TRACKED_GAPS,
 }
 

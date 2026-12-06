@@ -349,7 +349,9 @@ if TYPE_CHECKING:
     from pinecone.models.inference.rerank import RankedDocument, RerankResult
     from pinecone.models.namespaces.models import (
         IndexedFields,
+        ListNamespaceAliasesResponse,
         ListNamespacesResponse,
+        NamespaceAliasDescription,
         NamespaceDescription,
         NamespaceFieldConfig,
         NamespaceSchema,
@@ -513,6 +515,7 @@ __all__ = [
     "ListDocumentsRequest",
     "ListDocumentsResponse",
     "ListFilesResponse",
+    "ListNamespaceAliasesResponse",
     "ListNamespacesResponse",
     "ListOperationsResponse",
     "ListResponse",
@@ -523,6 +526,7 @@ __all__ = [
     "ModelIndexEmbed",
     "ModelInfo",
     "ModelInfoList",
+    "NamespaceAliasDescription",
     "NamespaceDescription",
     "NamespaceFieldConfig",
     "NamespaceSchema",
@@ -793,6 +797,10 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "ListDocumentsRequest": ("pinecone.models.documents.requests", "ListDocumentsRequest"),
     "ListDocumentsResponse": ("pinecone.models.documents.responses", "ListDocumentsResponse"),
     "ListFilesResponse": ("pinecone.models.assistant.list", "ListFilesResponse"),
+    "ListNamespaceAliasesResponse": (
+        "pinecone.models.namespaces.models",
+        "ListNamespaceAliasesResponse",
+    ),
     "ListNamespacesResponse": ("pinecone.models.namespaces.models", "ListNamespacesResponse"),
     "ListOperationsResponse": ("pinecone.models.assistant.list", "ListOperationsResponse"),
     "ListResponse": ("pinecone.models.vectors.responses", "ListResponse"),
@@ -803,6 +811,10 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "ModelIndexEmbed": ("pinecone.models.indexes.index", "ModelIndexEmbed"),
     "ModelInfo": ("pinecone.models.inference.models", "ModelInfo"),
     "ModelInfoList": ("pinecone.models.inference.model_list", "ModelInfoList"),
+    "NamespaceAliasDescription": (
+        "pinecone.models.namespaces.models",
+        "NamespaceAliasDescription",
+    ),
     "NamespaceDescription": ("pinecone.models.namespaces.models", "NamespaceDescription"),
     "NamespaceFieldConfig": ("pinecone.models.namespaces.models", "NamespaceFieldConfig"),
     "NamespaceSchema": ("pinecone.models.namespaces.models", "NamespaceSchema"),

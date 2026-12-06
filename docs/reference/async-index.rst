@@ -56,6 +56,9 @@ connection pool.
   :meth:`~pinecone.async_client.async_index.AsyncIndex.delete_namespace`,
   :meth:`~pinecone.async_client.async_index.AsyncIndex.list_namespaces`,
   :meth:`~pinecone.async_client.async_index.AsyncIndex.list_namespaces_paginated`
+- **Namespace aliases**: :attr:`~pinecone.async_client.async_index.AsyncIndex.namespace_aliases`, a
+  :class:`~pinecone.async_client.namespace_aliases.AsyncNamespaceAliases` resource (``create``, ``describe``, ``update``,
+  ``delete``, ``list``, ``list_paginated``). See `AsyncNamespaceAliases`_ below.
 - **Bulk import**: :meth:`~pinecone.async_client.async_index.AsyncIndex.start_import`,
   :meth:`~pinecone.async_client.async_index.AsyncIndex.describe_import`,
   :meth:`~pinecone.async_client.async_index.AsyncIndex.cancel_import`,
@@ -76,6 +79,14 @@ AsyncDocuments
 --------------
 
 .. autoclass:: pinecone.async_client.documents.AsyncDocuments
+   :members:
+   :undoc-members: False
+   :show-inheritance:
+
+AsyncNamespaceAliases
+---------------------
+
+.. autoclass:: pinecone.async_client.namespace_aliases.AsyncNamespaceAliases
    :members:
    :undoc-members: False
    :show-inheritance:

@@ -33,7 +33,7 @@ from pinecone.errors.exceptions import (
     UnauthorizedError,
 )
 from pinecone.grpc import GrpcIndex
-from tests.unit.conformance._grpc_harness import VectorServiceHarness
+from tests.unit.conformance._grpc_harness import VectorServiceHarness, status_details_bin
 
 
 @pytest.fixture(scope="module")
@@ -244,47 +244,12 @@ def test_non_api_error_codes_map_to_plain_exception(
     assert len(server.calls) == 1
 
 
-def _proto_varint(value: int) -> bytes:
-    out = bytearray()
-    while True:
-        byte = value & 0x7F
-        value >>= 7
-        if value:
-            out.append(byte | 0x80)
-        else:
-            out.append(byte)
-            return bytes(out)
-
-
-def _proto_bytes(field: int, payload: bytes) -> bytes:
-    return _proto_varint(field << 3 | 2) + _proto_varint(len(payload)) + payload
-
-
-def _status_details_bin(
-    code: grpc.StatusCode, message: str, reason: str, metadata: dict[str, str]
-) -> bytes:
-    error_info = _proto_bytes(1, reason.encode()) + _proto_bytes(2, b"pinecone.io")
-    for key, value in metadata.items():
-        error_info += _proto_bytes(
-            3, _proto_bytes(1, key.encode()) + _proto_bytes(2, value.encode())
-        )
-    any_info = _proto_bytes(1, b"type.googleapis.com/google.rpc.ErrorInfo") + _proto_bytes(
-        2, error_info
-    )
-    return (
-        _proto_varint(1 << 3)
-        + _proto_varint(code.value[0])
-        + _proto_bytes(2, message.encode())
-        + _proto_bytes(3, any_info)
-    )
-
-
 def test_failed_precondition_carries_error_info(
     server: VectorServiceHarness, no_retry_index: GrpcIndex
 ) -> None:
     message = "Cannot delete namespace 'movies' while aliases point at it"
     metadata = {"namespace": "movies", "aliases": "films", "alias_count": "1"}
-    details = _status_details_bin(
+    details = status_details_bin(
         grpc.StatusCode.FAILED_PRECONDITION, message, "NAMESPACE_TARGETED_BY_ALIAS", metadata
     )
     server.abort(
@@ -332,7 +297,7 @@ def test_failed_precondition_is_the_same_class_over_rest(
         trailing_metadata=(
             (
                 "grpc-status-details-bin",
-                _status_details_bin(
+                status_details_bin(
                     grpc.StatusCode.FAILED_PRECONDITION,
                     message,
                     "NAMESPACE_TARGETED_BY_ALIAS",
@@ -392,7 +357,7 @@ def test_error_info_is_kept_on_every_api_error_code(
     status_code: int,
 ) -> None:
     metadata = {"limit": "100"}
-    details = _status_details_bin(code, "boom", "SOME_NEW_REASON", metadata)
+    details = status_details_bin(code, "boom", "SOME_NEW_REASON", metadata)
     server.abort("Fetch", code, "boom", trailing_metadata=(("grpc-status-details-bin", details),))
 
     with pytest.raises(PineconeError) as info:

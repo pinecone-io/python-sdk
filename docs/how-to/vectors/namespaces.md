@@ -214,6 +214,98 @@ break these rules raise {exc}`~pinecone.errors.exceptions.PineconeValueError` be
 request is sent, so the offending value is reported back to you rather than to the server.
 
 
+## Serve reads from a stable name with namespace aliases
+
+A namespace alias is a second name for a namespace. Reads that use the alias are served
+from the namespace it points at, its target. Your code keeps querying one name while you
+load new data into another namespace, then one call moves the alias there. Alias
+operations live on {attr}`index.namespace_aliases <pinecone.index.Index.namespace_aliases>`.
+
+```python
+index.upsert(vectors=[("product-001", [0.012, -0.087, 0.153])], namespace="catalog-2026-09")
+index.namespace_aliases.create(name="catalog", target_namespace="catalog-2026-09")
+
+results = index.query(vector=[0.012, -0.087, 0.153], top_k=10, namespace="catalog")
+print(results.namespace)  # catalog-2026-09, the namespace that served the read
+
+index.upsert(vectors=[("product-001", [0.045, 0.021, -0.064])], namespace="catalog-2026-10")
+index.namespace_aliases.update(name="catalog", target_namespace="catalog-2026-10")
+# Queries that start after update() returns are served from catalog-2026-10.
+```
+
+Things to know before you rely on one:
+
+- **Only reads go through an alias.** An upsert that names an alias raises
+  {exc}`~pinecone.errors.exceptions.ConflictError` with `reason` `"NAME_IN_USE_BY_ALIAS"`,
+  because it would create a namespace under a name the alias holds. An update or delete
+  raises {exc}`~pinecone.errors.exceptions.FailedPreconditionError` with `reason`
+  `"WRITE_TO_ALIAS"`. Write to the target namespace.
+- **Namespace calls don't see aliases.** `list_namespaces` and `describe_index_stats` list
+  only namespaces. `describe_namespace` or `delete_namespace` on an alias name raises
+  `FailedPreconditionError` with `reason` `"NAMESPACE_OPERATION_ON_ALIAS"`. Use
+  {meth}`~pinecone.client.namespace_aliases.NamespaceAliases.describe` to see where an
+  alias points.
+- **Aliases and namespaces share one set of names.** An alias can't take the name of an
+  existing namespace, and no namespace can be created under an alias's name later.
+- **The target must be an active namespace.**
+  {meth}`~pinecone.client.namespace_aliases.NamespaceAliases.create` and
+  {meth}`~pinecone.client.namespace_aliases.NamespaceAliases.update` raise
+  `FailedPreconditionError` when the target doesn't exist, isn't active yet, or is itself
+  an alias, and `reason` says which. Pass `__default__` for the default namespace.
+- **Create, update and delete wait until every read sees the change,** so they take
+  longer than other calls. Avoid per-call timeouts of only a few seconds. One that times
+  out may still have applied. An update is atomic: if the new target is rejected, the
+  alias keeps its old one.
+- **A namespace an alias points at can't be deleted.**
+  {meth}`~pinecone.index.Index.delete_namespace` raises `FailedPreconditionError` with
+  `reason` `"NAMESPACE_TARGETED_BY_ALIAS"` until you repoint or delete those aliases.
+- **Reads through a deleted alias return nothing, not an error.** Move readers off an
+  alias before you delete it.
+
+If aliases aren't available on an index, every alias call raises
+{exc}`~pinecone.errors.exceptions.ServiceError` with `status_code` 501 and `reason`
+`"NAMESPACE_ALIASES_NOT_ENABLED"`. That is a property of the index, not an outage, and
+retrying won't help.
+
+### Make alias setup safe to rerun
+
+The SDK retries a request that fails in transit (see {doc}`/guides/retries`), so a
+`create` whose first attempt succeeded can come back as a conflict. Treat a conflict that
+names your target as success:
+
+```python
+from pinecone import ConflictError
+
+try:
+    index.namespace_aliases.create(name="catalog", target_namespace="catalog-2026-09")
+except ConflictError as e:
+    existing = (e.details or {}).get("target_namespace")
+    if e.reason != "ALIAS_ALREADY_EXISTS" or existing != "catalog-2026-09":
+        raise
+```
+
+Calling `update` again with the same target is harmless; only `updated_at` changes. A
+`delete` that raises {exc}`~pinecone.errors.exceptions.NotFoundError` leaves the alias
+gone either way.
+
+### List and inspect aliases
+
+{meth}`~pinecone.client.namespace_aliases.NamespaceAliases.list` walks every page of
+aliases. Filter by `prefix`, or by `target_namespace` to find the aliases that point at
+one namespace:
+
+```python
+for page in index.namespace_aliases.list(target_namespace="catalog-2026-09"):
+    for alias in page:
+        print(alias.name, alias.updated_at)
+```
+
+Each {class}`~pinecone.models.namespaces.models.NamespaceAliasDescription` carries `name`,
+`target_namespace`, `created_at` and `updated_at`. `updated_at` advances on every update.
+{meth}`~pinecone.client.namespace_aliases.NamespaceAliases.describe` returns one alias by
+name.
+
+
 ## See also
 
 - {doc}`/how-to/vectors/upsert-and-query`: upsert and query operations
@@ -221,3 +313,5 @@ request is sent, so the offending value is reported back to you rather than to t
 - {class}`~pinecone.index.Index`: full data plane client reference
 - {class}`~pinecone.models.namespaces.models.ListNamespacesResponse`: list namespaces response model
 - {class}`~pinecone.models.namespaces.models.NamespaceDescription`: namespace metadata model
+- {class}`~pinecone.client.namespace_aliases.NamespaceAliases`: namespace alias operations
+- {class}`~pinecone.models.namespaces.models.NamespaceAliasDescription`: namespace alias model
