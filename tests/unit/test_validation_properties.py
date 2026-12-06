@@ -15,7 +15,6 @@ from pinecone._internal.validation import (
     require_in_range,
     require_max_length,
     require_non_empty,
-    require_one_of,
     require_positive,
     require_valid_resource_name,
 )
@@ -35,13 +34,6 @@ def valid_resource_names(draw: st.DrawFn) -> str:
     last = draw(st.sampled_from(_NAME_EDGE_CHARS))
     middle = draw(st.text(alphabet=_NAME_INNER_CHARS, min_size=length - 2, max_size=length - 2))
     return first + middle + last
-
-
-@st.composite
-def one_of_cases(draw: st.DrawFn) -> tuple[list[str], str]:
-    allowed = draw(st.lists(st.text(max_size=6), min_size=1, max_size=6, unique=True))
-    value = draw(st.one_of(st.sampled_from(allowed), st.text(max_size=6)))
-    return allowed, value
 
 
 @given(name=valid_resource_names())
@@ -121,13 +113,3 @@ def test_require_max_length_contract(value: str, max_length: int) -> None:
     else:
         with pytest.raises(ValidationError):
             require_max_length("field", value, max_length)
-
-
-@given(case=one_of_cases())
-def test_require_one_of_contract(case: tuple[list[str], str]) -> None:
-    allowed, value = case
-    if value in allowed:
-        require_one_of("field", value, allowed)
-    else:
-        with pytest.raises(ValidationError):
-            require_one_of("field", value, allowed)

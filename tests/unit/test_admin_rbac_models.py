@@ -332,27 +332,6 @@ class TestForwardCompatibleEnums:
 
 
 class TestRoleBindingInputValidation:
-    def test_invalid_resource_type_names_field_value_and_options(self) -> None:
-        with pytest.raises(PineconeValueError) as exc_info:
-            RoleBindingInput(resource_type="org", role="OrgMember")
-        message = str(exc_info.value)
-        assert "resource_type" in message
-        assert "'org'" in message
-        assert "'organization'" in message
-        assert "'project'" in message
-
-    def test_invalid_role_names_field_value_and_options(self) -> None:
-        with pytest.raises(PineconeValueError) as exc_info:
-            RoleBindingInput(resource_type="organization", role="Overlord")
-        message = str(exc_info.value)
-        assert "role" in message
-        assert "'Overlord'" in message
-        assert "'OrgOwner'" in message
-
-    def test_validation_error_is_a_value_error(self) -> None:
-        with pytest.raises(ValueError):
-            RoleBindingInput(resource_type="org", role="OrgMember")
-
     def test_project_scope_requires_resource_id(self) -> None:
         with pytest.raises(PineconeValueError, match="resource_id is required"):
             RoleBindingInput(resource_type="project", role="ProjectViewer")

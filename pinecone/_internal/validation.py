@@ -67,13 +67,6 @@ def require_max_length(name: str, value: str, max_length: int) -> None:
         raise ValidationError(f"{name} is too long (max {max_length} characters)")
 
 
-def require_one_of(name: str, value: str, allowed: Sequence[str]) -> None:
-    """Raise ValidationError if *value* is not in the *allowed* set."""
-    if value not in allowed:
-        opts = ", ".join(repr(a) for a in allowed)
-        raise ValidationError(f"{name} must be one of {opts}, got {value!r}")
-
-
 def require_rerank_top_n(value: int | None) -> None:
     """Raise ValidationError unless *value* is a legal ``rerank`` result count.
 

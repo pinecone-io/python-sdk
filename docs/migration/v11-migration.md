@@ -965,6 +965,22 @@ works in `11.0.0`.
 `index.update(dry_run=True)` applies only to an update by `filter`, where it returns
 the match count without writing. Don't set `dry_run` on an update by `id`.
 
+(v11-open-role-bindings)=
+### Role binding values this SDK doesn't list are sent
+
+The role, resource type, and principal type of a role binding are no longer
+checked against a fixed list, whether in `admin.role_bindings` or in the bindings
+passed to `admin.invites.create()` and `admin.service_accounts.create()`, since
+Pinecone can add roles without a new API version. `10.x` raised
+`PineconeValueError` for a value outside its list and sent nothing; `11.0.0`
+sends it, and the server accepts it or answers with an `ApiError`. A blank value
+is still refused before sending.
+
+A value that isn't a string raises `PineconeTypeError` with a message such as
+`role must be a string, got int`. `10.x` raised `PineconeValueError` (`role must
+be one of ..., got 5`) for it. Code that catches `ValueError` around these calls
+misses the new class; catch `PineconeError`, which covers both.
+
 (v11-error-reason)=
 ### `ApiError.reason` is the server's reason
 
