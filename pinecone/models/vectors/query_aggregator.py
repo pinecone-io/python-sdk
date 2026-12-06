@@ -31,9 +31,10 @@ class QueryNamespacesResults(StructDictMixin, Struct, kw_only=True):
     Attributes:
         matches (list[ScoredVector]): The merged top-k across every namespace queried,
             ordered by the ``metric`` the query named.
-        usage (Usage): Read units summed over all the namespace queries.
-        ns_usage (dict[str, Usage]): Read units for each namespace, keyed by namespace
-            name, for attributing cost to one namespace rather than the fan-out.
+        usage (Usage): Read units summed over all the namespace queries, and egress
+            bytes summed over those that reported them (``None`` when none did).
+        ns_usage (dict[str, Usage]): The usage of each namespace's query, keyed by
+            namespace name, for attributing cost to one namespace rather than the fan-out.
 
     Examples:
         .. code-block:: python
@@ -116,6 +117,7 @@ class QueryResultsAggregator:
 
     __slots__ = (
         "_counter",
+        "_egress_bytes",
         "_finalized",
         "_heap",
         "_is_bigger_better",
@@ -139,6 +141,7 @@ class QueryResultsAggregator:
         self._counter: int = 0
         self._finalized: bool = False
         self._read_units: int = 0
+        self._egress_bytes: int | None = None
         self._ns_usage: dict[str, Usage] = {}
         self._is_bigger_better: bool = metric in ("cosine", "dotproduct")
 
@@ -163,6 +166,8 @@ class QueryResultsAggregator:
 
         if response.usage is not None:
             self._read_units += response.usage.read_units or 0
+            if response.usage.egress_bytes is not None:
+                self._egress_bytes = (self._egress_bytes or 0) + response.usage.egress_bytes
             self._ns_usage[namespace] = response.usage
 
         for match in response.matches:
@@ -185,14 +190,14 @@ class QueryResultsAggregator:
 
         Returns:
             :class:`QueryNamespacesResults` with ``matches`` (the merged top-k, best
-            first), ``usage`` (read units summed over every namespace) and ``ns_usage``
-            (read units per namespace).
+            first), ``usage`` (read units, and egress bytes where reported, summed over
+            every namespace) and ``ns_usage`` (the usage of each namespace's query).
         """
         self._finalized = True
         sorted_entries = sorted(self._heap)
         matches = [entry[2] for entry in sorted_entries[: self._top_k]]
         return QueryNamespacesResults(
             matches=matches,
-            usage=Usage(read_units=self._read_units),
+            usage=Usage(read_units=self._read_units, egress_bytes=self._egress_bytes),
             ns_usage=self._ns_usage,
         )

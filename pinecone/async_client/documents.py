@@ -951,7 +951,10 @@ class AsyncDocuments:
             :class:`~pinecone.models.pagination.AsyncPaginator` over
             :class:`ListedDocumentRecord` objects. Supports ``async for``,
             :meth:`~pinecone.models.pagination.AsyncPaginator.to_list`, and
-            :meth:`~pinecone.models.pagination.AsyncPaginator.pages`.
+            :meth:`~pinecone.models.pagination.AsyncPaginator.pages`. Each page
+            from :meth:`~pinecone.models.pagination.AsyncPaginator.pages`
+            carries what its request cost as ``page.usage``, a
+            :class:`~pinecone.models.documents.responses.DocumentListUsage`.
 
         Raises:
             :exc:`PineconeTypeError`: If ``limit`` is not an integer (a bool is
@@ -980,6 +983,17 @@ class AsyncDocuments:
                 async for page in paginator.pages():
                     print(len(page.items), page.pagination_token)
 
+            Each page also reports what its request cost:
+
+            .. code-block:: python
+
+                async for page in idx.documents.list(namespace="published").pages():
+                    print(page.usage.read_units, page.usage.egress_bytes)
+
+        .. versionchanged:: 11.0
+           Pages from :meth:`~pinecone.models.pagination.AsyncPaginator.pages`
+           carry ``usage``.
+
         .. seealso::
            - :meth:`fetch`: to read the fields of the documents, not just
              their IDs.
@@ -1004,6 +1018,6 @@ class AsyncDocuments:
             )
             result = DocumentsAdapter.to_list_response(response)
             next_token = result.pagination.next if result.pagination is not None else None
-            return Page(items=result.documents, pagination_token=next_token)
+            return Page(items=result.documents, pagination_token=next_token, usage=result.usage)
 
         return AsyncPaginator(fetch_page=fetch_page, initial_token=pagination_token)

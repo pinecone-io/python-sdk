@@ -168,7 +168,7 @@ if TYPE_CHECKING:
         ServiceAccountWithSecret,
     )
     from pinecone.models.admin.token import TokenResponse
-    from pinecone.models.admin.user import UserList, UserModel
+    from pinecone.models.admin.user import UserAccount, UserList, UserModel
     from pinecone.models.assistant.chat import (
         ChatCompletionMessage,
         ChatCompletionResponse,
@@ -267,7 +267,11 @@ if TYPE_CHECKING:
     )
     from pinecone.models.imports.error_mode import ImportErrorMode
     from pinecone.models.imports.list import ImportList
-    from pinecone.models.imports.model import ImportModel, StartImportResponse
+    from pinecone.models.imports.model import (
+        ImportModel,
+        ImportValidationResult,
+        StartImportResponse,
+    )
     from pinecone.models.incompatible import (
         IncompatibleBackup,
         IncompatibleBackupSchedule,
@@ -472,6 +476,7 @@ __all__ = [
     "ImportErrorMode",
     "ImportList",
     "ImportModel",
+    "ImportValidationResult",
     "IncompatibleBackup",
     "IncompatibleBackupSchedule",
     "IncompatibleCollection",
@@ -626,6 +631,7 @@ __all__ = [
     "UpsertDocumentsResponse",
     "UpsertRecordsResponse",
     "UpsertResponse",
+    "UserAccount",
     "UserList",
     "UserModel",
     "Vector",
@@ -749,6 +755,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "ImportErrorMode": ("pinecone.models.imports.error_mode", "ImportErrorMode"),
     "ImportList": ("pinecone.models.imports.list", "ImportList"),
     "ImportModel": ("pinecone.models.imports.model", "ImportModel"),
+    "ImportValidationResult": ("pinecone.models.imports.model", "ImportValidationResult"),
     "IncompatibleBackup": ("pinecone.models.incompatible", "IncompatibleBackup"),
     "IncompatibleBackupSchedule": ("pinecone.models.incompatible", "IncompatibleBackupSchedule"),
     "IncompatibleCollection": ("pinecone.models.incompatible", "IncompatibleCollection"),
@@ -933,6 +940,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "UpsertDocumentsResponse": ("pinecone.models.documents.responses", "UpsertDocumentsResponse"),
     "UpsertRecordsResponse": ("pinecone.models.vectors.responses", "UpsertRecordsResponse"),
     "UpsertResponse": ("pinecone.models.vectors.responses", "UpsertResponse"),
+    "UserAccount": ("pinecone.models.admin.user", "UserAccount"),
     "UserList": ("pinecone.models.admin.user", "UserList"),
     "UserModel": ("pinecone.models.admin.user", "UserModel"),
     "Vector": ("pinecone.models.vectors.vector", "Vector"),

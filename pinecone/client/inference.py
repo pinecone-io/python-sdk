@@ -60,6 +60,7 @@ class ModelResource:
         *,
         type: str | None = None,
         vector_type: str | None = None,
+        modality: str | None = None,
     ) -> ModelInfoList:
         """List the inference models available to this project.
 
@@ -71,6 +72,11 @@ class ModelResource:
             vector_type (str | None): Restrict embedding models to those
                 producing ``"dense"`` or ``"sparse"`` vectors. Carries meaning
                 only alongside ``type="embed"``.
+            modality (str | None): Restrict the listing to models that accept
+                this kind of input, such as ``"text"``, ``"image"`` or
+                ``"pdf"``: a model matches when its ``modalities`` contain it.
+                Sent as given, since the server may add values. Combines with
+                the other filters.
 
         Returns:
             :class:`~pinecone.models.inference.model_list.ModelInfoList`, a
@@ -98,8 +104,11 @@ class ModelResource:
             >>> sparse = pc.inference.model.list(type="embed", vector_type="sparse")
             >>> sparse.names()
             ['pinecone-sparse-english-v0']
+
+        .. versionchanged:: 11.0
+           Added *modality*.
         """
-        return self._inference.list_models(type=type, vector_type=vector_type)
+        return self._inference.list_models(type=type, vector_type=vector_type, modality=modality)
 
     def get(self, model: str | None = None, **kwargs: str) -> ModelInfo:
         """Describe one inference model.
@@ -465,6 +474,7 @@ class Inference:
         *,
         type: str | None = None,
         vector_type: str | None = None,
+        modality: str | None = None,
     ) -> ModelInfoList:
         """List the inference models available to this project.
 
@@ -474,6 +484,11 @@ class Inference:
             vector_type (str | None): Restrict embedding models to those
                 producing ``"dense"`` or ``"sparse"`` vectors. Carries meaning
                 only alongside ``type="embed"``.
+            modality (str | None): Restrict the listing to models that accept
+                this kind of input, such as ``"text"``, ``"image"`` or
+                ``"pdf"``: a model matches when its ``modalities`` contain it.
+                Sent as given, since the server may add values. Combines with
+                the other filters.
 
         Returns:
             :class:`~pinecone.models.inference.model_list.ModelInfoList`, a
@@ -499,6 +514,15 @@ class Inference:
             >>> sparse = pc.inference.list_models(type="embed", vector_type="sparse")
             >>> sparse.names()
             ['pinecone-sparse-english-v0']
+
+            Narrow to the embedding models that accept text input:
+
+            >>> text_models = pc.inference.list_models(type="embed", modality="text")
+            >>> text_models.names()
+            ['multilingual-e5-large', 'pinecone-sparse-english-v0']
+
+        .. versionchanged:: 11.0
+           Added *modality*.
         """
         if type is not None:
             require_one_of("type", type, ("embed", "rerank"))
@@ -512,6 +536,8 @@ class Inference:
             params["type"] = type
         if vector_type is not None:
             params["vector_type"] = vector_type
+        if modality is not None:
+            params["modality"] = modality
 
         logger.info("Listing models")
         response = self._http.get("/models", params=params)

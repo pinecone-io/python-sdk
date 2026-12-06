@@ -16,7 +16,12 @@ from pinecone.models.vectors.vector import ScoredVector
 def test_search_usage_to_dict() -> None:
     usage = SearchUsage(read_units=5)
     d = usage.to_dict()
-    assert d == {"read_units": 5, "embed_total_tokens": None, "rerank_units": None}
+    assert d == {
+        "read_units": 5,
+        "embed_total_tokens": None,
+        "rerank_units": None,
+        "egress_bytes": None,
+    }
 
 
 def test_hit_to_dict_required_fields() -> None:

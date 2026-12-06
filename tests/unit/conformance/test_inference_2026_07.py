@@ -50,7 +50,7 @@ from pinecone.models.enums import EmbedModel, RerankModel, VectorType
 from pinecone.models.inference.embed import SparseEmbedding
 from pinecone.models.inference.models import ModelInfo
 from pinecone.models.inference.rerank import RerankResult
-from tests.unit.conformance import api_op, tracked_gap
+from tests.unit.conformance import api_op
 
 BASE_URL = DEFAULT_BASE_URL
 MODEL_NAME = "multilingual-e5-large"
@@ -97,11 +97,12 @@ MODEL_INFO: dict[str, Any] = {
     "vector_type": "dense",
     "default_dimension": 1024,
     "supported_dimensions": [256, 512, 1024],
-    "modality": "text",
+    "modalities": ["text"],
     "max_sequence_length": 512,
     "max_batch_size": 96,
     "provider_name": "NVIDIA",
     "supported_metrics": ["cosine", "euclidean", "dotproduct"],
+    "supported_on": ["standalone_inference", "integrated_index", "document_index"],
     "supported_parameters": [
         {
             "parameter": "input_type",
@@ -133,11 +134,12 @@ MODEL_INFO_OPTIONALS = [
     "vector_type",
     "default_dimension",
     "supported_dimensions",
-    "modality",
+    "modalities",
     "max_sequence_length",
     "max_batch_size",
     "provider_name",
     "supported_metrics",
+    "supported_on",
 ]
 
 MODEL_LIST: dict[str, Any] = {"models": [MODEL_INFO]}
@@ -288,7 +290,6 @@ def test_rerank_with_a_rerank_model_member(
     claim.assert_roundtrip(RerankResult, RERANK, optional_absent=[])
 
 
-@tracked_gap("ModelInfo.modalities")
 @api_op("inference:list_models")
 def test_list_models(claim: Any, inference: Inference, respx_mock: respx.MockRouter) -> None:
     route = respx_mock.get(f"{BASE_URL}/models").mock(
@@ -306,7 +307,6 @@ def test_list_models(claim: Any, inference: Inference, respx_mock: respx.MockRou
     claim.assert_roundtrip(_ModelListEnvelope, MODEL_LIST, optional_absent=["models"])
 
 
-@tracked_gap("ModelInfo.modalities")
 @api_op("inference:list_models")
 @pytest.mark.parametrize("member", list(VectorType), ids=lambda m: m.name)
 def test_list_models_with_a_vector_type_member(
@@ -334,7 +334,6 @@ def test_list_models_with_a_vector_type_member(
     claim.assert_roundtrip(_ModelListEnvelope, MODEL_LIST, optional_absent=["models"])
 
 
-@tracked_gap("ModelInfo.modalities")
 @api_op("inference:get_model")
 def test_get_model(claim: Any, inference: Inference, respx_mock: respx.MockRouter) -> None:
     route = respx_mock.get(f"{BASE_URL}/models/{MODEL_NAME}").mock(

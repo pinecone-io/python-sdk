@@ -470,6 +470,7 @@ _API_KEY_MODEL = {
     "project_id": "proj-abc123",
     "roles": ["DataPlaneEditor"],
     "description": "Used by the search service",
+    "created_at": "2026-04-10T15:23:00Z",
 }
 
 _API_KEY_WITH_SECRET = {
@@ -597,6 +598,8 @@ _MODEL_INFO_RESPONSE = {
     ],
     "vector_type": "dense",
     "default_dimension": 1024,
+    "modalities": ["text"],
+    "supported_on": ["standalone_inference", "integrated_index", "document_index"],
 }
 
 _COLLECTION_RESPONSE = {
@@ -611,11 +614,12 @@ _COLLECTION_RESPONSE = {
 _MODELS = [
     {"model": "multilingual-e5-large", "short_description": "A multilingual embedding model",
      "type": "embed", "supported_parameters": [], "vector_type": "dense",
-     "default_dimension": 1024},
+     "default_dimension": 1024, "modalities": ["text"]},
     {"model": "pinecone-sparse-english-v0", "short_description": "A sparse embedding model",
-     "type": "embed", "supported_parameters": [], "vector_type": "sparse"},
+     "type": "embed", "supported_parameters": [], "vector_type": "sparse",
+     "modalities": ["text"]},
     {"model": "bge-reranker-v2-m3", "short_description": "A reranking model",
-     "type": "rerank", "supported_parameters": []},
+     "type": "rerank", "supported_parameters": [], "modalities": ["text"]},
 ]
 
 
@@ -733,7 +737,7 @@ def _documents_response(request):
                 if _m["_id"].startswith(_prefix)
             ],
             "namespace": "published",
-            "usage": {"read_units": 1},
+            "usage": {"read_units": 1, "egress_bytes": 64},
         }
     return {} if _body.get("filter") is None else {"matched_records": 2}
 
@@ -781,6 +785,7 @@ _SEARCH_HITS = [
 
 
 def _records_search_response(request):
+    _namespace = request.url.path.split("/records/namespaces/", 1)[1].rsplit("/search", 1)[0]
     _body = json.loads(request.content or b"{}")
     _query = _body.get("query") or {}
     _rerank = _body.get("rerank") or {}
@@ -790,7 +795,7 @@ def _records_search_response(request):
         _usage["embed_total_tokens"] = 8
     if _rerank:
         _usage["rerank_units"] = 1
-    return {"result": {"hits": _SEARCH_HITS[:_limit]}, "usage": _usage}
+    return {"result": {"hits": _SEARCH_HITS[:_limit]}, "usage": _usage, "namespace": _namespace}
 
 
 def _vectors_query_response(request):
@@ -1130,10 +1135,12 @@ def _route_request(request):
         if path.endswith("/models"):
             wanted_type = request.url.params.get("type")
             wanted_vector_type = request.url.params.get("vector_type")
+            wanted_modality = request.url.params.get("modality")
             models = [
                 m for m in _MODELS
                 if (wanted_type is None or m["type"] == wanted_type)
                 and (wanted_vector_type is None or m.get("vector_type") == wanted_vector_type)
+                and (wanted_modality is None or wanted_modality in m["modalities"])
             ]
             return httpx.Response(200, content=json.dumps({"models": models}).encode(),
                                   headers={"content-type": "application/json"})
@@ -1152,7 +1159,8 @@ def _route_request(request):
             "id": "1", "status": "InProgress",
             "uri": "s3://acme-exports/articles/",
             "createdAt": "2026-01-15T00:00:00Z",
-            "percentComplete": 50.0, "recordsImported": 12000}).encode(),
+            "percentComplete": 50.0, "recordsImported": 12000,
+            "validationResult": {"importSuccesses": 12000, "importErrors": 0}}).encode(),
                               headers={"content-type": "application/json"})
 
     # Above the generic data-plane branch: its "/upsert" and "/fetch" substring

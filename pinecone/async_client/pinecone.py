@@ -528,6 +528,7 @@ class AsyncPinecone:
         deletion_protection: DeletionProtection | str | None = None,
         tags: Mapping[str, str] | None = None,
         read_capacity: ReadCapacityParams | dict[str, Any] | None = None,
+        deployment: dict[str, Any] | None = None,
         timeout: int | None = None,
     ) -> CreateIndexFromBackupResponse | IndexModel:
         """Create a new index by restoring from a backup.
@@ -557,6 +558,15 @@ class AsyncPinecone:
                 when ``None``, leaving the server's on-demand default in place.
                 Serverless backups only; the server rejects a dedicated
                 configuration too small to hold the backup.
+            deployment (dict[str, Any] | None): Where to create the restored
+                index, in the same shape as ``deployment=`` on
+                ``indexes.create``: ``{"deployment_type": "managed", "cloud":
+                ..., "region": ...}`` or ``{"deployment_type": "byoc",
+                "environment": ...}``. Omitted when ``None``, so the server
+                restores to the cloud and region, or the BYOC environment, the
+                backup was taken in. A managed restore must stay on the
+                backup's cloud, and a BYOC restore in the backup's
+                environment; the server enforces both.
             timeout (int | None): Seconds to wait for readiness. ``None`` (default)
                 blocks up to 300 s. ``-1`` returns a :class:`CreateIndexFromBackupResponse`
                 immediately (contains ``restore_job_id`` and ``index_id``) without polling.
@@ -638,9 +648,29 @@ class AsyncPinecone:
                     )
                     print(index.status.state)
 
+            Restore into a different region of the backup's cloud:
+
+            .. code-block:: python
+
+                async with AsyncPinecone(api_key="your-api-key") as pc:
+                    index = await pc.create_index_from_backup(
+                        name="product-search-west",
+                        backup_id="bk-abc123",
+                        deployment={
+                            "deployment_type": "managed",
+                            "cloud": "aws",
+                            "region": "us-west-2",
+                        },
+                    )
+                    print(index.status.state)
+
         .. versionchanged:: 10.0
            Added *read_capacity*, so a restore can land straight onto dedicated
            read nodes instead of defaulting to on-demand capacity.
+
+        .. versionchanged:: 11.0
+           Added *deployment*, to choose the region (or BYOC environment) the
+           restored index lands in.
         """
         require_non_empty("name", name)
         require_non_empty("backup_id", backup_id)
@@ -664,6 +694,7 @@ class AsyncPinecone:
             tags=dict(tags) if tags is not None else None,
             deletion_protection=dp_val,
             read_capacity=hoist_legacy_manual_shards(read_capacity, patch=False),
+            deployment=dict(deployment) if deployment is not None else None,
         )
         response = await self._http.post(
             f"/backups/{quote(backup_id, safe='')}/create-index",

@@ -541,6 +541,10 @@ Import models
 
    .. automethod:: to_dict
 
+.. autoclass:: pinecone.models.imports.model.ImportValidationResult
+   :members:
+   :show-inheritance:
+
 .. autoclass:: pinecone.models.imports.list.ImportList
    :members:
    :show-inheritance:
@@ -789,6 +793,10 @@ Admin models
    :show-inheritance:
 
 .. autoclass:: pinecone.models.admin.user.UserModel
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.admin.user.UserAccount
    :members:
    :show-inheritance:
 

@@ -963,7 +963,10 @@ class Documents:
             :class:`~pinecone.models.pagination.Paginator` over
             :class:`ListedDocumentRecord` objects. Supports ``for`` loops,
             :meth:`~pinecone.models.pagination.Paginator.to_list`, and
-            :meth:`~pinecone.models.pagination.Paginator.pages`.
+            :meth:`~pinecone.models.pagination.Paginator.pages`. Each page from
+            :meth:`~pinecone.models.pagination.Paginator.pages` carries what its
+            request cost as ``page.usage``, a
+            :class:`~pinecone.models.documents.responses.DocumentListUsage`.
 
         Raises:
             :exc:`PineconeTypeError`: If ``limit`` is not an integer (a bool is
@@ -993,6 +996,16 @@ class Documents:
             ...     print(len(page.items), page.pagination_token)
             2 None
 
+            Each page also reports what its request cost:
+
+            >>> for page in idx.documents.list(namespace="published").pages():
+            ...     print(page.usage.read_units, page.usage.egress_bytes)
+            1 64
+
+        .. versionchanged:: 11.0
+           Pages from :meth:`~pinecone.models.pagination.Paginator.pages`
+           carry ``usage``.
+
         .. seealso::
            - :meth:`fetch`: to read the fields of the documents, not just
              their IDs.
@@ -1017,6 +1030,6 @@ class Documents:
             )
             result = DocumentsAdapter.to_list_response(response)
             next_token = result.pagination.next if result.pagination is not None else None
-            return Page(items=result.documents, pagination_token=next_token)
+            return Page(items=result.documents, pagination_token=next_token, usage=result.usage)
 
         return Paginator(fetch_page=fetch_page, initial_token=pagination_token)

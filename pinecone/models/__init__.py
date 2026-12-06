@@ -40,7 +40,7 @@ if TYPE_CHECKING:
         ServiceAccountWithSecret,
     )
     from pinecone.models.admin.token import TokenResponse  # noqa: F401
-    from pinecone.models.admin.user import UserList, UserModel  # noqa: F401
+    from pinecone.models.admin.user import UserAccount, UserList, UserModel  # noqa: F401
     from pinecone.models.assistant.chat import (  # noqa: F401
         ChatCitation,
         ChatCompletionChoice,
@@ -157,7 +157,11 @@ if TYPE_CHECKING:
         VectorType,
     )
     from pinecone.models.imports.list import ImportList  # noqa: F401
-    from pinecone.models.imports.model import ImportModel, StartImportResponse  # noqa: F401
+    from pinecone.models.imports.model import (  # noqa: F401
+        ImportModel,
+        ImportValidationResult,
+        StartImportResponse,
+    )
     from pinecone.models.incompatible import (  # noqa: F401
         IncompatibleBackup,
         IncompatibleBackupSchedule,
@@ -302,6 +306,7 @@ _LAZY_IMPORTS: dict[str, str] = {
     "ServiceAccountModel": "pinecone.models.admin.service_account",
     "ServiceAccountWithSecret": "pinecone.models.admin.service_account",
     "TokenResponse": "pinecone.models.admin.token",
+    "UserAccount": "pinecone.models.admin.user",
     "UserList": "pinecone.models.admin.user",
     "UserModel": "pinecone.models.admin.user",
     # Assistant — chat
@@ -412,6 +417,7 @@ _LAZY_IMPORTS: dict[str, str] = {
     # Imports
     "ImportList": "pinecone.models.imports.list",
     "ImportModel": "pinecone.models.imports.model",
+    "ImportValidationResult": "pinecone.models.imports.model",
     "StartImportResponse": "pinecone.models.imports.model",
     # Indexes
     "IndexModel": "pinecone.models.indexes.index",

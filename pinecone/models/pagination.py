@@ -8,7 +8,7 @@ narrative version, with async examples, is
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Sequence
-from typing import TYPE_CHECKING, Generic, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
 from pinecone.models._display import IncompatibleDisplay, incompatible_suffix
 
@@ -33,6 +33,11 @@ class Page(Generic[T]):
             by the paginator's ``limit`` also reports ``None`` here even though
             the server had more — resume from
             :attr:`Paginator.pagination_token` instead.
+        usage (Any): What the request for this page cost, for listings whose
+            responses report it: a
+            :class:`~pinecone.models.documents.responses.DocumentListUsage` on
+            ``documents.list`` pages. ``None`` for listings that report no
+            per-page usage.
         incompatible (list): Resources on this page that this API version
             cannot describe, left out of ``items``. Empty for listings that
             never carry any.
@@ -55,10 +60,12 @@ class Page(Generic[T]):
         *,
         items: list[T],
         pagination_token: str | None,
+        usage: Any = None,
         incompatible: Sequence[IncompatibleResource] = (),
     ) -> None:
         self.items = items
         self.pagination_token = pagination_token or None
+        self.usage = usage
         self.incompatible: list[IncompatibleResource] = list(incompatible)
 
     @property
@@ -67,7 +74,9 @@ class Page(Generic[T]):
         return self.pagination_token is not None
 
     def __repr__(self) -> str:
-        extra = f", incompatible={self.incompatible!r}" if self.incompatible else ""
+        extra = "" if self.usage is None else f", usage={self.usage!r}"
+        if self.incompatible:
+            extra += f", incompatible={self.incompatible!r}"
         return f"Page(items={self.items!r}, pagination_token={self.pagination_token!r}{extra})"
 
 
@@ -204,6 +213,7 @@ class Paginator(IncompatibleDisplay, Generic[T]):
                     yield Page(
                         items=page.items[:remaining],
                         pagination_token=None,
+                        usage=page.usage,
                         incompatible=page.incompatible,
                     )
                     return
@@ -381,6 +391,7 @@ class AsyncPaginator(IncompatibleDisplay, Generic[T]):
                     yield Page(
                         items=page.items[:remaining],
                         pagination_token=None,
+                        usage=page.usage,
                         incompatible=page.incompatible,
                     )
                     return

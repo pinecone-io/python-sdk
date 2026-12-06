@@ -799,15 +799,7 @@ NAMESPACE_ALIAS_OPS = (
     "db_data_grpc:ListNamespaceAliases",
     "db_data_grpc:RepointNamespaceAlias",
 )
-TRACKED_GAP_OPS = (
-    "admin:create_api_key",
-    "admin:fetch_api_key",
-    "admin:list_project_api_keys",
-    "admin:update_api_key",
-    "db_data:searchRecordsNamespace",
-    "inference:get_model",
-    "inference:list_models",
-)
+TRACKED_GAP_OPS: tuple[str, ...] = ()
 DELIBERATE_OMISSIONS = (EXEMPT_OP, *FENCED_OPS, *NAMESPACE_ALIAS_OPS)
 ALL_EXEMPT_OPS = (*DELIBERATE_OMISSIONS, *TRACKED_GAP_OPS)
 
@@ -972,7 +964,7 @@ def test_the_real_manifest_has_exactly_the_named_deliberate_omissions() -> None:
     assert status.ok
     assert status.missing == []
     assert f"{len(DELIBERATE_OMISSIONS)} deliberate omission(s): " in status.detail
-    assert f"{len(TRACKED_GAP_OPS)} tracked gap(s): " in status.detail
+    assert (f"{len(TRACKED_GAP_OPS)} tracked gap(s): " in status.detail) == bool(TRACKED_GAP_OPS)
     for op_id in ALL_EXEMPT_OPS:
         assert op_id in status.detail
 
@@ -1390,8 +1382,11 @@ def test_coverage_counting_excludes_non_passing_tests() -> None:
     }
 
 
-def test_an_xfailed_tracked_gap_claim_is_not_a_problem_and_not_coverage() -> None:
-    tracked_op = sorted(cov.TRACKED_GAPS)[0]
+def test_an_xfailed_tracked_gap_claim_is_not_a_problem_and_not_coverage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tracked_op = "db_control:list_indexes"
+    monkeypatch.setattr(cov, "TRACKED_GAPS", {tracked_op: "awaiting a field"})
     results = {
         "tests": {
             "t::gap": {

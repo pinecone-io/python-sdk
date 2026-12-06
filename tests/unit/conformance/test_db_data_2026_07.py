@@ -45,7 +45,7 @@ from pinecone.models.vectors.responses import (
     UpsertResponse,
 )
 from pinecone.models.vectors.search import SearchRecordsResponse
-from tests.unit.conformance import api_op, tracked_gap
+from tests.unit.conformance import api_op
 
 INDEX_HOST = "conformance-index-abc123.svc.us-east-1-aws.pinecone.io"
 BASE_URL = f"https://{INDEX_HOST}"
@@ -97,7 +97,8 @@ STATS: dict[str, Any] = {
 }
 SEARCH: dict[str, Any] = {
     "result": {"hits": [{"_id": "rec-1", "_score": 0.81, "fields": {"chunk_text": "hello"}}]},
-    "usage": {"read_units": 3, "embed_total_tokens": 12, "rerank_units": 1},
+    "usage": {"read_units": 3, "embed_total_tokens": 12, "rerank_units": 1, "egress_bytes": 1024},
+    "namespace": NAMESPACE,
 }
 NAMESPACE_DESCRIPTION: dict[str, Any] = {
     "name": NAMESPACE,
@@ -120,6 +121,7 @@ IMPORT: dict[str, Any] = {
     "percentComplete": 42.5,
     "recordsImported": 34000,
     "error": "",
+    "validationResult": {"importSuccesses": 34000, "importErrors": 2},
 }
 LIST_IMPORTS: dict[str, Any] = {"data": [IMPORT], "pagination": {"next": "page-2"}}
 
@@ -363,7 +365,6 @@ async def test_async_upsert_records(
     _conforms_bodyless(claim, route, returned, UPSERT_RECORDS_CLIENT_SIDE)
 
 
-@tracked_gap("SearchRecordsResponse.namespace")
 @api_op("db_data:searchRecordsNamespace")
 def test_search_records(claim: Any, index: Index, respx_mock: respx.MockRouter) -> None:
     route = respx_mock.post(f"{BASE_URL}/records/namespaces/{NAMESPACE}/search").mock(
@@ -371,10 +372,9 @@ def test_search_records(claim: Any, index: Index, respx_mock: respx.MockRouter) 
     )
     result = index.search(namespace=NAMESPACE, top_k=1, inputs={"text": "hello"})
     assert result.result.hits[0].id_ == "rec-1"
-    _conforms(claim, route, SearchRecordsResponse, SEARCH, [])
+    _conforms(claim, route, SearchRecordsResponse, SEARCH, ["namespace"])
 
 
-@tracked_gap("SearchRecordsResponse.namespace")
 @api_op("db_data:searchRecordsNamespace")
 @pytest.mark.anyio
 async def test_async_search_records(
@@ -385,7 +385,7 @@ async def test_async_search_records(
     )
     result = await async_index.search(namespace=NAMESPACE, top_k=1, inputs={"text": "hello"})
     assert result.result.hits[0].id_ == "rec-1"
-    _conforms(claim, route, SearchRecordsResponse, SEARCH, [])
+    _conforms(claim, route, SearchRecordsResponse, SEARCH, ["namespace"])
 
 
 @api_op("db_data:createNamespace")

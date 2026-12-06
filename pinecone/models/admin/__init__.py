@@ -21,7 +21,7 @@ from pinecone.models.admin.service_account import (
     ServiceAccountWithSecret,
 )
 from pinecone.models.admin.token import TokenResponse
-from pinecone.models.admin.user import UserList, UserModel
+from pinecone.models.admin.user import UserAccount, UserList, UserModel
 
 __all__ = [
     "APIKeyList",
@@ -45,6 +45,7 @@ __all__ = [
     "ServiceAccountModel",
     "ServiceAccountWithSecret",
     "TokenResponse",
+    "UserAccount",
     "UserList",
     "UserModel",
 ]

@@ -32,7 +32,7 @@ from pinecone.admin.admin import _OAUTH_URL, Admin
 from pinecone.models.admin.api_key import APIKeyModel, APIKeyRole, APIKeyWithSecret
 from pinecone.models.admin.organization import OrganizationModel
 from pinecone.models.admin.project import ProjectModel
-from tests.unit.conformance import api_op, tracked_gap
+from tests.unit.conformance import api_op
 
 BASE_URL = DEFAULT_BASE_URL
 
@@ -59,6 +59,7 @@ API_KEY: dict[str, Any] = {
     "name": "devkey",
     "project_id": "5c8b1a1e-4e6b-4c1a-9a1e-9c8b1a1e4e6b",
     "roles": ["ProjectEditor", "DataPlaneViewer"],
+    "created_at": "2026-04-10T15:23:00Z",
 }
 
 API_KEY_WITH_SECRET: dict[str, Any] = {"key": API_KEY, "value": "pckey_devkey_abc123"}
@@ -224,7 +225,6 @@ def test_delete_organization(claim: Any, admin: Admin, respx_mock: respx.MockRou
     claim.assert_no_response_body(returned)
 
 
-@tracked_gap("APIKey.created_at")
 @api_op("admin:list_project_api_keys")
 def test_list_project_api_keys(claim: Any, admin: Admin, respx_mock: respx.MockRouter) -> None:
     payload = {"data": [API_KEY]}
@@ -241,7 +241,6 @@ def test_list_project_api_keys(claim: Any, admin: Admin, respx_mock: respx.MockR
     claim.assert_roundtrip(_APIKeyListEnvelope, payload, optional_absent=["data"])
 
 
-@tracked_gap("APIKey.created_at")
 @api_op("admin:create_api_key")
 def test_create_api_key(claim: Any, admin: Admin, respx_mock: respx.MockRouter) -> None:
     route = respx_mock.post(f"{BASE_URL}/admin/projects/{PROJECT_ID}/api-keys").mock(
@@ -265,7 +264,6 @@ def test_create_api_key(claim: Any, admin: Admin, respx_mock: respx.MockRouter) 
     claim.assert_roundtrip(APIKeyWithSecret, API_KEY_WITH_SECRET, optional_absent=[])
 
 
-@tracked_gap("APIKey.created_at")
 @api_op("admin:fetch_api_key")
 def test_fetch_api_key(claim: Any, admin: Admin, respx_mock: respx.MockRouter) -> None:
     route = respx_mock.get(f"{BASE_URL}/admin/api-keys/{API_KEY_ID}").mock(
@@ -281,7 +279,6 @@ def test_fetch_api_key(claim: Any, admin: Admin, respx_mock: respx.MockRouter) -
     claim.assert_roundtrip(APIKeyModel, API_KEY, optional_absent=["name"])
 
 
-@tracked_gap("APIKey.created_at")
 @api_op("admin:update_api_key")
 def test_update_api_key(claim: Any, admin: Admin, respx_mock: respx.MockRouter) -> None:
     route = respx_mock.patch(f"{BASE_URL}/admin/api-keys/{API_KEY_ID}").mock(

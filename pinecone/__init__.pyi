@@ -21,7 +21,7 @@ from pinecone.models.admin.project import ProjectList as ProjectList, ProjectMod
 from pinecone.models.admin.role_binding import PrincipalType as PrincipalType, ResourceType as ResourceType, RoleBindingInput as RoleBindingInput, RoleBindingList as RoleBindingList, RoleBindingModel as RoleBindingModel, RoleName as RoleName
 from pinecone.models.admin.service_account import ServiceAccountList as ServiceAccountList, ServiceAccountModel as ServiceAccountModel, ServiceAccountWithSecret as ServiceAccountWithSecret
 from pinecone.models.admin.token import TokenResponse as TokenResponse
-from pinecone.models.admin.user import UserList as UserList, UserModel as UserModel
+from pinecone.models.admin.user import UserAccount as UserAccount, UserList as UserList, UserModel as UserModel
 from pinecone.models.assistant.chat import ChatCompletionMessage as ChatCompletionMessage, ChatCompletionResponse as ChatCompletionResponse, ChatResponse as ChatResponse
 from pinecone.models.assistant.context import ContextResponse as ContextResponse
 from pinecone.models.assistant.evaluation import AlignmentResult as AlignmentResult
@@ -46,7 +46,7 @@ from pinecone.models.documents.score_by import DenseVectorQuery as DenseVectorQu
 from pinecone.models.enums import AwsRegion as AwsRegion, AzureRegion as AzureRegion, CloudProvider as CloudProvider, DeletionProtection as DeletionProtection, EmbedModel as EmbedModel, GcpRegion as GcpRegion, Metric as Metric, PodIndexEnvironment as PodIndexEnvironment, PodType as PodType, RerankModel as RerankModel, VectorType as VectorType
 from pinecone.models.imports.error_mode import ImportErrorMode as ImportErrorMode
 from pinecone.models.imports.list import ImportList as ImportList
-from pinecone.models.imports.model import ImportModel as ImportModel, StartImportResponse as StartImportResponse
+from pinecone.models.imports.model import ImportModel as ImportModel, ImportValidationResult as ImportValidationResult, StartImportResponse as StartImportResponse
 from pinecone.models.incompatible import IncompatibleBackup as IncompatibleBackup, IncompatibleBackupSchedule as IncompatibleBackupSchedule, IncompatibleCollection as IncompatibleCollection, IncompatibleIndex as IncompatibleIndex, IncompatibleResource as IncompatibleResource, IncompatibleRestoreJob as IncompatibleRestoreJob
 from pinecone.models.indexes.deployment import ByocDeployment as ByocDeployment, IndexDeployment as IndexDeployment, ManagedDeployment as ManagedDeployment, PodDeployment as PodDeployment
 from pinecone.models.indexes.index import ByocSpecInfo as ByocSpecInfo, IndexModel as IndexModel, IndexSpec as IndexSpec, IndexStatus as IndexStatus, IndexTags as IndexTags, ModelIndexEmbed as ModelIndexEmbed, PodSpecInfo as PodSpecInfo, ServerlessSpecInfo as ServerlessSpecInfo
@@ -162,6 +162,7 @@ __all__ = [
     "ImportErrorMode",
     "ImportList",
     "ImportModel",
+    "ImportValidationResult",
     "IncompatibleBackup",
     "IncompatibleBackupSchedule",
     "IncompatibleCollection",
@@ -316,6 +317,7 @@ __all__ = [
     "UpsertDocumentsResponse",
     "UpsertRecordsResponse",
     "UpsertResponse",
+    "UserAccount",
     "UserList",
     "UserModel",
     "Vector",

@@ -129,26 +129,11 @@ _NAMESPACE_ALIASES = (
     "claims these operations; delete these entries with it"
 )
 
-_AWAITING_API_KEY_CREATED_AT = (
-    "the 2026-10 APIKey requires created_at; the model adds it in a follow-up"
-)
-_AWAITING_SEARCH_NAMESPACE = (
-    "the 2026-10 SearchRecordsResponse requires namespace; the model adds it in a follow-up"
-)
-_AWAITING_MODALITIES = "the 2026-10 ModelInfo requires modalities; the model adds it in a follow-up"
 
 # Operations whose 2026-10 response requires a field the SDK model does not
 # carry yet. Each one is claimed by a ``tracked_gap`` test, a strict xfail that
 # fails the suite the moment the field lands; delete the entry in that change.
-TRACKED_GAPS: dict[str, str] = {
-    "admin:create_api_key": _AWAITING_API_KEY_CREATED_AT,
-    "admin:fetch_api_key": _AWAITING_API_KEY_CREATED_AT,
-    "admin:list_project_api_keys": _AWAITING_API_KEY_CREATED_AT,
-    "admin:update_api_key": _AWAITING_API_KEY_CREATED_AT,
-    "db_data:searchRecordsNamespace": _AWAITING_SEARCH_NAMESPACE,
-    "inference:list_models": _AWAITING_MODALITIES,
-    "inference:get_model": _AWAITING_MODALITIES,
-}
+TRACKED_GAPS: dict[str, str] = {}
 
 # The value says why the operation is cut: an issue link or the decision text.
 COVERAGE_EXEMPTIONS: dict[str, str] = {

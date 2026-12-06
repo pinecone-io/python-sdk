@@ -211,7 +211,12 @@ class TestOptionalFieldsAbsent:
     def test_user_without_name(self) -> None:
         user = _round_trip(UserModel, {"id": "u1", "email": "alice@example.com"})
         assert user.name is None
-        assert user.to_dict() == {"id": "u1", "email": "alice@example.com", "name": None}
+        assert user.to_dict() == {
+            "id": "u1",
+            "email": "alice@example.com",
+            "name": None,
+            "accounts": None,
+        }
 
     def test_invite_without_expires_or_processed(self) -> None:
         invite = _round_trip(

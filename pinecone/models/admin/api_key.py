@@ -72,6 +72,8 @@ class APIKeyModel(StructDictMixin, Struct, kw_only=True):
             (see :class:`APIKeyRole`). A role this SDK version does not know
             is kept as the plain ``str`` the API sent, so a newer server's
             key still decodes.
+        created_at (str | None): RFC 3339 timestamp for when the key was created, or
+            ``None`` when the server did not record one.
 
     Examples:
         >>> from pinecone import Admin
@@ -83,6 +85,8 @@ class APIKeyModel(StructDictMixin, Struct, kw_only=True):
         'prod-search-key'
         >>> key.roles
         [<APIKeyRole.DATA_PLANE_EDITOR: 'DataPlaneEditor'>]
+        >>> key.created_at
+        '2026-04-10T15:23:00Z'
 
     .. seealso::
        - :class:`APIKeyWithSecret`: what
@@ -94,6 +98,7 @@ class APIKeyModel(StructDictMixin, Struct, kw_only=True):
     name: str | None = None
     project_id: str
     roles: list[_Role]
+    created_at: str | None = None
 
     def __post_init__(self) -> None:
         self.roles = [_KNOWN_ROLES.get(role, role) for role in self.roles]

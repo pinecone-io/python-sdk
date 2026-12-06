@@ -62,6 +62,7 @@ class AsyncModelResource:
         *,
         type: str | None = None,
         vector_type: str | None = None,
+        modality: str | None = None,
     ) -> ModelInfoList:
         """List the inference models available to this project.
 
@@ -73,6 +74,11 @@ class AsyncModelResource:
             vector_type (str | None): Restrict embedding models to those
                 producing ``"dense"`` or ``"sparse"`` vectors. Carries meaning
                 only alongside ``type="embed"``.
+            modality (str | None): Restrict the listing to models that accept
+                this kind of input, such as ``"text"``, ``"image"`` or
+                ``"pdf"``: a model matches when its ``modalities`` contain it.
+                Sent as given, since the server may add values. Combines with
+                the other filters.
 
         Returns:
             :class:`~pinecone.models.inference.model_list.ModelInfoList`, a
@@ -106,8 +112,13 @@ class AsyncModelResource:
                         vector_type="sparse",
                     )
                     print(sparse.names())
+
+        .. versionchanged:: 11.0
+           Added *modality*.
         """
-        return await self._inference.list_models(type=type, vector_type=vector_type)
+        return await self._inference.list_models(
+            type=type, vector_type=vector_type, modality=modality
+        )
 
     async def get(self, model: str | None = None, **kwargs: str) -> ModelInfo:
         """Describe one inference model.
@@ -485,6 +496,7 @@ class AsyncInference:
         *,
         type: str | None = None,
         vector_type: str | None = None,
+        modality: str | None = None,
     ) -> ModelInfoList:
         """List the inference models available to this project.
 
@@ -494,6 +506,11 @@ class AsyncInference:
             vector_type (str | None): Restrict embedding models to those
                 producing ``"dense"`` or ``"sparse"`` vectors. Carries meaning
                 only alongside ``type="embed"``.
+            modality (str | None): Restrict the listing to models that accept
+                this kind of input, such as ``"text"``, ``"image"`` or
+                ``"pdf"``: a model matches when its ``modalities`` contain it.
+                Sent as given, since the server may add values. Combines with
+                the other filters.
 
         Returns:
             :class:`~pinecone.models.inference.model_list.ModelInfoList`, a
@@ -527,6 +544,17 @@ class AsyncInference:
                         vector_type="sparse",
                     )
                     print(sparse.names())
+
+            Narrow to the models that accept images:
+
+            .. code-block:: python
+
+                async with AsyncPinecone(api_key="your-api-key") as pc:
+                    image_models = await pc.inference.list_models(modality="image")
+                    print(image_models.names())
+
+        .. versionchanged:: 11.0
+           Added *modality*.
         """
         if type is not None:
             require_one_of("type", type, ("embed", "rerank"))
@@ -540,6 +568,8 @@ class AsyncInference:
             params["type"] = type
         if vector_type is not None:
             params["vector_type"] = vector_type
+        if modality is not None:
+            params["modality"] = modality
 
         logger.info("Listing models")
         response = await self._http.get("/models", params=params)
