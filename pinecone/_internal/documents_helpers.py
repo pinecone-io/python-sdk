@@ -22,8 +22,10 @@ from typing import Any
 from urllib.parse import quote
 
 import msgspec
+import msgspec.structs
 
-from pinecone.errors.exceptions import PineconeTypeError, ValidationError
+from pinecone._internal.http_client import _encode_json
+from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError, ValidationError
 from pinecone.models.documents.document import DocumentRecord, UpdateDocumentRecord
 from pinecone.models.documents.requests import (
     DeleteDocumentsRequest,
@@ -114,11 +116,21 @@ def _warn_on_imprecise_integers(value: Any, path: str) -> None:
 
 
 def _to_wire_fields(item: dict[str, Any]) -> dict[str, Any]:
-    """Return *item* with every SDK struct value (e.g. ``SparseValues``) as a plain dict."""
-    return {
-        key: msgspec.to_builtins(value) if isinstance(value, msgspec.Struct) else value
-        for key, value in item.items()
-    }
+    """Return *item* with every SDK struct value (e.g. ``SparseValues``) as a plain dict.
+
+    A struct holding a value ``msgspec.to_builtins`` refuses is copied with
+    that value left in place, so the request encoder reports its path.
+    """
+    return {key: _struct_to_builtins(value) for key, value in item.items()}
+
+
+def _struct_to_builtins(value: Any) -> Any:
+    if not isinstance(value, msgspec.Struct):
+        return value
+    try:
+        return msgspec.to_builtins(value, builtin_types=_PASSTHROUGH_TYPES)
+    except (TypeError, RecursionError):
+        return _structs_as_dicts(value)
 
 
 def _to_builtins(request: msgspec.Struct) -> dict[str, Any]:
@@ -130,8 +142,67 @@ def _to_builtins(request: msgspec.Struct) -> dict[str, Any]:
     on ``upsert``: refuse ``Decimal`` and ``bytes`` with the field's path, and
     encode ``datetime``/``date``/``time``/``UUID`` the same way.
     """
-    body: dict[str, Any] = msgspec.to_builtins(request, builtin_types=_PASSTHROUGH_TYPES)
+    try:
+        body: dict[str, Any] = msgspec.to_builtins(request, builtin_types=_PASSTHROUGH_TYPES)
+    except (TypeError, RecursionError) as exc:
+        raise _unencodable_request_error(request, exc) from exc
     return body
+
+
+def _unencodable_request_error(
+    request: msgspec.Struct, exc: Exception
+) -> PineconeTypeError | PineconeValueError:
+    """Return the error ``upsert`` raises for the value ``msgspec.to_builtins`` refused.
+
+    ``msgspec`` names neither the field nor the value, and raises
+    ``RecursionError`` for a dict that contains itself. The request is handed,
+    as the caller wrote it but with its SDK structs as dicts, to the request
+    encoder, which reports the offending path.
+    """
+    try:
+        _encode_json(_structs_as_dicts(request))
+    except (PineconeTypeError, PineconeValueError) as error:
+        return error
+    return PineconeTypeError(f"Request body cannot be JSON-encoded: {exc}")
+
+
+def _structs_as_dicts(value: Any) -> Any:
+    """Copy *value* with every SDK struct as a dict of its wire fields and every set as a list.
+
+    These are the conversions ``msgspec.to_builtins`` makes, so the encoder's
+    walk passes over a valid ``score_by`` clause or nested ``SparseValues``
+    to the value it cannot write. Every other value is kept as is. A
+    container that holds itself stays a cycle in the copy, so the encoder
+    reports it as it does on ``upsert``.
+    """
+    copies: dict[int, Any] = {}
+    pending: list[tuple[Any, Any]] = []
+
+    def copy_of(item: Any) -> Any:
+        if isinstance(item, (msgspec.Struct, dict)):
+            empty: Any = {}
+        elif isinstance(item, (list, tuple, set, frozenset)):
+            empty = []
+        else:
+            return item
+        key = id(item)
+        if key not in copies:
+            copies[key] = empty
+            pending.append((item, empty))
+        return copies[key]
+
+    root = copy_of(value)
+    while pending:
+        source, target = pending.pop()
+        if isinstance(source, msgspec.Struct):
+            for field in msgspec.structs.fields(source):
+                target[field.encode_name] = copy_of(getattr(source, field.name))
+        elif isinstance(source, dict):
+            for key, item in source.items():
+                target[key] = copy_of(item)
+        else:
+            target.extend(copy_of(item) for item in source)
+    return root
 
 
 def _encode_document_namespace(namespace: str) -> str:
@@ -266,7 +337,7 @@ def _validate_update_documents(
                 "document IDs must be unique within a request."
             )
         seen.add(doc_id)
-        normalized.append(item)
+        normalized.append(_to_wire_fields(item))
     return normalized
 
 
@@ -425,7 +496,7 @@ def _build_update_documents_body(
         request = UpdateDocumentsRequest(
             documents=list(normalized) if normalized is not None else None,
             filter=dict(filter) if filter is not None else None,
-            set_fields=dict(set_fields) if set_fields is not None else None,
+            set_fields=_to_wire_fields(dict(set_fields)) if set_fields is not None else None,
             remove_fields=_names("remove_fields", remove_fields),
         )
     except ValueError as exc:

@@ -488,6 +488,13 @@ index.documents.update(
 )
 ```
 
+**Values JSON can't encode in document updates and filters.** The same calls
+refuse a value of any other type JSON has no spelling for, such as an `object()`
+or a `complex`, with `PineconeTypeError` naming the field, as `documents.upsert`
+does. A dict that contains itself raises `PineconeValueError`, also as `upsert`
+does. `10.x` raised a bare `TypeError` naming neither the field nor the value, or
+a `RecursionError`. Both are still raised before anything is sent.
+
 **NaN and infinity.** A NaN or infinite float anywhere in a REST request body raises
 `PineconeValueError` naming the field. `10.x` sent it as `null`, and the server
 dropped the field without an error.

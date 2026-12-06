@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import datetime
 import logging
 import math
 import os
@@ -13,6 +14,7 @@ import ssl
 import sys
 import threading
 import time
+import uuid
 from collections import OrderedDict
 from collections.abc import AsyncGenerator, Generator, Mapping, Sequence
 from enum import Enum
@@ -126,6 +128,10 @@ _VALUE_REPR_MAX_LEN = 60
 _ENCODE_WALK_MAX_DEPTH = 256
 
 
+# Types orjson writes as strings. A ``time`` with a ``tzinfo`` is the one it refuses.
+_ORJSON_NATIVE_TYPES = (datetime.datetime, datetime.date, datetime.time, uuid.UUID)
+
+
 def _clip_repr(value: Any) -> str:
     try:
         text = repr(value)
@@ -178,6 +184,10 @@ def _locate_unencodable(body: Any, path_prefix: str = "") -> tuple[str, str] | N
         # bool is an int subclass and always encodes, so it must be excluded
         # before the range check.
         if value is None or isinstance(value, (bool, str, float)):
+            continue
+        if type(value) in _ORJSON_NATIVE_TYPES and not (
+            type(value) is datetime.time and value.tzinfo is not None
+        ):
             continue
         if isinstance(value, int):
             if not _JSON_INT_MIN <= value <= _JSON_INT_MAX:
