@@ -648,6 +648,13 @@ used across several `asyncio.run()` calls now works on each, where `10.x` raised
 `RuntimeError: Event loop is closed` on every other call. Using it from two event
 loops at once raises `PineconeError`.
 
+### An infinite client timeout means no deadline
+
+`Pinecone(timeout=float("inf"))` now means no deadline on every REST call, sync
+and async, including streaming chat. In `10.x` every sync REST call on such a
+client raised `OverflowError`. A gRPC index can't run without a deadline, so
+`pc.index(..., grpc=True)` on that client raises `PineconeValueError`.
+
 (v11-grpc-settings)=
 ### A gRPC index takes the client's settings
 
