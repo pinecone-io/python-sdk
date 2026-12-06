@@ -313,7 +313,7 @@ PineconeError
 ├── PineconeTimeoutError  # Request timed out
 ├── PineconeConnectionError # Network connectivity failure
 ├── IndexInitFailedError  # Index entered InitializationFailed while waiting for readiness
-├── IndexTerminatedError  # Index entered Terminating/Disabled while waiting for readiness
+├── IndexTerminatedError  # Index entered Failed/Terminating/Disabled while waiting for readiness
 └── ResponseParsingError  # Unexpected response format
 ```
 

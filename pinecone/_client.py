@@ -823,7 +823,8 @@ class Pinecone:
             :exc:`PineconeTypeError`: If *name* or *backup_id* is not a ``str``.
             :exc:`PineconeTimeoutError`: If the index is not ready within the timeout.
             :exc:`IndexInitFailedError`: If the index enters ``InitializationFailed`` state.
-            :exc:`IndexTerminatedError`: If the index enters ``Terminating`` or ``Disabled`` state.
+            :exc:`IndexTerminatedError`: If the index enters ``Failed``,
+                ``Terminating`` or ``Disabled`` state.
             :exc:`NotFoundError`: If *backup_id* does not match an existing backup.
             :exc:`ConflictError`: If an index named *name* already exists.
             :exc:`ApiError`: If the API returns another error response, for

@@ -789,11 +789,17 @@ class IndexInitFailedError(PineconeError):
 class IndexTerminatedError(PineconeError):
     """An index reached a terminal state while the SDK waited for it.
 
-    The terminal states are ``Terminating`` and ``Disabled``. Something
-    outside this call deleted or disabled the index mid-wait, so waiting
-    longer cannot succeed. ``name`` and ``state`` say which index and which
-    state; :meth:`~pinecone.client.indexes.Indexes.describe` confirms whether
-    it still exists.
+    The terminal states are ``Failed``, ``Terminating`` and ``Disabled``.
+    ``Failed`` means the index broke and will not become ready; the other two
+    mean something outside this call deleted or disabled the index mid-wait.
+    Either way, waiting longer cannot succeed. ``name`` and ``state`` say
+    which index and which state;
+    :meth:`~pinecone.client.indexes.Indexes.describe` confirms whether it
+    still exists.
+
+    The server can report a ``Disabled`` index as ready. The wait then
+    returns that index as the server reports it, without raising; check
+    ``status.state`` if a disabled index matters to you.
     """
 
     def __init__(self, name: str, state: str) -> None:

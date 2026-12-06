@@ -50,11 +50,12 @@ class IndexStatus(StructDictMixin, Struct, kw_only=True):
             and the one :meth:`create <pinecone.client.indexes.Indexes.create>`
             waits on for you unless you passed ``timeout=-1``.
         state: What the index is doing, as a readable label —
-            ``"Initializing"``, ``"InitializationFailed"``, ``"ScalingUp"``,
-            ``"ScalingDown"``, ``"ScalingUpPodSize"``, ``"ScalingDownPodSize"``,
-            ``"Terminating"``, ``"Ready"``, or ``"Disabled"``. An index can
-            report ``ready`` while a scaling state is in progress, so the two
-            answer different questions.
+            ``"Initializing"``, ``"InitializationFailed"``, ``"Failed"``,
+            ``"ScalingUp"``, ``"ScalingDown"``, ``"ScalingUpPodSize"``,
+            ``"ScalingDownPodSize"``, ``"Terminating"``, ``"Ready"``, or
+            ``"Disabled"``. An index can report ``ready`` while a scaling
+            state is in progress, so the two answer different questions. The
+            server can also report a ``Disabled`` index as ready.
     """
 
     ready: bool

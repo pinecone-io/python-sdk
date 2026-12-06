@@ -417,6 +417,16 @@ TODO(doc-mig): what `modality` reads (`"text"` when `modalities` includes it,
 otherwise its only entry, otherwise `None`), that it emits no warning, and a
 before/after snippet.
 
+(v11-index-failed)=
+### A failed index ends the readiness wait
+
+`pc.indexes.create()` and every other call that waits for an index to be ready
+raise `IndexTerminatedError` when the index reports state `Failed`, as they
+already did for `Terminating` and `Disabled`. `10.x` kept polling a failed index
+until the timeout ran out, and with no timeout it never returned. A state this SDK
+doesn't know still keeps the wait going. An index the server reports as `Disabled`
+but ready is returned as reported.
+
 (v11-namespace-count)=
 ### A namespace listing may not report a count
 

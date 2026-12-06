@@ -296,6 +296,9 @@ def require_semantic_text_keys(index: IndexModel, schema: Any) -> None:
         )
 
 
+_TERMINAL_STATES = ("Failed", "Terminating", "Disabled")
+
+
 def validate_wait_timeout(timeout: int | None) -> None:
     """Reject a ``timeout`` that is neither ``None``, ``-1`` nor non-negative.
 
@@ -339,7 +342,9 @@ def poll_index_until_ready(
 
     Raises:
         IndexInitFailedError: If the index enters ``InitializationFailed`` state.
-        IndexTerminatedError: If the index enters ``Terminating`` or ``Disabled`` state.
+        IndexTerminatedError: If the index enters ``Failed``, ``Terminating`` or
+            ``Disabled`` state while not ready. The server can report a
+            ``Disabled`` index as ready, and such an index is returned as is.
         PineconeTimeoutError: If *timeout* seconds elapse without becoming ready.
     """
     from pinecone.errors.exceptions import (
@@ -355,7 +360,7 @@ def poll_index_until_ready(
             return idx
         if idx.status.state == "InitializationFailed":
             raise IndexInitFailedError(name)
-        if idx.status.state in ("Terminating", "Disabled"):
+        if idx.status.state in _TERMINAL_STATES:
             raise IndexTerminatedError(name, idx.status.state)
         if timeout is not None:
             elapsed = time.monotonic() - start
@@ -386,7 +391,9 @@ async def async_poll_index_until_ready(
 
     Raises:
         IndexInitFailedError: If the index enters ``InitializationFailed`` state.
-        IndexTerminatedError: If the index enters ``Terminating`` or ``Disabled`` state.
+        IndexTerminatedError: If the index enters ``Failed``, ``Terminating`` or
+            ``Disabled`` state while not ready. The server can report a
+            ``Disabled`` index as ready, and such an index is returned as is.
         PineconeTimeoutError: If *timeout* seconds elapse without becoming ready.
     """
     from pinecone.errors.exceptions import (
@@ -402,7 +409,7 @@ async def async_poll_index_until_ready(
             return idx
         if idx.status.state == "InitializationFailed":
             raise IndexInitFailedError(name)
-        if idx.status.state in ("Terminating", "Disabled"):
+        if idx.status.state in _TERMINAL_STATES:
             raise IndexTerminatedError(name, idx.status.state)
         if timeout is not None:
             elapsed = time.monotonic() - start

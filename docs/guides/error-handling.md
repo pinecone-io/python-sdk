@@ -44,7 +44,7 @@ PineconeError
 ├── PineconeTimeoutError          # also a built-in TimeoutError
 ├── ResponseParsingError          # the answer arrived and could not be decoded
 ├── IndexInitFailedError          # a polled index entered InitializationFailed
-└── IndexTerminatedError          # a polled index entered Terminating or Disabled
+└── IndexTerminatedError          # a polled index entered Failed, Terminating or Disabled
 ```
 
 Three of these multiply inherit from a Python built-in, which changes what your

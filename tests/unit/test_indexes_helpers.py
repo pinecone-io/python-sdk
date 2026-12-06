@@ -203,3 +203,52 @@ async def test_async_poll_index_until_ready_still_raises_on_initialization_faile
     describe_fn = AsyncMock(return_value=_make_index("InitializationFailed"))
     with pytest.raises(IndexInitFailedError):
         await async_poll_index_until_ready(describe_fn, "test-index", timeout=10)
+
+
+def test_poll_index_until_ready_raises_on_failed() -> None:
+    describe_fn = MagicMock(return_value=_make_index("Failed"))
+    with pytest.raises(IndexTerminatedError) as exc_info:
+        poll_index_until_ready(describe_fn, "test-index", timeout=None)
+    assert exc_info.value.state == "Failed"
+    assert describe_fn.call_count == 1
+
+
+async def test_async_poll_index_until_ready_raises_on_failed() -> None:
+    describe_fn = AsyncMock(return_value=_make_index("Failed"))
+    with pytest.raises(IndexTerminatedError) as exc_info:
+        await async_poll_index_until_ready(describe_fn, "test-index", timeout=None)
+    assert exc_info.value.state == "Failed"
+    assert describe_fn.await_count == 1
+
+
+def test_poll_index_until_ready_keeps_polling_unknown_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("pinecone._internal.indexes_helpers.time.sleep", lambda *_: None)
+    describe_fn = MagicMock(
+        side_effect=[_make_index("Rebalancing"), _make_index("Ready", ready=True)]
+    )
+    result = poll_index_until_ready(describe_fn, "test-index", timeout=None)
+    assert result.status.state == "Ready"
+    assert describe_fn.call_count == 2
+
+
+def test_poll_index_until_ready_returns_disabled_reported_ready() -> None:
+    describe_fn = MagicMock(return_value=_make_index("Disabled", ready=True))
+    result = poll_index_until_ready(describe_fn, "test-index", timeout=None)
+    assert result.status.state == "Disabled"
+
+
+async def test_async_poll_index_until_ready_keeps_polling_unknown_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _no_sleep(*_: object) -> None:
+        return None
+
+    monkeypatch.setattr("pinecone._internal.indexes_helpers.asyncio.sleep", _no_sleep)
+    describe_fn = AsyncMock(
+        side_effect=[_make_index("Rebalancing"), _make_index("Ready", ready=True)]
+    )
+    result = await async_poll_index_until_ready(describe_fn, "test-index", timeout=None)
+    assert result.status.state == "Ready"
+    assert describe_fn.await_count == 2
