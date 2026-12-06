@@ -1,0 +1,10 @@
+extends: existence
+message: "Don't quote a server limit ('%s'). Name the constraint and the error it raises; the number will change."
+level: error
+ignorecase: false
+tokens:
+  - '\d+(\.\d+)?\s?(KB|MB|GB|KiB|MiB|GiB)'
+  - '\d[\d,]*\s(records|vectors|documents|items|IDs|ids|queries|requests) per (request|call|batch)'
+  - '\d[\d,]*\s?(requests|queries|reads|writes|operations|calls) (per|a|an) (second|minute|hour)'
+  - '\d[\d,]*\s?(RPS|QPS)'
+  - '[Tt]akes about (a|one|\d+) (second|minute)s?'

@@ -1,0 +1,15 @@
+extends: existence
+message: "'%s' describes server internals. Say what the SDK does or what the caller sees instead."
+level: warning
+ignorecase: true
+tokens:
+  - 'back-?end'
+  - 'back end'
+  - '(API )?gateway'
+  - 'pinecone-db'
+  - 'feature[- ]flag(s|ged)?'
+  - '(server|backend|API) bugs?'
+  - 'known (issue|bug)s?'
+  - 'additionalProperties'
+  - 'deny_unknown_fields'
+  - 'x-enum'

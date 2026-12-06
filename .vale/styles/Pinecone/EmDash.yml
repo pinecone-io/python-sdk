@@ -1,0 +1,6 @@
+extends: existence
+message: "Avoid the em dash. End the sentence or use a comma."
+level: suggestion
+nonword: true
+tokens:
+  - '—'

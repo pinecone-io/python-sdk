@@ -1,0 +1,6 @@
+extends: occurrence
+message: "This paragraph has more than 3 sentences. Split it, or turn the parallel points into a bulleted list."
+level: warning
+scope: paragraph
+max: 3
+token: '[^\s.!?][^.!?]*?(?<!\b(?:e\.g|i\.e|etc|vs|approx|cf))[.!?]+(?=\s|$)'

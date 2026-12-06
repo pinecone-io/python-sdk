@@ -1,0 +1,9 @@
+extends: existence
+message: "Name the SDK's exception class instead of the HTTP status ('%s')."
+level: warning
+ignorecase: true
+tokens:
+  - '(HTTP|status|status code)\s?[45]\d\d'
+  - '[45]\d\d (Bad Request|Unauthorized|Payment Required|Forbidden|Not Found|Conflict|Precondition Failed|Payload Too Large|Too Many Requests|Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)'
+  - '(a|an|the) [45]\d\d (error|response|status)'
+  - '(returns|raises|gets|receives|sees) (a |an )?[45]\d\d'

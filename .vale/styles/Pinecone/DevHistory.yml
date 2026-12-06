@@ -1,0 +1,8 @@
+extends: existence
+message: "'%s' describes the branch's history. Describe the current state, or the change since the last release."
+level: error
+ignorecase: true
+tokens:
+  - '(re-added|readded|reintroduced|re-introduced|brought back) as'
+  - '(is|are|was|were|has been|have been) (re-added|readded|reintroduced|re-introduced|brought back)'
+  - 'was removed and (is )?now'

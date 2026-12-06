@@ -83,3 +83,25 @@ documented objects share stays unresolved: qualify it, for example
 public name never goes in `nitpick_ignore`; give it a reference entry instead.
 Once the remaining docstring warnings are fixed, set `nitpicky = True` so CI
 enforces this.
+
+## Prose lint (Vale)
+
+CI runs [Vale](https://vale.sh) over these docs, the top-level `README.md` and
+the public docstrings in `pinecone/`. The rules, and why each exists, are in
+`.vale/styles/Pinecone/README.md`. Only error-level alerts fail the build;
+warnings show in the log.
+
+Install Vale once (`brew install vale`, or a release binary from
+https://github.com/vale-cli/vale/releases), then from the repo root:
+
+```bash
+vale --minAlertLevel=warning README.md docs   # errors and warnings
+vale --minAlertLevel=suggestion docs          # everything
+python scripts/lint_docstrings.py             # public docstrings in pinecone/
+```
+
+`lint_docstrings.py` copies each public docstring into a temporary `.rst` file,
+runs Vale on it and reports alerts at the docstring's `file:line`. To exempt one
+docstring from a rule, put `# docs-lint: allow ServerLimits` on or directly above
+its `def` or `class` line. In Markdown, wrap the passage in
+`<!-- vale Pinecone.ServerLimits = NO -->` and `<!-- vale Pinecone.ServerLimits = YES -->`.

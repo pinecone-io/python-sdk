@@ -1,0 +1,11 @@
+extends: existence
+message: "'%s' guesses. Document what the SDK does and what the caller can observe."
+level: warning
+ignorecase: true
+tokens:
+  - 'probably'
+  - 'presumably'
+  - 'we (think|believe|suspect|assume)'
+  - 'it (seems|appears)( that)?'
+  - 'seems to( be)?'
+  - 'appears to be'

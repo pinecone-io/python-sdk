@@ -55,6 +55,43 @@ jobs:
         run: uv run --no-sync ruff format --check
 
   # ---------------------------------------------------------------------------
+  # Prose lint (Vale)
+  #
+  # Rules and why each exists: .vale/styles/Pinecone/README.md. Only
+  # error-level alerts fail the job; warnings are printed for the reviewer.
+  # Vale is a single Go binary, pinned by version and SHA-256 (the value in the
+  # release's vale_<version>_checksums.txt). To bump it, change both.
+  # ---------------------------------------------------------------------------
+  prose-lint:
+    name: Prose lint (Vale)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      VALE_VERSION: "3.30.0"
+      VALE_SHA256: "7405d6da97dc2484650a96fefad003f844ff968def2d7a816e6953f001ab4819"
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+
+      - name: Install Vale
+        run: |
+          set -euo pipefail
+          tarball="vale_${VALE_VERSION}_Linux_64-bit.tar.gz"
+          curl -fsSL -o "${RUNNER_TEMP}/${tarball}" \
+            "https://github.com/vale-cli/vale/releases/download/v${VALE_VERSION}/${tarball}"
+          echo "${VALE_SHA256}  ${RUNNER_TEMP}/${tarball}" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/vale"
+          tar -xzf "${RUNNER_TEMP}/${tarball}" -C "${RUNNER_TEMP}/vale" vale
+          echo "${RUNNER_TEMP}/vale" >> "$GITHUB_PATH"
+
+      - name: Vale on docs/ and README.md
+        run: vale --minAlertLevel=warning README.md docs
+
+      # Standard library only, so the runner's python3 is enough.
+      - name: Vale on public docstrings in pinecone/
+        if: success() || failure()
+        run: python3 scripts/lint_docstrings.py
+
+  # ---------------------------------------------------------------------------
   # Python type check
   # ---------------------------------------------------------------------------
   typecheck:
