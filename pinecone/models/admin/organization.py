@@ -33,10 +33,11 @@ class OrganizationModel(StructDictMixin, Struct, kw_only=True):
         support_tier (str): Support tier for the organization, such as
             ``"developer"`` or ``"enterprise"``.
 
-    API version 2026-10 lowercases ``plan``, ``payment_status`` and
-    ``support_tier`` (``"Standard"`` is now ``"standard"``) and adds new
-    values. The SDK passes them through unchanged, so compare against the
-    lowercase names, and expect values not listed here.
+    The server reports ``plan``, ``payment_status`` and ``support_tier`` in
+    lowercase (``"standard"``, not ``"Standard"``), as it did under API
+    version 2026-07; earlier SDK docs showed them capitalized. The SDK passes
+    them through unchanged, so compare against the lowercase names, and
+    expect values not listed here.
 
     Examples:
         >>> from pinecone import Admin

@@ -22,8 +22,6 @@ that breaks follows a few patterns:
 
 - Reading `read_capacity.dedicated.manual.replicas` on an index that autoscales.
   `manual` is `None` there, so the read raises `AttributeError`.
-- Comparing an organization's `plan`, `payment_status`, or `support_tier` with a
-  capitalized value such as `"Standard"`. `2026-10` reports them in lowercase.
 - Treating `ListNamespacesResponse.total_count` as always a number. It is `None`
   when the server doesn't report a count.
 - Passing a `Decimal`, `bytes`, or `timedelta` value to `documents.update` or in a
@@ -313,33 +311,6 @@ with `create_for_model`, where `10.x` raised `AttributeError`.
 TODO(doc-mig): what `modality` reads (`"text"` when `modalities` includes it,
 otherwise its only entry, otherwise `None`), that it emits no warning, and a
 before/after snippet.
-
-(v11-org-values)=
-### Organization values are lowercase
-
-`2026-10` reports an organization's `plan`, `payment_status`, and `support_tier` in
-lowercase, and adds values `2026-07` didn't have. The SDK passes them through as
-the server sends them.
-
-**Before: `10.x`**
-
-```python
-from pinecone import Admin
-
-admin = Admin(client_id="your-client-id", client_secret="your-client-secret")
-org = admin.organizations.describe(organization_id="org-abc123")
-on_standard = org.plan == "Standard"  # always False under 2026-10
-```
-
-**After: `11.0.0`**
-
-```python
-on_standard = org.plan == "standard"
-past_due = org.payment_status == "past_due"
-```
-
-Nothing raises: a comparison with the capitalized value is just `False`. Expect
-values other than the ones you check for.
 
 (v11-namespace-count)=
 ### A namespace listing may not report a count
@@ -828,3 +799,26 @@ Everything here still works in `11.0.0`. A later major version removes it.
 | `ScalingConfigManual.shards` (`read_capacity.dedicated.manual.shards`) | `ReadCapacityDedicatedConfig.shards` | Works, no warning. Filled from `dedicated.shards` |
 | `ModelInfo.modality` | `ModelInfo.modalities` | TODO(doc-mig) |
 | `ApiError.error_code` | `ApiError.code` | Works, no warning. Reads and sets `code`; constructors take `code=` or `error_code=` |
+
+(v11-docs-corrections)=
+## Docs corrections
+
+(v11-org-values)=
+### Organization values are lowercase
+
+The server reports an organization's `plan`, `payment_status`, and `support_tier`
+in lowercase, under `2026-10` and under `2026-07` alike, with the same set of
+values. The `10.x` docs and the `2026-07` spec showed them capitalized, so code
+that compares with a value such as `"Standard"` was never `True`. No `11.0.0`
+behavior changed here: the SDK passes the values through as the server sends them.
+
+```python
+from pinecone import Admin
+
+admin = Admin(client_id="your-client-id", client_secret="your-client-secret")
+org = admin.organizations.describe(organization_id="org-abc123")
+on_standard = org.plan == "standard"
+past_due = org.payment_status == "past_due"
+```
+
+Expect values other than the ones you check for.
