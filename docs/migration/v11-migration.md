@@ -596,6 +596,16 @@ pc.indexes.create_for_model(
 )
 ```
 
+(v11-grpc-none-metadata)=
+### `None` in gRPC metadata is rejected
+
+Over gRPC, `10.x` dropped a metadata key whose value is `None` from `upsert` and from
+`update(set_metadata=...)` and reported success. `11.0.0` sends the `None` you wrote,
+and the server rejects the request with the 400 `ApiError` REST already raised:
+"Metadata value must be a string, number, boolean or list of strings, got 'null'".
+Leave the key out instead of setting it to `None`. Arguments you leave unset, such as
+`metadata` or `set_metadata`, are not sent on either transport.
+
 (v11-closed-clients)=
 ### A closed client stays closed
 

@@ -74,10 +74,9 @@ def _validate_metadata(metadata: dict[str, Any]) -> None:
     nested object, or a list with a non-string in it, is a 400 — and on a batch upsert it is a
     400 for the whole batch, which is what makes the scan worth its cost.
 
-    ``None`` is deliberately accepted. The server *strips* null metadata values on write rather
-    than refusing them (``NullHandling::Strip``, ``pc-utils/src/prost_util.rs:75-126``), so a
-    caller passing ``{"tag": None}`` has been silently dropping that key all along; raising here
-    would break working code.
+    A ``None`` the caller writes as a metadata value passes this check and is sent as a null,
+    on REST and gRPC alike, and the server rejects it with a 400. The SDK never adds one itself:
+    an argument left unset is left out of the request.
 
     ``tuple``, ``set`` and ``frozenset`` are validated alongside ``list`` because msgspec encodes
     all four to a JSON array, so all four reach the server as a list and are judged by the same

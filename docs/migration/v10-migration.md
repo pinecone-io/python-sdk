@@ -1135,19 +1135,12 @@ If you were relying on a server 400 to find bad rows, you now get a
 both. The check runs on every input form `upsert()` accepts, including the
 gRPC path.
 
-A `None` value is accepted, not rejected. The server strips null metadata
-values on write rather than refusing them, so this has always silently
-dropped the key rather than storing it:
-
-```python
-idx.upsert(vectors=[("id-1", [0.1, 0.2], {"tag": None})])  # no error
-```
-
-This now holds on both transports. The gRPC transport used to encode a
-`None` metadata value in a way the server refused with a 400, so the same
-upsert succeeded over REST and failed over gRPC; now both sides silently drop
-the key. `None` inside a filter is still sent through on both transports and
-rejected by the server. An empty list and an empty string are also accepted.
+A `None` value you write passes this check and is sent to the server, which
+rejects it with a 400. The SDK sends only the `None` values you write; an
+argument you leave unset is not sent. In `10.x` the gRPC transport dropped the
+key instead and reported success; `11.0.0` sends it on both transports (see
+{doc}`/migration/v11-migration`). `None` inside a filter is rejected by the
+server the same way. An empty list and an empty string are accepted.
 
 Metadata keys may not begin with `$`, which is reserved for filter operators.
 The server rejects a `$`-prefixed key; the SDK doesn't check key names

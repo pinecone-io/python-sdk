@@ -1247,6 +1247,9 @@ class AsyncIndex:
                 given, if *filter* is combined with *values* or *sparse_values*, if
                 *filter* is empty, or if *id* is not a legal vector ID. Raised before
                 any request is sent.
+            :exc:`ApiError`: With ``status_code`` 400 if a *set_metadata* value you pass
+                is ``None``, which is not a metadata value. To keep a key as it is, leave
+                it out of *set_metadata*.
 
         Examples:
             Replacing one vector's values, truncated here to three floats:
