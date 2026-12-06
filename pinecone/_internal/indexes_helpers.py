@@ -375,7 +375,9 @@ def poll_index_until_ready(
         poll_interval: Seconds between successive polls.
 
     Returns:
-        The :class:`IndexModel` once its status is ready.
+        The :class:`IndexModel` once its status is ready. Readiness is
+        ``status.ready`` only; ``read_capacity.status.state`` is not
+        checked, so dedicated read capacity may still be provisioning.
 
     Raises:
         IndexInitFailedError: If the index enters ``InitializationFailed`` state.
@@ -420,7 +422,9 @@ async def async_poll_index_until_ready(
         poll_interval: Seconds between successive polls.
 
     Returns:
-        The :class:`IndexModel` once its status is ready.
+        The :class:`IndexModel` once its status is ready. Readiness is
+        ``status.ready`` only; ``read_capacity.status.state`` is not
+        checked, so dedicated read capacity may still be provisioning.
 
     Raises:
         IndexInitFailedError: If the index enters ``InitializationFailed`` state.

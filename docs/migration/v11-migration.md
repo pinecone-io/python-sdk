@@ -662,7 +662,9 @@ The API returns errors under the `2026-10` rules. A read capacity change made wh
 another is still being applied, including the provisioning right after create,
 fails with error code `ABORTED`. Under `2026-07` the same case was refused as
 forbidden, so it now raises `ConflictError` where `10.x` raised `ForbiddenError`. The SDK
-doesn't retry a `ConflictError`.
+doesn't retry a `ConflictError`. `create` stops waiting once the index is ready, which
+can come before its dedicated read capacity is: `read_capacity.status.state` is still
+`"Migrating"` or `"Scaling"` until it is.
 
 **Before: `10.x`**
 

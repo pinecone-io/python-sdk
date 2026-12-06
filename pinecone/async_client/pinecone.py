@@ -560,6 +560,13 @@ class AsyncPinecone:
             timeout (int | None): Seconds to wait for readiness. ``None`` (default)
                 blocks up to 300 s. ``-1`` returns a :class:`CreateIndexFromBackupResponse`
                 immediately (contains ``restore_job_id`` and ``index_id``) without polling.
+                Waiting ends on ``status.ready``, not on read capacity:
+                dedicated read capacity can still be provisioning
+                (``read_capacity.status.state`` ``"Migrating"`` or
+                ``"Scaling"``), and a
+                :meth:`~pinecone.async_client.indexes.AsyncIndexes.configure`
+                that changes read capacity before it reaches ``"Ready"`` raises
+                :exc:`~pinecone.errors.exceptions.ConflictError`.
 
         Returns:
             A :class:`CreateIndexFromBackupResponse` when *timeout* is ``-1`` (contains

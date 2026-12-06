@@ -473,6 +473,12 @@ class Indexes:
                 returns immediately without waiting, and a positive number
                 waits up to that many seconds. Any other negative value
                 raises :exc:`PineconeValueError` before a request is sent.
+                Waiting ends on ``status.ready``, not on read capacity:
+                dedicated read capacity can still be provisioning
+                (``read_capacity.status.state`` ``"Migrating"`` or
+                ``"Scaling"``), and a :meth:`configure` that changes read
+                capacity before it reaches ``"Ready"`` raises
+                :exc:`~pinecone.errors.exceptions.ConflictError`.
             spec: **Deprecated.** A
                 :class:`~pinecone.models.indexes.specs.ServerlessSpec`,
                 :class:`~pinecone.models.indexes.specs.PodSpec`,
@@ -745,6 +751,12 @@ class Indexes:
                 returns immediately without waiting, and a positive number
                 waits up to that many seconds. Any other negative value
                 raises :exc:`PineconeValueError` before a request is sent.
+                Waiting ends on ``status.ready``, not on read capacity:
+                dedicated read capacity can still be provisioning
+                (``read_capacity.status.state`` ``"Migrating"`` or
+                ``"Scaling"``), and a :meth:`configure` that changes read
+                capacity before it reaches ``"Ready"`` raises
+                :exc:`~pinecone.errors.exceptions.ConflictError`.
 
         Returns:
             :class:`IndexModel` describing the created index, ready unless
