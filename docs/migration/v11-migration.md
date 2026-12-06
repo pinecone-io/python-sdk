@@ -563,7 +563,7 @@ gRPC metadata, or when `ssl_ca_certs` holds no certificate.
 The timeout is the change most likely to show. A `timeout` you set on `Pinecone`
 now applies to each gRPC call. `10.x` gave every gRPC call 20 seconds, so a short
 control-plane timeout can now cut off a large gRPC upsert or query with
-`DEADLINE_EXCEEDED`. A per-call `timeout=` can't lengthen it: the channel keeps
+`PineconeTimeoutError`. A per-call `timeout=` can't lengthen it: the channel keeps
 the client's deadline, and the shorter of the two applies. Leave `timeout` unset
 on the client you take a gRPC index from, and the index keeps 20 seconds.
 
