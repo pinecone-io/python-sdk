@@ -460,7 +460,8 @@ class Indexes:
                 :class:`~pinecone.models.indexes.read_capacity.ReadCapacityParams`
                 types the keys. A 2026-07 ``manual.shards`` still works: it is
                 deprecated and sent as ``dedicated.shards``, which wins when
-                both are given.
+                both are given. A ``manual`` block without ``scaling`` is sent
+                with ``"scaling": "Manual"``.
             deletion_protection: ``"enabled"`` to block :meth:`delete` on
                 this index until it's set back to ``"disabled"`` (the
                 default).
@@ -882,7 +883,8 @@ class Indexes:
                 ``Auto`` bounds included. Applies to managed and BYOC
                 indexes. :class:`~pinecone.models.indexes.read_capacity.ReadCapacityParams`
                 types the keys. A 2026-07 ``manual.shards`` is deprecated and
-                sent as ``dedicated.shards``.
+                sent as ``dedicated.shards``. A ``manual`` block without
+                ``scaling`` is sent with ``"scaling": "Manual"``.
             deletion_protection: ``"enabled"`` to block :meth:`delete` on
                 this index, ``"disabled"`` to allow it again.
             tags: Tag updates, merged into the index's existing tags. Set a

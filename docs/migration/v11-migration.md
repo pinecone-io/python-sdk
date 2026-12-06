@@ -350,6 +350,9 @@ warning says so, so a block copied from an older describe response can't undo a
 shard change. On `configure`, a `manual` block that held only `shards` is dropped
 along with its `"scaling": "Manual"`, which keeps the index's current scaling.
 
+A `manual` block sent without `scaling` is now sent with `"scaling": "Manual"`.
+`10.x` sent it unchanged, and the server rejected it with a 400.
+
 On describe, `dedicated.shards` holds the count. `manual.shards` still reads the
 same number for a manually scaled index, with no warning. An autoscaled index has
 no `manual` block, so read `dedicated.shards` there. `ScalingConfigManual.shards`

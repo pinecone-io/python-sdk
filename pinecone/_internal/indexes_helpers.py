@@ -109,6 +109,10 @@ def hoist_legacy_manual_shards(
 ) -> dict[str, Any] | None:
     """Send a 2026-07 ``dedicated.manual.shards`` as the 2026-10 ``dedicated.shards``.
 
+    A ``manual`` block without ``scaling`` (and without an ``auto`` block) is
+    sent with ``"scaling": "Manual"``: 2026-10 rejects a scaling block sent
+    without ``scaling``, and ``manual`` can only mean one value.
+
     ``dedicated.shards`` wins when both are set, so a block copied from describe
     cannot undo a shard change (Go v8 does the same). A ``manual`` block that
     only carried the shard count is dropped, because 2026-10 rejects a block
@@ -123,19 +127,25 @@ def hoist_legacy_manual_shards(
         return None
     if not isinstance(read_capacity, dict):
         return cast("dict[str, Any]", read_capacity)
-    dedicated = read_capacity.get("dedicated")
+    result = dict(read_capacity)
+    dedicated = result.get("dedicated")
     if not isinstance(dedicated, dict):
-        return read_capacity
+        return result
     manual = dedicated.get("manual")
-    if not isinstance(manual, dict) or "shards" not in manual:
-        return read_capacity
+    if not isinstance(manual, dict):
+        return result
+    new_dedicated = dict(dedicated)
+    result["dedicated"] = new_dedicated
+    if "scaling" not in new_dedicated and new_dedicated.get("auto") is None:
+        new_dedicated["scaling"] = "Manual"
+    if "shards" not in manual:
+        return result
 
     warnings.warn(
-        _legacy_manual_shards_warning(manual["shards"], dedicated.get("shards")),
+        _legacy_manual_shards_warning(manual["shards"], new_dedicated.get("shards")),
         DeprecationWarning,
         stacklevel=stacklevel,
     )
-    new_dedicated = dict(dedicated)
     remaining = {key: value for key, value in manual.items() if key != "shards"}
     if new_dedicated.get("shards") is None and manual["shards"] is not None:
         new_dedicated["shards"] = manual["shards"]
@@ -145,7 +155,7 @@ def hoist_legacy_manual_shards(
         del new_dedicated["manual"]
         if patch and new_dedicated.get("scaling") == "Manual":
             del new_dedicated["scaling"]
-    return {**read_capacity, "dedicated": new_dedicated}
+    return result
 
 
 def validate_read_capacity(read_capacity: dict[str, Any]) -> None:

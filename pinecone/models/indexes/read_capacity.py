@@ -228,7 +228,8 @@ class ReadCapacityDedicatedParams(TypedDict, total=False):
 
     ``scaling`` and its block always go together: ``"Manual"`` with
     ``manual``, ``"Auto"`` with ``auto``. The server rejects either one sent
-    alone, and a block that doesn't match ``scaling``.
+    alone, and a block that doesn't match ``scaling``. The SDK sends a
+    ``manual`` block without ``scaling`` with ``"scaling": "Manual"``.
 
     Attributes:
         node_type (str): ``"b1"``, or ``"t1"`` for more processing power and
