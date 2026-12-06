@@ -461,3 +461,36 @@ async def async_poll_index_until_ready(
             if elapsed >= timeout:
                 raise PineconeTimeoutError(f"Index '{name}' not ready after {timeout}s")
         await asyncio.sleep(poll_sleep_seconds(poll_interval, timeout, start))
+
+
+_INCOMPATIBLE_REASON = "RESOURCE_INCOMPATIBLE_WITH_API_VERSION"
+
+
+def pass_host_hint(name: str, exc: Exception) -> Exception:
+    """Return *exc*, or for an index this SDK can't describe, the same 412 with
+    a message that tells the caller to open the index by host.
+
+    Opening by name looks up the host through describe, which refuses an index
+    whose saved settings this SDK can't represent, and its list entry carries no
+    host. The data plane still serves the index, so the host from the Pinecone
+    console opens it.
+    """
+    from pinecone.errors.exceptions import FailedPreconditionError
+
+    if not isinstance(exc, FailedPreconditionError) or exc.reason != _INCOMPATIBLE_REASON:
+        return exc
+    return FailedPreconditionError(
+        message=(
+            f"{exc.message} This SDK can't read the configuration of index "
+            f"{name!r} because settings saved on the index are incompatible with "
+            "it. Open the index with pc.index(host=...), using the host shown in "
+            "the Pinecone console."
+        ),
+        status_code=exc.status_code,
+        body=exc.body,
+        reason=exc.reason,
+        headers=exc.headers,
+        code=exc.code,
+        request_id=exc.request_id,
+        details=exc.details,
+    )

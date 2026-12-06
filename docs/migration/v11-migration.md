@@ -737,6 +737,15 @@ often `search`, `search_records`, `upsert_records`, and the import methods retry
 Those methods retry connection errors and timeouts too, so `max_retries`
 multiplies their per-call timeout.
 
+(v11-open-by-host)=
+### Opening an incompatible index by name says to pass `host=`
+
+`pc.index(name=...)` on an index that `2026-10` can't describe still raises
+`FailedPreconditionError` with reason `RESOURCE_INCOMPATIBLE_WITH_API_VERSION`.
+Its message now says that settings saved on the index are incompatible with this
+SDK and that `pc.index(host=...)` still opens it, with the host from the Pinecone
+console. The class, `reason`, and `details` are unchanged. See [Incompatible resources](incompatible-resources.md).
+
 (v11-http-host)=
 ### A configured gRPC scheme applies to the whole gRPC index
 

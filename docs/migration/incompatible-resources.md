@@ -11,7 +11,12 @@ responses leave them out. This SDK reports them separately:
   `IncompatibleResourceWarning`, once per resource type per process;
 - describing or changing such a resource raises `FailedPreconditionError`
   with reason `RESOURCE_INCOMPATIBLE_WITH_API_VERSION`. Deleting it still
-  works.
+  works;
+- opening such an index by name, `pc.index(name=...)`, raises the same error,
+  because the SDK looks up the host through describe and the list entry has
+  no host. The data plane still serves the index, so open it with
+  `pc.index(host=...)`, taking the host from the Pinecone console. Opening by
+  host is good practice anyway, because it skips the describe round trip.
 
 Listing never raises because of these resources. Code that walks a list to
 act on every resource, such as a bulk delete, should check `.incompatible`,

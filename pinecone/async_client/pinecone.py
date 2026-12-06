@@ -14,10 +14,14 @@ from pinecone._internal.index_migration import (
     reject_new_only_configure_kwargs,
     reject_new_only_create_kwargs,
 )
-from pinecone._internal.indexes_helpers import IndexKwargs, async_poll_index_until_ready
+from pinecone._internal.indexes_helpers import (
+    IndexKwargs,
+    async_poll_index_until_ready,
+    pass_host_hint,
+)
 from pinecone._internal.keyword_only import keyword_only_methods, unexpected_keywords_error
 from pinecone._internal.validation import require_non_empty
-from pinecone.errors.exceptions import ValidationError
+from pinecone.errors.exceptions import FailedPreconditionError, ValidationError
 from pinecone.models.indexes.list import IndexList
 
 if TYPE_CHECKING:
@@ -1385,6 +1389,8 @@ class AsyncPinecone:
 
         Raises:
             ValidationError: If neither *name* nor *host* is provided.
+            FailedPreconditionError: If this API version cannot describe the
+                index named *name*; the message says to pass ``host=``.
         """
         if host:
             return host
@@ -1394,7 +1400,13 @@ class AsyncPinecone:
             if cached_host:
                 return cached_host
 
-            desc = await self.indexes.describe(name)
+            try:
+                desc = await self.indexes.describe(name)
+            except FailedPreconditionError as exc:
+                hinted = pass_host_hint(name, exc)
+                if hinted is exc:
+                    raise
+                raise hinted from exc
             if desc.host is None:
                 raise ValidationError(
                     f"Index {name!r} does not yet have a host assigned — "
@@ -1440,6 +1452,10 @@ class AsyncPinecone:
                 initializing, so wait for its status to reach ``Ready``.
             :exc:`~pinecone.errors.NotFoundError`: If *name* names no index in this
                 project.
+            :exc:`~pinecone.errors.FailedPreconditionError`: If this API version
+                cannot describe the index *name* names (``reason``
+                ``RESOURCE_INCOMPATIBLE_WITH_API_VERSION``). The data plane still
+                serves it: pass its ``host=`` instead of its name.
 
         Examples:
 
