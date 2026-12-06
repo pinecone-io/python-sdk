@@ -913,7 +913,10 @@ class GrpcIndex:
         Returns:
             :class:`~pinecone.models.vectors.responses.QueryResponse` with ``matches``
             (ordered from most to least similar, each carrying ``id`` and ``score``),
-            ``namespace``, and ``usage``.
+            ``namespace``, and ``usage``. Numbers read back differently than on
+            REST: integer metadata comes back as ``float`` (``3`` reads ``3.0``),
+            and dense ``values`` are the stored float32 widened to ``float``
+            (``0.1`` reads ``0.10000000149011612``).
 
         Raises:
             :exc:`PineconeValueError`: If *top_k* is not positive or exceeds the
@@ -1157,7 +1160,10 @@ class GrpcIndex:
             :class:`~pinecone.models.vectors.responses.FetchResponse` with ``vectors``,
             a map of ID to :class:`~pinecone.models.vectors.vector.Vector` holding values
             and metadata as stored, plus ``namespace`` and ``usage``. IDs the namespace
-            does not hold are absent from the map rather than raising.
+            does not hold are absent from the map rather than raising. Numbers read
+            back differently than on REST: integer metadata comes back as ``float``
+            (``3`` reads ``3.0``), and dense ``values`` are the stored float32
+            widened to ``float`` (``0.1`` reads ``0.10000000149011612``).
 
         Raises:
             :exc:`PineconeValueError`: If *ids* is empty or holds an ID that is empty,

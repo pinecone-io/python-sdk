@@ -98,6 +98,13 @@ for match in results.matches:
 `describe_import`, `cancel_import`, `list_imports`, `list_imports_paginated`) are also on
 `GrpcIndex`, but they go over REST because the gRPC API has no equivalent.
 
+Numbers read back by `fetch` and `query` can differ in type and precision from what
+the HTTP `Index` returns for the same record. gRPC carries metadata numbers as doubles,
+so integer metadata comes back as `float`: a stored `3` reads `3.0`. Dense `values` are
+the stored float32 widened to a Python `float`, so `0.1` reads `0.10000000149011612`.
+Compare values with a tolerance, and convert metadata with `int()` where you need an
+integer.
+
 ## Retries and timeouts
 
 [Retries and Resilience](retries.md#transport-differences) compares the two transports.
