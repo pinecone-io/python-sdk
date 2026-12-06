@@ -74,6 +74,7 @@ _STREAM_TIMEOUT_FLOOR_SECONDS = 300.0
 # Checked client-side because the backend answers an unparseable filter with a
 # 400 that does not enumerate what it would have accepted.
 _VALID_OPERATION_TYPES = ("upload_file", "upsert_file", "update_file_metadata", "delete_file")
+_OPERATION_DONE_STATUSES = ("Completed",)
 _VALID_OPERATION_STATUSES = ("Processing", "Completed", "Failed")
 
 # Statuses that mean delete() will never see the 404 it polls for: the
@@ -1001,10 +1002,11 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
     ) -> OperationModel:
         """Poll :meth:`describe_operation` until the operation is done.
 
-        Returns the terminal :class:`OperationModel`. Raises
-        :exc:`PineconeError` when the operation reports ``"Failed"``, quoting
-        the server's ``error_message`` verbatim, and
-        :exc:`PineconeTimeoutError` when *timeout* elapses first.
+        Returns the :class:`OperationModel` once it reports ``"Completed"``.
+        Raises :exc:`PineconeError` when the operation reports ``"Failed"``,
+        quoting the server's ``error_message`` verbatim, and
+        :exc:`PineconeTimeoutError` when *timeout* elapses first. Any other
+        status, including one this SDK does not know, keeps the wait going.
         """
         start = time.monotonic()
         while True:
@@ -1012,9 +1014,9 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
                 assistant_name=assistant_name, operation_id=operation_id
             )
 
-            if operation.status != "Processing":
-                if operation.status == "Failed":
-                    raise PineconeError(_operation_failure_message(action, file_id, operation))
+            if operation.status == "Failed":
+                raise PineconeError(_operation_failure_message(action, file_id, operation))
+            if operation.status in _OPERATION_DONE_STATUSES:
                 return operation
 
             if timeout is not None:

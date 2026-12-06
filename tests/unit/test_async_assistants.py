@@ -2051,17 +2051,16 @@ async def test_async_upload_file_with_metadata_and_file_id(
 
     The 202 and poll bodies here are the *minimal* ``2026-04`` operation shape,
     so this doubles as the backward-compatibility case: a server that omits
-    ``operation_type``/``file_id`` and reports the older ``"Succeeded"``
-    terminal status must still be understood.
+    ``operation_type``/``file_id`` must still be understood.
     """
     respx.get(f"{BASE_URL}/assistant/assistants/test-assistant").mock(
         return_value=httpx.Response(200, json=make_assistant_response()),
     )
     upsert_route = respx.put(f"{DATA_PLANE_URL}/files/test-assistant/custom-file-id").mock(
-        return_value=httpx.Response(202, json=make_operation_response(status="Succeeded")),
+        return_value=httpx.Response(202, json=make_operation_response(status="Completed")),
     )
     respx.get(f"{DATA_PLANE_URL}/operations/test-assistant/op-abc123").mock(
-        return_value=httpx.Response(200, json=make_operation_response(status="Succeeded")),
+        return_value=httpx.Response(200, json=make_operation_response(status="Completed")),
     )
     respx.get(f"{DATA_PLANE_URL}/files/test-assistant/custom-file-id").mock(
         return_value=httpx.Response(

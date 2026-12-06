@@ -402,7 +402,7 @@ def make_operation_response(**overrides: Any) -> dict[str, Any]:
     """
     base: dict[str, Any] = {
         "id": "op-abc123",
-        "status": "Succeeded",
+        "status": "Completed",
         "created_on": "2025-01-15T12:00:00Z",
         "error_message": None,
     }

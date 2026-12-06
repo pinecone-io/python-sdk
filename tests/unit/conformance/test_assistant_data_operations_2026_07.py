@@ -233,12 +233,12 @@ def test_a_2026_04_minimal_operation_body_still_decodes(
     """The enriched fields are all optional, so the older body is not a break."""
     respx_mock.get(f"{DATA_URL}/operations/{ASSISTANT_NAME}/{OPERATION_ID}").mock(
         return_value=httpx.Response(
-            200, json={"id": OPERATION_ID, "status": "Succeeded", "created_on": None}
+            200, json={"id": OPERATION_ID, "status": "Completed", "created_on": None}
         )
     )
 
     result = assistants.describe_operation(assistant_name=ASSISTANT_NAME, operation_id=OPERATION_ID)
-    assert result.status == "Succeeded"
+    assert result.status == "Completed"
     assert result.operation_type is None
     assert result.file_id is None
     assert result.percent_complete is None

@@ -690,6 +690,15 @@ and async, including streaming chat. In `10.x` every sync REST call on such a
 client raised `OverflowError`. A gRPC index can't run without a deadline, so
 `pc.index(..., grpc=True)` on that client raises `PineconeValueError`.
 
+(v11-assistant-operation-wait)=
+### Assistant file operations wait for `Completed`
+
+The assistant `upload_file()` and `delete_file()` calls wait for their file operation
+and now return only when it reports `Completed`. They raise `PineconeError` when it
+reports `Failed`. `10.x` returned as soon as the status was anything other
+than `Processing`, so a status it didn't know ended the wait before the operation
+finished.
+
 (v11-grpc-settings)=
 ### A gRPC index takes the client's settings
 
