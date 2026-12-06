@@ -197,6 +197,12 @@ def _data_plane(request: httpx.Request) -> httpx.Response:
                 "pagination": {"next": ""},
             },
         )
+    if path == "/namespaces" and request.method == "POST":
+        return httpx.Response(200, json={"name": json.loads(request.content)["name"]})
+    if path.startswith("/namespaces/") and request.method == "GET":
+        return httpx.Response(200, json={"name": path.rsplit("/", 1)[1], "record_count": 3})
+    if path.startswith("/namespaces/") and request.method == "DELETE":
+        return httpx.Response(202)
     raise AssertionError(f"the page reached an unstubbed data-plane route: {request.url}")
 
 

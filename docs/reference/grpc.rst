@@ -38,11 +38,11 @@ directly.
 - **Stats**: :meth:`~pinecone.grpc.GrpcIndex.describe_index_stats`
 - **Legacy Records API** (legacy integrated indexes): :meth:`~pinecone.grpc.GrpcIndex.search`,
   :meth:`~pinecone.grpc.GrpcIndex.search_records`
-- **Namespaces**: :meth:`~pinecone.grpc.GrpcIndex.create_namespace`,
-  :meth:`~pinecone.grpc.GrpcIndex.describe_namespace`,
-  :meth:`~pinecone.grpc.GrpcIndex.delete_namespace`,
-  :meth:`~pinecone.grpc.GrpcIndex.list_namespaces`,
-  :meth:`~pinecone.grpc.GrpcIndex.list_namespaces_paginated`
+- **Namespaces**: :attr:`~pinecone.grpc.GrpcIndex.namespaces`, a
+  :class:`~pinecone.grpc.namespaces.GrpcNamespaces` resource (``create``, ``describe``, ``delete``, ``list``,
+  ``list_paginated``). See `GrpcNamespaces`_ below. The flat methods it replaces
+  (``create_namespace``, ``describe_namespace``, ``delete_namespace``,
+  ``list_namespaces``, ``list_namespaces_paginated``) still work and are deprecated.
 - **Namespace aliases**: :attr:`~pinecone.grpc.GrpcIndex.namespace_aliases`, a
   :class:`~pinecone.grpc.namespace_aliases.GrpcNamespaceAliases` resource (``create``, ``describe``, ``update``,
   ``delete``, ``list``, ``list_paginated``). See `GrpcNamespaceAliases`_ below.
@@ -66,6 +66,14 @@ directly.
    :show-inheritance:
    :special-members: __init__, __enter__, __exit__
    :member-order: bysource
+
+GrpcNamespaces
+--------------
+
+.. autoclass:: pinecone.grpc.namespaces.GrpcNamespaces
+   :members:
+   :undoc-members: False
+   :show-inheritance:
 
 GrpcNamespaceAliases
 --------------------

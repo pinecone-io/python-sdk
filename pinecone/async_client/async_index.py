@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
     from pinecone.async_client.documents import AsyncDocuments
     from pinecone.async_client.namespace_aliases import AsyncNamespaceAliases
+    from pinecone.async_client.namespaces import AsyncNamespaces
 
 from pinecone._internal.adapters.imports_adapter import ImportsAdapter
 from pinecone._internal.adapters.vectors_adapter import VectorsAdapter, extract_response_info
@@ -36,7 +37,6 @@ from pinecone._internal.validation import (
     FETCH_BY_METADATA_EMPTY_FILTER_MESSAGE,
     QUERY_TOP_K_MAX,
     UPDATE_EMPTY_FILTER_MESSAGE,
-    require_creatable_namespace_name,
     require_delete_selectors,
     require_in_range,
     require_non_empty,
@@ -46,10 +46,6 @@ from pinecone._internal.validation import (
     require_valid_fetch_by_metadata_limit,
     require_valid_id_prefix,
     require_valid_list_limit,
-    require_valid_namespace_limit,
-    require_valid_namespace_name,
-    require_valid_namespace_prefix,
-    require_valid_namespace_schema,
     require_valid_vector_id,
     require_valid_vector_ids,
 )
@@ -193,6 +189,7 @@ class AsyncIndex:
         self._imports_adapter = ImportsAdapter()
         self._documents: AsyncDocuments | None = None
         self._namespace_aliases: AsyncNamespaceAliases | None = None
+        self._namespaces: AsyncNamespaces | None = None
 
         logger.info("AsyncIndex client created for host %s", self._host)
 
@@ -259,6 +256,33 @@ class AsyncIndex:
 
             self._documents = _AsyncDocuments(http=self._http, host=self._host)
         return self._documents
+
+    @property
+    def namespaces(self) -> AsyncNamespaces:
+        """Create, describe, delete, and list this index's namespaces.
+
+        The same instance is returned on every access.
+
+        Returns:
+            :class:`~pinecone.async_client.namespaces.AsyncNamespaces` resource instance.
+
+        Examples:
+            .. code-block:: python
+
+                ns = await idx.namespaces.create(name="movies-en")
+                async for page in idx.namespaces.list(prefix="movies-"):
+                    for ns in page.namespaces:
+                        print(ns.name, ns.record_count)
+
+        .. seealso::
+           :class:`~pinecone.async_client.namespaces.AsyncNamespaces`:
+           every namespace operation, with an example each.
+        """
+        if self._namespaces is None:
+            from pinecone.async_client.namespaces import AsyncNamespaces as _AsyncNamespaces
+
+            self._namespaces = _AsyncNamespaces(http=self._http)
+        return self._namespaces
 
     async def upsert_records(
         self,
@@ -1159,7 +1183,8 @@ class AsyncIndex:
             ids (list[str] | None): Vector IDs to delete, e.g.
                 ``["article-101", "article-102"]``.
             delete_all (bool): Delete every vector in *namespace*. The namespace itself
-                survives; :meth:`delete_namespace` removes that too.
+                survives; :meth:`namespaces.delete()
+                <pinecone.async_client.namespaces.AsyncNamespaces.delete>` removes that too.
             filter (dict[str, Any] | None): Metadata filter expression selecting what
                 to delete, e.g. ``{"status": {"$eq": "retracted"}}``. Must carry at
                 least one condition. The client refuses *ids* alongside *filter*, because
@@ -1205,8 +1230,9 @@ class AsyncIndex:
                 await idx.delete(delete_all=True, namespace="articles-staging")
 
         .. seealso::
-           :meth:`delete_namespace`: removes the namespace along with everything in it,
-           where ``delete_all=True`` empties it and leaves it in place.
+           :meth:`namespaces.delete() <pinecone.async_client.namespaces.AsyncNamespaces.delete>`:
+           removes the namespace along with everything in it, where
+           ``delete_all=True`` empties it and leaves it in place.
         """
         require_delete_selectors(ids=ids, delete_all=delete_all, filter=filter)
         if ids is not None:
@@ -1699,8 +1725,9 @@ class AsyncIndex:
                 for name, summary in stats.namespaces.items():
                     print(name, summary.vector_count)
         .. seealso::
-           :meth:`list_namespaces`: per-namespace record counts alongside each
-           namespace's schema and ``size_bytes``.
+           :meth:`namespaces.list() <pinecone.async_client.namespaces.AsyncNamespaces.list>`:
+           per-namespace record counts alongside each namespace's schema and
+           ``size_bytes``.
         """
         body: dict[str, Any] = {}
         if filter is not None:
@@ -1721,35 +1748,25 @@ class AsyncIndex:
     ) -> NamespaceDescription:
         """Create a named namespace in the index.
 
-        Optional: upserting into a name that does not exist yet creates the namespace.
-        Create one explicitly when it must exist before any data lands in it, or to choose
-        which metadata fields it indexes. Not idempotent: an existing name raises
-        :exc:`~pinecone.errors.exceptions.ConflictError`.
+        .. deprecated:: 11.0.0
+           Use :meth:`index.namespaces.create()
+           <pinecone.async_client.namespaces.AsyncNamespaces.create>`, which takes the
+           same arguments. This method calls it and still works, with no warning.
 
         Args:
-            name (str): Name for the new namespace, e.g. ``"movies-en"``. Must be
-                non-empty ASCII without the NUL character, and no longer than the API's
-                maximum name length. ``__default__`` is reserved and cannot be created.
-                On an index created with ``dimension``/``metric`` it names the namespace
-                requests address when they omit one, which always exists; on a document
-                index, upserting documents into ``__default__`` creates it.
+            name (str): Name for the new namespace, e.g. ``"movies-en"``.
             schema (dict[str, Any] | None): Optional metadata-index configuration,
-                ``{"fields": {<field>: {"filterable": True}}}``. Omitting it does not
-                mean "index everything": the namespace inherits the index's own
-                metadata-index configuration. Supply *schema* to index exactly the
-                fields listed in this namespace. Each field must set ``filterable`` to
-                ``True``; to leave a field unindexed, omit it from ``fields``.
+                ``{"fields": {<field>: {"filterable": True}}}``.
             timeout (float | None): Per-request timeout in seconds. Overrides the
                 client-level default for this call only.
 
         Returns:
-            :class:`~pinecone.models.namespaces.models.NamespaceDescription` with the
-            namespace ``name``, ``record_count``, ``schema``, ``indexed_fields`` and
-            ``size_bytes``.
+            :class:`~pinecone.models.namespaces.models.NamespaceDescription` for the
+            new namespace.
 
         Raises:
-            :exc:`PineconeValueError`: If *name* violates the rules above, or *schema*
-                is malformed. Raised before any request is sent.
+            :exc:`PineconeValueError`: If *name* or *schema* is invalid. Raised before
+                any request is sent.
             :exc:`ConflictError`: a namespace of that name already exists, or a
                 namespace alias holds the name (``reason``
                 ``"NAME_IN_USE_BY_ALIAS"``).
@@ -1758,34 +1775,8 @@ class AsyncIndex:
             .. code-block:: python
 
                 ns = await idx.create_namespace(name="movies-en")
-                print(ns.name, ns.record_count, ns.size_bytes)
-
-            Naming the filterable fields up front overrides what the namespace would
-            otherwise inherit from the index:
-
-            .. code-block:: python
-
-                ns = await idx.create_namespace(
-                    name="movies-fr",
-                    schema={"fields": {"genre": {"filterable": True}}},
-                )
-                print(ns.indexed_fields)
-
-        .. seealso::
-           - :meth:`describe_namespace`: the same description for a namespace that
-             already exists.
-           - :meth:`list_namespaces`: the namespaces the index already has.
         """
-        require_creatable_namespace_name("name", name)
-
-        body: dict[str, Any] = {"name": name}
-        if schema is not None:
-            require_valid_namespace_schema("schema", schema)
-            body["schema"] = schema
-
-        logger.info("Creating namespace %r", name)
-        response = await self._http.post("/namespaces", json=body, timeout=timeout)
-        return self._adapter.to_namespace_description(response.content)
+        return await self.namespaces.create(name=name, schema=schema, timeout=timeout)
 
     async def describe_namespace(
         self,
@@ -1796,51 +1787,30 @@ class AsyncIndex:
     ) -> NamespaceDescription:
         """Describe a namespace by name.
 
-        Rate limited per index. To describe more than one namespace, use
-        :meth:`list_namespaces`, which returns a whole page of descriptions per request.
+        .. deprecated:: 11.0.0
+           Use :meth:`index.namespaces.describe()
+           <pinecone.async_client.namespaces.AsyncNamespaces.describe>`, which takes the
+           same arguments. This method calls it and still works, with no warning.
 
         Args:
-            name (str): Name of the namespace to describe, e.g. ``"movies-en"``. Must
-                be non-empty ASCII without the NUL character, and no longer than the
-                API's maximum name length. On an index created with
-                ``dimension``/``metric``, pass ``__default__`` to describe the namespace
-                requests address when they omit one. On a document index ``__default__``
-                is an ordinary name, so describing it raises
-                :exc:`~pinecone.errors.exceptions.NotFoundError` until documents are
-                upserted into it.
+            name (str): Name of the namespace to describe, e.g. ``"movies-en"``.
             timeout (float | None): Per-request timeout in seconds. Overrides the
                 client-level default for this call only.
 
         Returns:
-            :class:`~pinecone.models.namespaces.models.NamespaceDescription` with the
-            namespace ``name``, ``record_count``, ``schema``, ``indexed_fields`` and
-            ``size_bytes``. ``size_bytes`` is approximate.
+            :class:`~pinecone.models.namespaces.models.NamespaceDescription` for the
+            namespace.
 
         Raises:
-            :exc:`PineconeValueError`: If *name* violates the rules above. Raised
-                before any request is sent.
+            :exc:`PineconeValueError`: If *name* is invalid. Raised before any request
+                is sent.
             :exc:`TypeError`: If unexpected keyword arguments are passed.
             :exc:`NotFoundError`: no namespace of that name exists on the index.
-            :exc:`RateLimitError`: this operation's per-index limit was exceeded.
-                Use :meth:`list_namespaces` to describe many namespaces.
 
         Examples:
             .. code-block:: python
 
                 ns = await idx.describe_namespace(name="movies-en")
-                print(ns.name, ns.record_count, ns.size_bytes)
-
-            On an index created with ``dimension``/``metric``, the namespace that
-            unnamespaced requests address answers to ``__default__``:
-
-            .. code-block:: python
-
-                ns = await idx.describe_namespace(name="__default__")
-                print(ns.record_count)
-
-        .. seealso::
-           :meth:`list_namespaces`: every namespace, a page of descriptions per
-           request.
         """
         legacy_namespace: str | None = kwargs.pop("namespace", None)
         if kwargs:
@@ -1850,11 +1820,7 @@ class AsyncIndex:
         if name is not None and legacy_namespace is not None:
             raise ValidationError("Provide either name= or namespace=, not both")
         effective: str = name if name is not None else (legacy_namespace or "")
-        require_valid_namespace_name("name", effective)
-
-        logger.info("Describing namespace %r", effective)
-        response = await self._http.get(f"/namespaces/{quote(effective, safe='')}", timeout=timeout)
-        return self._adapter.to_namespace_description(response.content)
+        return await self.namespaces.describe(name=effective, timeout=timeout)
 
     async def delete_namespace(
         self,
@@ -1865,27 +1831,19 @@ class AsyncIndex:
     ) -> None:
         """Delete a namespace and everything in it.
 
-        Irreversible: every record in the namespace is deleted, and the namespace itself
-        stops existing. To empty a namespace but keep it, use :meth:`delete` with
-        ``delete_all=True``. A namespace that a namespace alias points at cannot be
-        deleted until every such alias is repointed or deleted; find them with
-        :meth:`namespace_aliases.list
-        <pinecone.async_client.namespace_aliases.AsyncNamespaceAliases.list>` and its
-        ``target_namespace`` filter.
+        .. deprecated:: 11.0.0
+           Use :meth:`index.namespaces.delete()
+           <pinecone.async_client.namespaces.AsyncNamespaces.delete>`, which takes the
+           same arguments. This method calls it and still works, with no warning.
 
         Args:
             name (str): Name of the namespace to delete, e.g. ``"movies-deprecated"``.
-                Must be non-empty ASCII without the NUL character, and no longer than
-                the API's maximum name length.
             timeout (float | None): Per-request timeout in seconds. Overrides the
                 client-level default for this call only.
 
-        Returns:
-            None. A successful delete returns no payload.
-
         Raises:
-            :exc:`PineconeValueError`: If *name* violates the rules above. Raised
-                before any request is sent.
+            :exc:`PineconeValueError`: If *name* is invalid. Raised before any request
+                is sent.
             :exc:`TypeError`: If unexpected keyword arguments are passed.
             :exc:`NotFoundError`: no namespace of that name exists on the index.
             :exc:`FailedPreconditionError`: a namespace alias points at the namespace
@@ -1896,10 +1854,6 @@ class AsyncIndex:
             .. code-block:: python
 
                 await idx.delete_namespace(name="movies-deprecated")
-
-        .. seealso::
-           :meth:`delete`: ``delete_all=True`` empties a namespace and leaves it in
-           place.
         """
         legacy_namespace: str | None = kwargs.pop("namespace", None)
         if kwargs:
@@ -1909,10 +1863,7 @@ class AsyncIndex:
         if name is not None and legacy_namespace is not None:
             raise ValidationError("Provide either name= or namespace=, not both")
         effective: str = name if name is not None else (legacy_namespace or "")
-        require_valid_namespace_name("name", effective)
-
-        logger.info("Deleting namespace %r", effective)
-        await self._http.delete(f"/namespaces/{quote(effective, safe='')}", timeout=timeout)
+        await self.namespaces.delete(name=effective, timeout=timeout)
 
     async def list_namespaces_paginated(
         self,
@@ -1924,26 +1875,23 @@ class AsyncIndex:
     ) -> ListNamespacesResponse:
         """Fetch one page of namespace descriptions, holding the token yourself.
 
-        :meth:`list_namespaces` walks the pages for you; reach for this one when you
-        need to persist the token between calls or hand it to a caller of your own.
+        .. deprecated:: 11.0.0
+           Use :meth:`index.namespaces.list_paginated()
+           <pinecone.async_client.namespaces.AsyncNamespaces.list_paginated>`, which takes the
+           same arguments. This method calls it and still works, with no warning.
 
         Args:
             prefix (str | None): Return only namespaces whose names start with this
-                prefix, e.g. ``"movies-"``. Same character rules as namespace names; the
-                empty prefix matches every namespace.
+                prefix, e.g. ``"movies-"``.
             limit (int | None): Maximum number of namespaces in this page, e.g. ``50``.
-                ``None`` (default) lets the server choose.
             pagination_token (str | None): ``pagination.next`` from the previous
                 response. ``None`` (default) fetches the first page.
             timeout (float | None): Per-request timeout in seconds. Overrides the
                 client-level default for this call only.
 
         Returns:
-            :class:`~pinecone.models.namespaces.models.ListNamespacesResponse` with
-            ``namespaces`` (each a
-            :class:`~pinecone.models.namespaces.models.NamespaceDescription`),
-            ``total_count`` across every page, and ``pagination``, whose ``next`` is
-            ``None`` on the last page.
+            :class:`~pinecone.models.namespaces.models.ListNamespacesResponse` for the
+            page.
 
         Raises:
             :exc:`PineconeValueError`: If *prefix* or *limit* is out of range. Raised
@@ -1953,29 +1901,10 @@ class AsyncIndex:
             .. code-block:: python
 
                 response = await idx.list_namespaces_paginated(prefix="movies-", limit=10)
-                for ns in response.namespaces:
-                    print(ns.name, ns.record_count, ns.size_bytes)
-                next_token = response.pagination.next if response.pagination else None
-
-        .. seealso::
-           - :meth:`list_namespaces`: the same listing with the token handled for
-             you.
-           - `Pagination <https://sdk.pinecone.io/python/guides/pagination.html>`__:
-             how the SDK pages generally.
         """
-        params: dict[str, Any] = {}
-        if prefix is not None:
-            require_valid_namespace_prefix("prefix", prefix)
-            params["prefix"] = prefix
-        if limit is not None:
-            require_valid_namespace_limit("limit", limit)
-            params["limit"] = limit
-        if pagination_token is not None:
-            params["paginationToken"] = pagination_token
-
-        logger.info("Listing namespaces")
-        response = await self._http.get("/namespaces", params=params, timeout=timeout)
-        return self._adapter.to_list_namespaces_response(response.content)
+        return await self.namespaces.list_paginated(
+            prefix=prefix, limit=limit, pagination_token=pagination_token, timeout=timeout
+        )
 
     async def list_namespaces(
         self,
@@ -1986,25 +1915,21 @@ class AsyncIndex:
     ) -> AsyncIterator[ListNamespacesResponse]:
         """List every namespace, a page at a time.
 
-        Yields one :class:`~pinecone.models.namespaces.models.ListNamespacesResponse`
-        per page and follows the pagination tokens itself, so nothing is requested until
-        you iterate. Each page describes many namespaces in one request, so prefer this
-        over repeated :meth:`describe_namespace` calls, which are rate limited per index.
+        .. deprecated:: 11.0.0
+           Use :meth:`index.namespaces.list()
+           <pinecone.async_client.namespaces.AsyncNamespaces.list>`, which takes the
+           same arguments. This method calls it and still works, with no warning.
 
         Args:
             prefix (str | None): Return only namespaces whose names start with this
-                prefix, e.g. ``"movies-"``. Same character rules as namespace names; the
-                empty prefix matches every namespace.
+                prefix, e.g. ``"movies-"``.
             limit (int | None): Maximum number of namespaces per page, e.g. ``50``.
-                ``None`` (default) lets the server choose.
-            timeout (float | None): Per-request timeout in seconds, applied to each
-                page request. Overrides the client-level default for this call only.
+            timeout (float | None): Per-request timeout in seconds. Overrides the
+                client-level default for this call only.
 
         Yields:
-            :class:`~pinecone.models.namespaces.models.ListNamespacesResponse` per page,
-            each carrying ``namespaces`` of
-            :class:`~pinecone.models.namespaces.models.NamespaceDescription`. A page
-            with no namespaces is skipped rather than yielded.
+            :class:`~pinecone.models.namespaces.models.ListNamespacesResponse` per
+            non-empty page.
 
         Raises:
             :exc:`PineconeValueError`: If *prefix* or *limit* is out of range. Raised
@@ -2015,29 +1940,10 @@ class AsyncIndex:
 
                 async for page in idx.list_namespaces(prefix="movies-"):
                     for ns in page.namespaces:
-                        print(ns.name, ns.record_count, ns.size_bytes)
-
-        .. seealso::
-           - :meth:`list_namespaces_paginated`: one page, with the token in your
-             hands.
-           - :meth:`describe_namespace`: one namespace, when you know its name.
-           - `Pagination <https://sdk.pinecone.io/python/guides/pagination.html>`__:
-             how the SDK pages generally.
+                        print(ns.name, ns.record_count)
         """
-        pagination_token: str | None = None
-        while True:
-            page = await self.list_namespaces_paginated(
-                prefix=prefix,
-                limit=limit,
-                pagination_token=pagination_token,
-                timeout=timeout,
-            )
-            if page.namespaces:
-                yield page
-            if page.pagination is not None and page.pagination.next is not None:
-                pagination_token = page.pagination.next
-            else:
-                break
+        async for page in self.namespaces.list(prefix=prefix, limit=limit, timeout=timeout):
+            yield page
 
     def _validate_import_id(self, id: str | int) -> str:
         """Validate and normalize an import operation ID.

@@ -773,7 +773,8 @@ class Documents:
                     pass
 
         .. seealso::
-           - :meth:`~pinecone.index.Index.delete_namespace`: to remove the
+           - :meth:`Index.namespaces.delete()
+             <pinecone.client.namespaces.Namespaces.delete>`: to remove the
              namespace itself, rather than emptying it with ``delete_all``.
            - :meth:`~pinecone.index.Index.delete`: for indexes where you
              provide your own vectors.

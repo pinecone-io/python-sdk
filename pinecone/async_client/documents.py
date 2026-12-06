@@ -760,7 +760,8 @@ class AsyncDocuments:
                     pass
 
         .. seealso::
-           - :meth:`~pinecone.async_client.async_index.AsyncIndex.delete_namespace`:
+           - :meth:`AsyncIndex.namespaces.delete()
+             <pinecone.async_client.namespaces.AsyncNamespaces.delete>`:
              to remove the namespace itself, rather than emptying it with
              ``delete_all``.
            - :meth:`~pinecone.async_client.async_index.AsyncIndex.delete`: for

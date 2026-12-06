@@ -196,12 +196,12 @@ New in `11.0.0`, all additions:
   the documented `details` keys as an `ErrorDetails`, and `ErrorReason` names the
   documented reasons. [API errors carry code, reason and details](v11-error-fields.md)
   covers them in full; [`reason` changed meaning](#v11-error-reason).
-- `timeout=` on `create_namespace`, `describe_namespace`, `list_namespaces`, and
-  `list_namespaces_paginated` of `Index` and `AsyncIndex`, as `GrpcIndex` already
-  had. `10.x` raised `TypeError` for it.
+- `timeout=` on `index.namespaces.create`, `describe`, `list`, and
+  `list_paginated` of `Index` and `AsyncIndex`, and on the flat methods they
+  replace, as `GrpcIndex` already had. `10.x` raised `TypeError` for it.
 
   ```python
-  namespaces = index.list_namespaces_paginated(timeout=10)
+  namespaces = index.namespaces.list_paginated(timeout=10)
   ```
 
 - `pc.indexes.list_incompatible()` and `pc.collections.list_incompatible()`, sync
@@ -446,11 +446,11 @@ print(f"{page.total_count} namespaces")  # 11.0.0: "None namespaces"; 10.x: "0 n
 **After: `11.0.0`**
 
 ```python
-page = index.list_namespaces_paginated()
+page = index.namespaces.list_paginated()
 if page.total_count is not None:
     count = page.total_count
 else:
-    count = sum(len(p.namespaces) for p in index.list_namespaces())
+    count = sum(len(p.namespaces) for p in index.namespaces.list())
 ```
 
 Nothing raises, unless your code does arithmetic with the count.
@@ -813,7 +813,7 @@ the last page can carry a `pagination` object whose `next` is `None`.
 namespace_names: list[str] = []
 token = None
 while True:
-    page = index.list_namespaces_paginated(pagination_token=token)
+    page = index.namespaces.list_paginated(pagination_token=token)
     namespace_names += [namespace.name for namespace in page.namespaces]
     token = page.pagination.next if page.pagination else None
     if token is None:
@@ -1092,12 +1092,50 @@ over gRPC.
 
 Everything here still works in `11.0.0`. A later major version removes it.
 
+(v11-namespaces-resource)=
+### Namespace methods moved to `index.namespaces`
+
+`Index`, `AsyncIndex`, and `GrpcIndex` group their namespace methods under a
+`namespaces` resource. The flat methods still work, take the same arguments, and
+return the same results, with no warning.
+
+**Before: `10.x`**
+
+```python
+index.create_namespace(name="movies-en")
+ns = index.describe_namespace(name="movies-en")
+page = index.list_namespaces_paginated(limit=10)
+for page in index.list_namespaces(prefix="movies-"):
+    print([ns.name for ns in page.namespaces])
+index.delete_namespace(name="movies-en")
+```
+
+**After: `11.0.0`**
+
+```python
+index.namespaces.create(name="movies-en")
+ns = index.namespaces.describe(name="movies-en")
+page = index.namespaces.list_paginated(limit=10)
+for page in index.namespaces.list(prefix="movies-"):
+    print([ns.name for ns in page.namespaces])
+index.namespaces.delete(name="movies-en")
+```
+
+`describe_namespace` and `delete_namespace` also accepted the namespace as
+`namespace=`; `index.namespaces.describe` and `index.namespaces.delete` take only
+`name=`.
+
 | Deprecated | Use instead | Status in `11.0.0` |
 |---|---|---|
 | `read_capacity["dedicated"]["manual"]["shards"]` in a request | `read_capacity["dedicated"]["shards"]` | Works. Sent as `dedicated.shards`, with a `DeprecationWarning` |
 | `ScalingConfigManual.shards` (`read_capacity.dedicated.manual.shards`) | `ReadCapacityDedicatedConfig.shards` | Works, no warning. Filled from `dedicated.shards` |
 | `ModelInfo.modality` | `ModelInfo.modalities` | TODO(doc-mig) |
 | `ApiError.error_code` | `ApiError.code` | Works, no warning. Reads and sets `code`; constructors take `code=` or `error_code=` |
+| `index.create_namespace()` | `index.namespaces.create()` | Works, no warning |
+| `index.describe_namespace()` | `index.namespaces.describe()` | Works, no warning |
+| `index.delete_namespace()` | `index.namespaces.delete()` | Works, no warning |
+| `index.list_namespaces()` | `index.namespaces.list()` | Works, no warning |
+| `index.list_namespaces_paginated()` | `index.namespaces.list_paginated()` | Works, no warning |
 
 (v11-docs-corrections)=
 ## Docs corrections

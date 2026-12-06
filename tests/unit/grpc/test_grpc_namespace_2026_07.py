@@ -34,7 +34,8 @@ from typing_extensions import assert_type
 from pinecone._internal.adapters.vectors_adapter import VectorsAdapter
 from pinecone._internal.constants import DATA_PLANE_API_VERSION
 from pinecone.errors.exceptions import ValidationError
-from pinecone.grpc import GrpcIndex, _dict_to_namespace_description
+from pinecone.grpc import GrpcIndex
+from pinecone.grpc.namespaces import _dict_to_namespace_description
 from pinecone.models.namespaces.models import NamespaceDescription
 from tests.factories import (
     make_namespace_description_grpc_dict,

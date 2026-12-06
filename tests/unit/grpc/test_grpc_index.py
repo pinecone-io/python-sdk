@@ -391,7 +391,7 @@ class TestGrpcListNamespaces:
             pagination=None,
             total_count=1,
         )
-        with patch.object(idx, "list_namespaces_paginated", return_value=page) as paginated:
+        with patch.object(idx.namespaces, "list_paginated", return_value=page) as paginated:
             pages = list(idx.list_namespaces())
 
             assert pages == [page]
@@ -419,7 +419,7 @@ class TestGrpcListNamespaces:
             total_count=2,
         )
         with patch.object(
-            idx, "list_namespaces_paginated", side_effect=[page1, page2]
+            idx.namespaces, "list_paginated", side_effect=[page1, page2]
         ) as paginated:
             pages = list(idx.list_namespaces())
 
@@ -444,7 +444,7 @@ class TestGrpcListNamespaces:
             pagination=None,
             total_count=1,
         )
-        with patch.object(idx, "list_namespaces_paginated", side_effect=[empty_page, final_page]):
+        with patch.object(idx.namespaces, "list_paginated", side_effect=[empty_page, final_page]):
             pages = list(idx.list_namespaces())
 
             assert pages == [final_page]
@@ -458,7 +458,7 @@ class TestGrpcListNamespaces:
             pagination=None,
             total_count=1,
         )
-        with patch.object(idx, "list_namespaces_paginated", return_value=page) as paginated:
+        with patch.object(idx.namespaces, "list_paginated", return_value=page) as paginated:
             list(idx.list_namespaces(limit=5))
 
             paginated.assert_called_once_with(

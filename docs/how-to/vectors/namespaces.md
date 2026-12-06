@@ -95,13 +95,22 @@ for match in results.matches:
 ```
 
 
+## Manage namespaces with `index.namespaces`
+
+Listing, describing, creating, and deleting namespaces goes through the
+{attr}`index.namespaces <pinecone.index.Index.namespaces>` resource, on
+{class}`~pinecone.index.Index`, {class}`~pinecone.async_client.async_index.AsyncIndex`,
+and {class}`~pinecone.grpc.GrpcIndex` alike. The flat methods it replaces, such as
+`index.list_namespaces()` and `index.create_namespace()`, still work and take the same
+arguments, but they are deprecated.
+
 ## List namespaces
 
-{meth}`~pinecone.index.Index.list_namespaces` yields one {class}`~pinecone.models.namespaces.models.ListNamespacesResponse`
+{meth}`index.namespaces.list() <pinecone.client.namespaces.Namespaces.list>` yields one {class}`~pinecone.models.namespaces.models.ListNamespacesResponse`
 per page, following pagination automatically:
 
 ```python
-for page in index.list_namespaces():
+for page in index.namespaces.list():
     for ns in page.namespaces:
         print(ns.name, ns.record_count)
 ```
@@ -117,22 +126,22 @@ that the namespace is empty.
 Filter by prefix to list a subset of namespaces:
 
 ```python
-for page in index.list_namespaces(prefix="catalog-"):
+for page in index.namespaces.list(prefix="catalog-"):
     for ns in page.namespaces:
         print(ns.name)
 ```
 
 For a single page without automatic pagination, use
-{meth}`~pinecone.index.Index.list_namespaces_paginated`:
+{meth}`index.namespaces.list_paginated() <pinecone.client.namespaces.Namespaces.list_paginated>`:
 
 ```python
-page = index.list_namespaces_paginated(limit=50)
+page = index.namespaces.list_paginated(limit=50)
 for ns in page.namespaces:
     print(ns.name, ns.record_count)
 
 # Fetch the next page manually
 if page.pagination and page.pagination.next:
-    next_page = index.list_namespaces_paginated(
+    next_page = index.namespaces.list_paginated(
         limit=50,
         pagination_token=page.pagination.next,
     )
@@ -148,20 +157,20 @@ without deleting the namespace itself:
 index.delete(delete_all=True, namespace="catalog-staging")
 ```
 
-Alternatively, {meth}`~pinecone.index.Index.delete_namespace` removes the namespace and all its
+Alternatively, {meth}`index.namespaces.delete() <pinecone.client.namespaces.Namespaces.delete>` removes the namespace and all its
 vectors:
 
 ```python
-index.delete_namespace(name="catalog-staging")
+index.namespaces.delete(name="catalog-staging")
 ```
 
 
 ## Describe a namespace
 
-{meth}`~pinecone.index.Index.describe_namespace` returns metadata for a single namespace:
+{meth}`index.namespaces.describe() <pinecone.client.namespaces.Namespaces.describe>` returns metadata for a single namespace:
 
 ```python
-ns = index.describe_namespace(name="catalog-us")
+ns = index.namespaces.describe(name="catalog-us")
 print(ns.name)
 print(ns.record_count)
 print(ns.size_bytes)
@@ -171,26 +180,26 @@ On an index created with `dimension`/`metric`, pass `__default__` to describe th
 namespace that requests address when they omit one:
 
 ```python
-ns = index.describe_namespace(name="__default__")
+ns = index.namespaces.describe(name="__default__")
 ```
 
-`describe_namespace` is rate limited per index, so fanning out calls for many namespaces
+`namespaces.describe()` is rate limited per index, so fanning out calls for many namespaces
 raises {exc}`~pinecone.errors.exceptions.RateLimitError`. To describe more than one, use
-{meth}`~pinecone.index.Index.list_namespaces`, which returns a page of descriptions per
+{meth}`index.namespaces.list() <pinecone.client.namespaces.Namespaces.list>`, which returns a page of descriptions per
 request.
 
 
 ## Create a namespace
 
 Creating a namespace explicitly is **optional**: upserting into a name that does not
-exist yet creates it. {meth}`~pinecone.index.Index.create_namespace` is for the case where you
+exist yet creates it. {meth}`index.namespaces.create() <pinecone.client.namespaces.Namespaces.create>` is for the case where you
 want the namespace to exist before any data lands in it, or where you want to configure
 which metadata fields it indexes up front. It raises
 {exc}`~pinecone.errors.exceptions.ConflictError` if the namespace already exists, so it
 is not an idempotent "ensure exists".
 
 ```python
-ns = index.create_namespace(
+ns = index.namespaces.create(
     name="catalog-us",
     schema={"fields": {"category": {"filterable": True}}},
 )
@@ -205,7 +214,7 @@ Supplying `schema` overrides that configuration for this namespace alone.
 ### Name rules
 
 Namespace names must be non-empty ASCII without the NUL character, and no longer than the
-API's maximum name length. `create_namespace` rejects `__default__`. On an index created with
+API's maximum name length. `namespaces.create()` rejects `__default__`. On an index created with
 `dimension`/`metric` it names the namespace requests address when they omit one, so it
 always exists. On a document index it is an ordinary name: it exists once documents are
 upserted into it, and describing it before then raises
@@ -240,8 +249,8 @@ Things to know before you rely on one:
   because it would create a namespace under a name the alias holds. An update or delete
   raises {exc}`~pinecone.errors.exceptions.FailedPreconditionError` with `reason`
   `"WRITE_TO_ALIAS"`. Write to the target namespace.
-- **Namespace calls don't see aliases.** `list_namespaces` and `describe_index_stats` list
-  only namespaces. `describe_namespace` or `delete_namespace` on an alias name raises
+- **Namespace calls don't see aliases.** `namespaces.list()` and `describe_index_stats` list
+  only namespaces. `namespaces.describe()` or `namespaces.delete()` on an alias name raises
   `FailedPreconditionError` with `reason` `"NAMESPACE_OPERATION_ON_ALIAS"`. Use
   {meth}`~pinecone.client.namespace_aliases.NamespaceAliases.describe` to see where an
   alias points.
@@ -257,7 +266,7 @@ Things to know before you rely on one:
   out may still have applied. An update is atomic: if the new target is rejected, the
   alias keeps its old one.
 - **A namespace an alias points at can't be deleted.**
-  {meth}`~pinecone.index.Index.delete_namespace` raises `FailedPreconditionError` with
+  {meth}`index.namespaces.delete() <pinecone.client.namespaces.Namespaces.delete>` raises `FailedPreconditionError` with
   `reason` `"NAMESPACE_TARGETED_BY_ALIAS"` until you repoint or delete those aliases.
 - **Reads through a deleted alias return nothing, not an error.** Move readers off an
   alias before you delete it.
@@ -311,6 +320,7 @@ name.
 - {doc}`/how-to/vectors/upsert-and-query`: upsert and query operations
 - {doc}`/how-to/vectors/bulk-import`: loading a namespace from cloud storage
 - {class}`~pinecone.index.Index`: full data plane client reference
+- {class}`~pinecone.client.namespaces.Namespaces`: the `index.namespaces` resource reference
 - {class}`~pinecone.models.namespaces.models.ListNamespacesResponse`: list namespaces response model
 - {class}`~pinecone.models.namespaces.models.NamespaceDescription`: namespace metadata model
 - {class}`~pinecone.client.namespace_aliases.NamespaceAliases`: namespace alias operations
