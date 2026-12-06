@@ -796,6 +796,8 @@ so response models read a value they don't know as `None` instead of failing.
 A read capacity `mode` this SDK doesn't know reads as `read_capacity=None`, so
 describing or listing such an index works. `10.x` raised `ResponseParsingError`
 on describe, and `pc.indexes.list()` logged a message and left the index out.
+The same holds for a read capacity `status` without a `state`:
+`read_capacity.status.state` reads as `None`.
 `archive-search` below is an index whose read capacity mode this SDK doesn't know.
 
 **Before: `10.x`**

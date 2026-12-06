@@ -82,7 +82,8 @@ class ReadCapacityStatus(Struct, kw_only=True):
         state: Where provisioning is — ``"Ready"`` most of the time,
             ``"Scaling"`` after a recent replica or shard change,
             ``"Migrating"`` while moving to a new node type, or
-            ``"Error"``, in which case read ``error_message``.
+            ``"Error"``, in which case read ``error_message``. ``None`` if
+            the server omits it.
         current_shards: Current number of active shards. ``None`` for an
             index with on-demand read capacity, which has no fixed shard
             count.
@@ -95,7 +96,7 @@ class ReadCapacityStatus(Struct, kw_only=True):
             issue; ``None`` unless ``state`` is ``"Error"``.
     """
 
-    state: str
+    state: str | None = None
     current_shards: int | None = None
     current_replicas: int | None = None
     error_message: str | None = None
