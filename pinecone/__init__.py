@@ -1030,7 +1030,7 @@ _REMOVED_FUNCTION_EXAMPLES: dict[str, str] = {
     from pinecone import Pinecone
 
     pc = Pinecone(api_key='YOUR_API_KEY')
-    pc.configure_index('my_index', replicas=2)
+    pc.indexes.configure('my_index', deployment={'replicas': 2})
 """,
     "create_collection": """
     from pinecone import Pinecone
@@ -1060,7 +1060,7 @@ _REMOVED_FUNCTION_EXAMPLES: dict[str, str] = {
     from pinecone import Pinecone
 
     pc = Pinecone(api_key='YOUR_API_KEY')
-    pc.configure_index('my_index', replicas=2)
+    pc.indexes.configure('my_index', deployment={'replicas': 2})
 """,
 }
 
@@ -1076,7 +1076,7 @@ def _removed_function_message(name: str) -> str:
     if name == "scale_index":
         return (
             "scale_index is no longer a top-level attribute of the pinecone package.\n\n"
-            "Please create a client instance and call the configure_index method instead.\n\n"
+            "Please create a client instance and call indexes.configure instead.\n\n"
             f"Example:\n{example}\n"
         )
     return (

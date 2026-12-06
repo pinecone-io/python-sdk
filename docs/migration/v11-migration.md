@@ -777,6 +777,9 @@ class, `status_code`, and the server's error code instead.
   `10.x` printed `Document(_id='c0', score=0.8675, ...)`. Reading a missing field
   raises `'Document' has no field 'year'` where `10.x` said `'Document' has no
   attribute 'year'`.
+- The `AttributeError` for the removed top-level `pinecone.configure_index` and
+  `pinecone.scale_index` shows `pc.indexes.configure('my_index', deployment={'replicas': 2})`
+  as its example. `10.x` showed the deprecated `pc.configure_index('my_index', replicas=2)`.
 
 - `str(exc)` of a data-plane REST error names the error code. `10.3.0` printed
   `[400] message`; `11.0.0` prints `[400 INVALID_ARGUMENT] message`. Control-plane
