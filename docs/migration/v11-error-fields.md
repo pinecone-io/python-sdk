@@ -61,7 +61,8 @@ except ApiError as exc:
 `exc.details` is the dict of machine-readable facts that goes with `reason`, or
 `None`. It holds only a JSON object; a `details` value of another shape, such as a
 list or a string, reads `None` and stays in `exc.body["error"]["details"]`. `exc.typed_details` returns an `ErrorDetails`, which reads the documented
-keys as typed attributes; a key that is missing or of the wrong type reads `None`.
+keys as typed attributes; a key that is missing or of the wrong type reads `None`,
+except that an integer attribute also reads a string of decimal digits.
 `ErrorReason` names the reasons the API documents, such as
 `NAMESPACE_TARGETED_BY_ALIAS`, except those of the namespace-alias endpoints; its
 members are strings, so they compare equal to `exc.reason`. Compare `exc.reason`

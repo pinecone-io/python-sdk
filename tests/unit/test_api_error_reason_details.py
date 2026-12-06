@@ -569,7 +569,7 @@ class TestTypedDetails:
         assert exc.typed_details == ErrorDetails(field="body", model="llama-text-embed-v2")
 
     @pytest.mark.parametrize(
-        "value", [True, "1000", 1.5, float("inf"), float("nan"), 2.0**60, None, [1]]
+        "value", [True, "1e3", "", 1.5, float("inf"), float("nan"), 2.0**60, None, [1]]
     )
     def test_non_integer_counts_read_as_none(self, value: Any) -> None:
         exc = ApiError("m", 400, details={"limit_documents": value})
@@ -940,3 +940,39 @@ class TestRpcStatusBodies:
             await client.close()
         assert exc.value.code == "INVALID_ARGUMENT"
         assert exc.value.reason == "FIELD_REQUIRED"
+
+
+class TestTypedDetailsFromErrorInfo:
+    """A ``google.rpc.ErrorInfo`` carries every metadata value as a string."""
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("96", 96),
+            ("-3", -3),
+            ("1001", 1001),
+            ("", None),
+            ("--3", None),
+            ("3.5", None),
+            (str(2**53), 2**53),
+            (str(2**53 + 1), None),
+            ("9" * 5000, None),
+        ],
+    )
+    def test_integer_keys_read_decimal_strings(self, raw: str, expected: int | None) -> None:
+        details = ErrorDetails._from_mapping({"limit_documents": raw})
+        assert details.limit_documents == expected
+
+    def test_error_info_metadata_reaches_typed_details(self) -> None:
+        info = {
+            "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+            "reason": "TOO_MANY_DOCUMENTS",
+            "domain": "pinecone.io",
+            "metadata": {"limit_documents": "1000", "actual_documents": "1001"},
+        }
+        response = httpx.Response(400, json={"code": 3, "message": "m", "details": [info]})
+        with pytest.raises(ApiError) as excinfo:
+            _raise_for_status(response)
+        assert excinfo.value.typed_details == ErrorDetails(
+            limit_documents=1000, actual_documents=1001
+        )

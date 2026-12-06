@@ -198,7 +198,8 @@ except FailedPreconditionError as exc:
 
 `typed_details` reads `api_version`, `minimum_api_version`, `preview_api_version`,
 `limit_documents`, `actual_documents`, `field`, and `model`; each is `None` when the key
-is absent or not of the documented type. Read `details` for any other key.
+is absent or not of the documented type. The integer attributes also read a string of
+decimal digits, as a gRPC `ErrorInfo` sends them. Read `details` for any other key.
 
 Over gRPC, `code` is the gRPC status name. `reason` and `details` come
 from a `google.rpc.ErrorInfo` the server attaches to the status, such as

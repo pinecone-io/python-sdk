@@ -126,7 +126,9 @@ class ErrorDetails:
 
     Get one from :attr:`ApiError.typed_details`. Each attribute is ``None``
     when its key is absent or its value is not of the documented type, and
-    which keys are set depends on the :attr:`ApiError.reason`.
+    which keys are set depends on the :attr:`ApiError.reason`. A
+    ``google.rpc.ErrorInfo`` carries every value as a string, so an integer
+    attribute also reads a string of decimal digits.
 
     Attributes:
         api_version: ``api_version``, the API version of the request. Set with
@@ -215,6 +217,12 @@ def _detail_int(details: dict[str, Any], key: str) -> int | None:
         return value
     if isinstance(value, float) and value.is_integer() and abs(value) <= 2**53:
         return int(value)
+    if isinstance(value, str):
+        digits = value.removeprefix("-")
+        if digits.isascii() and digits.isdigit() and len(digits) <= 16:
+            number = int(value)
+            if abs(number) <= 2**53:
+                return number
     return None
 
 
