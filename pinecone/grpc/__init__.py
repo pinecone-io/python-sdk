@@ -906,8 +906,9 @@ class GrpcIndex:
             max_candidates (int | None): Recall/latency trade for dense indexes on
                 dedicated read nodes: caps how many candidates are reranked before
                 *top_k* is taken. Must be at least *top_k*.
-            timeout (float | None): Per-request timeout in seconds. Overrides the
-                client-level default for this call only.
+            timeout (float | None): Deadline in seconds for this call. It can only
+                shorten the index's own ``timeout``, which also applies, so the
+                shorter of the two fires.
 
         Returns:
             :class:`~pinecone.models.vectors.responses.QueryResponse` with ``matches``
@@ -1148,8 +1149,9 @@ class GrpcIndex:
                 Must be non-empty.
             namespace (str): Namespace to fetch from, e.g. ``"articles-en"``. Defaults
                 to the index's default namespace.
-            timeout (float | None): Per-request timeout in seconds. Overrides the
-                client-level default for this call only.
+            timeout (float | None): Deadline in seconds for this call. It can only
+                shorten the index's own ``timeout``, which also applies, so the
+                shorter of the two fires.
 
         Returns:
             :class:`~pinecone.models.vectors.responses.FetchResponse` with ``vectors``,
@@ -1219,8 +1221,9 @@ class GrpcIndex:
                 Omit to let the server choose the page size.
             pagination_token (str | None): ``pagination.next`` from the previous
                 response. ``None`` (default) fetches the first page.
-            timeout (float | None): Per-request timeout in seconds. Overrides the
-                client-level default for this call only.
+            timeout (float | None): Deadline in seconds for this call. It can only
+                shorten the index's own ``timeout``, which also applies, so the
+                shorter of the two fires.
 
         Returns:
             :class:`~pinecone.models.vectors.responses.FetchByMetadataResponse` with
@@ -1312,8 +1315,9 @@ class GrpcIndex:
                 with the filter first and delete the IDs you get back.
             namespace (str): Namespace to delete from, e.g. ``"articles-en"``. Defaults
                 to the index's default namespace.
-            timeout (float | None): Per-request timeout in seconds. Overrides the
-                client-level default for this call only.
+            timeout (float | None): Deadline in seconds for this call. It can only
+                shorten the index's own ``timeout``, which also applies, so the
+                shorter of the two fires.
 
         Returns:
             None. A successful delete returns no payload.
@@ -1407,8 +1411,9 @@ class GrpcIndex:
             dry_run (bool): Report how many records the *filter* would touch without
                 writing anything. Ignored for a by-ID update. Run it first when the
                 filter is broader than you can check by eye.
-            timeout (float | None): Per-request timeout in seconds. Overrides the
-                client-level default for this call only.
+            timeout (float | None): Deadline in seconds for this call. It can only
+                shorten the index's own ``timeout``, which also applies, so the
+                shorter of the two fires.
 
         Returns:
             :class:`~pinecone.models.vectors.responses.UpdateResponse` whose
@@ -1516,8 +1521,9 @@ class GrpcIndex:
                 response. ``None`` (default) fetches the first page.
             namespace (str): Namespace to list from, e.g. ``"articles-en"``.
                 Defaults to the default namespace.
-            timeout (float | None): Per-request timeout in seconds. Overrides
-                the client-level default for this call only.
+            timeout (float | None): Deadline in seconds for this call. It can only
+                shorten the index's own ``timeout``, which also applies, so the
+                shorter of the two fires.
 
         Returns:
             :class:`~pinecone.models.vectors.responses.ListResponse` whose ``vectors`` are
@@ -1600,9 +1606,9 @@ class GrpcIndex:
                 server's default page size.
             namespace (str): Namespace to list from, e.g. ``"articles-en"``.
                 Defaults to the default namespace.
-            timeout (float | None): Per-request timeout in seconds, applied to
-                each underlying page request. Overrides the client-level
-                default for this call only.
+            timeout (float | None): Deadline in seconds for each underlying page
+                request. It can only shorten the index's own ``timeout``, which
+                also applies, so the shorter of the two fires.
 
         Yields:
             :class:`~pinecone.models.vectors.responses.ListResponse` per page, whose
@@ -1658,8 +1664,9 @@ class GrpcIndex:
             filter (dict[str, Any] | None): Accepted for API compatibility only. The
                 server rejects a non-empty filter, so leave it unset; the statistics
                 always describe the whole index.
-            timeout (float | None): Per-request timeout in seconds. Overrides
-                the client-level default for this call only.
+            timeout (float | None): Deadline in seconds for this call. It can only
+                shorten the index's own ``timeout``, which also applies, so the
+                shorter of the two fires.
 
         Returns:
             :class:`~pinecone.models.vectors.responses.DescribeIndexStatsResponse` with
@@ -2788,8 +2795,9 @@ class GrpcIndex:
             name (str): Name of the namespace to delete, e.g. ``"movies-deprecated"``.
                 Must be non-empty ASCII without the NUL character, and no longer than
                 the API's maximum name length.
-            timeout (float | None): Per-request timeout in seconds. Overrides the
-                client-level default for this call only.
+            timeout (float | None): Deadline in seconds for this call. It can only
+                shorten the index's own ``timeout``, which also applies, so the
+                shorter of the two fires.
 
         Returns:
             None. A successful delete returns no payload.
