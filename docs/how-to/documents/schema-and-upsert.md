@@ -143,6 +143,11 @@ declare as `integer` or `float`, since a declared numeric field rejects a string
 instead of rounding it. Fetch and search return every number as a float, so `5` comes
 back as `5.0`.
 
+`upsert` and `update` send a `datetime`, `date`, or `time` value as its ISO-8601 string.
+The range operators `$gt`, `$gte`, `$lt`, and `$lte` take numbers only and reject a string
+with a `400`, so for range queries store a numeric timestamp field, such as
+`int(created.timestamp())`, alongside the date.
+
 The `support-articles` index above takes the same documents without the vectors, since
 Pinecone embeds `body` for you:
 

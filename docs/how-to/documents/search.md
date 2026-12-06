@@ -258,6 +258,10 @@ response = index.documents.search(
 )
 ```
 
+A `datetime`, `date`, or `time` value in a filter is sent as its ISO-8601 string. `$eq`
+matches it against the stored string, but `$gt`, `$gte`, `$lt`, and `$lte` take numbers
+only and reject it with a `400`, so use a numeric timestamp field for range queries.
+
 To assemble a filter in code, {class}`~pinecone.utils.filter_builder.Field` builds the
 same dict; pass its `to_dict()` result as `filter`:
 
