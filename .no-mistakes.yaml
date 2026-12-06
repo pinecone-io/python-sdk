@@ -1,0 +1,3 @@
+pr:
+  template: .github/pull_request_template.md
+  publish_intent: false
