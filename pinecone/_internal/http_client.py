@@ -620,6 +620,27 @@ if hasattr(os, "register_at_fork"):
     os.register_at_fork(after_in_child=_budget_registry._reset_unlocked)
 
 
+# Request extension for requests that must not reach the server twice: a
+# transport error is retried only when no connection was made, and a status
+# only when it says the server did not act on the request.
+NO_RETRY_AFTER_SEND = "pinecone.no_retry_after_send"
+
+_UNSENT_TRANSPORT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+_UNPROCESSED_STATUSES = frozenset({429, 503})
+
+
+def _may_retry_transport_error(request: httpx.Request, exc: httpx.TransportError) -> bool:
+    if not request.extensions.get(NO_RETRY_AFTER_SEND):
+        return True
+    return isinstance(exc, _UNSENT_TRANSPORT_ERRORS)
+
+
+def _may_retry_status(request: httpx.Request, status_code: int) -> bool:
+    if not request.extensions.get(NO_RETRY_AFTER_SEND):
+        return True
+    return status_code in _UNPROCESSED_STATUSES
+
+
 class _RetryTransport(httpx.BaseTransport):
     """Sync transport wrapper that retries on transient server errors."""
 
@@ -646,7 +667,11 @@ class _RetryTransport(httpx.BaseTransport):
             except httpx.TransportError as exc:
                 last_exc = exc
                 budget.record_failure()
-                if attempt < self._config.max_retries and budget.allows_retry():
+                if (
+                    attempt < self._config.max_retries
+                    and _may_retry_transport_error(request, exc)
+                    and budget.allows_retry()
+                ):
                     logger.debug(
                         "Connection error on attempt %d/%d, retrying: %s",
                         attempt + 1,
@@ -665,7 +690,11 @@ class _RetryTransport(httpx.BaseTransport):
                 return response
             budget.record_failure()
             _notify_throttle(self._config, request, response)
-            if attempt < self._config.max_retries and budget.allows_retry():
+            if (
+                attempt < self._config.max_retries
+                and _may_retry_status(request, response.status_code)
+                and budget.allows_retry()
+            ):
                 response.close()
                 delay = _compute_retry_after_delay(self._config, response, attempt, prev_delay)
                 prev_delay = delay
@@ -717,7 +746,11 @@ class _AsyncRetryTransport(httpx.AsyncBaseTransport):
             except httpx.TransportError as exc:
                 last_exc = exc
                 budget.record_failure()
-                if attempt < self._config.max_retries and budget.allows_retry():
+                if (
+                    attempt < self._config.max_retries
+                    and _may_retry_transport_error(request, exc)
+                    and budget.allows_retry()
+                ):
                     logger.debug(
                         "Connection error on attempt %d/%d, retrying: %s",
                         attempt + 1,
@@ -736,7 +769,11 @@ class _AsyncRetryTransport(httpx.AsyncBaseTransport):
                 return response
             budget.record_failure()
             _notify_throttle(self._config, request, response)
-            if attempt < self._config.max_retries and budget.allows_retry():
+            if (
+                attempt < self._config.max_retries
+                and _may_retry_status(request, response.status_code)
+                and budget.allows_retry()
+            ):
                 await response.aclose()
                 delay = _compute_retry_after_delay(self._config, response, attempt, prev_delay)
                 prev_delay = delay

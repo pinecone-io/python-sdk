@@ -11,7 +11,12 @@ import respx
 from typing_extensions import assert_type
 
 from pinecone import Index
-from pinecone.errors.exceptions import ValidationError
+from pinecone.errors.exceptions import (
+    ApiError,
+    PineconeConnectionError,
+    PineconeTimeoutError,
+    ValidationError,
+)
 from pinecone.models.imports.list import ImportList
 from pinecone.models.imports.model import ImportModel, StartImportResponse
 
@@ -393,3 +398,79 @@ class TestListImportsPaginated:
         request = route.calls.last.request
         assert request.url.params["limit"] == "5"
         assert request.url.params["paginationToken"] == "tok-xyz"
+
+
+# ---------------------------------------------------------------------------
+# start_import retries only failures before the request was sent
+# ---------------------------------------------------------------------------
+
+
+class TestStartImportRetry:
+    @respx.mock
+    def test_read_timeout_is_raised_after_one_send(self) -> None:
+        route = respx.post(IMPORTS_URL).mock(side_effect=httpx.ReadTimeout("timed out"))
+        idx = _make_index()
+        with pytest.raises(PineconeTimeoutError):
+            idx.start_import(uri="s3://bucket/data/")
+        assert route.call_count == 1
+
+    @respx.mock
+    def test_dropped_connection_is_raised_after_one_send(self) -> None:
+        route = respx.post(IMPORTS_URL).mock(
+            side_effect=httpx.RemoteProtocolError("Server disconnected")
+        )
+        idx = _make_index()
+        with pytest.raises(PineconeConnectionError):
+            idx.start_import(uri="s3://bucket/data/")
+        assert route.call_count == 1
+
+    @respx.mock
+    def test_connect_error_is_retried(self) -> None:
+        route = respx.post(IMPORTS_URL).mock(
+            side_effect=[
+                httpx.ConnectError("refused"),
+                httpx.ConnectTimeout("timed out"),
+                httpx.Response(200, json={"id": "import-001"}),
+            ]
+        )
+        idx = _make_index()
+        result = idx.start_import(uri="s3://bucket/data/")
+        assert result.id == "import-001"
+        assert route.call_count == 3
+
+    @respx.mock
+    def test_other_methods_still_retry_read_timeout(self) -> None:
+        route = respx.get(f"{IMPORTS_URL}/import-123").mock(
+            side_effect=[
+                httpx.ReadTimeout("timed out"),
+                httpx.Response(200, json=_make_import_response()),
+            ]
+        )
+        idx = _make_index()
+        result = idx.describe_import("import-123")
+        assert result.id == "import-123"
+        assert route.call_count == 2
+
+    @respx.mock
+    @pytest.mark.parametrize("status", [408, 500, 502, 504])
+    def test_status_after_send_is_raised_after_one_send(self, status: int) -> None:
+        route = respx.post(IMPORTS_URL).mock(return_value=httpx.Response(status, json={}))
+        idx = _make_index()
+        with pytest.raises(ApiError) as exc_info:
+            idx.start_import(uri="s3://bucket/data/")
+        assert exc_info.value.status_code == status
+        assert route.call_count == 1
+
+    @respx.mock
+    @pytest.mark.parametrize("status", [429, 503])
+    def test_unprocessed_status_is_retried(self, status: int) -> None:
+        route = respx.post(IMPORTS_URL).mock(
+            side_effect=[
+                httpx.Response(status, headers={"retry-after": "0"}),
+                httpx.Response(200, json={"id": "import-001"}),
+            ]
+        )
+        idx = _make_index()
+        result = idx.start_import(uri="s3://bucket/data/")
+        assert result.id == "import-001"
+        assert route.call_count == 2

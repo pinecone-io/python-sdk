@@ -11,7 +11,7 @@ import pytest
 import respx
 from typing_extensions import assert_type
 
-from pinecone.errors.exceptions import ValidationError
+from pinecone.errors.exceptions import PineconeTimeoutError, ServiceError, ValidationError
 from pinecone.grpc import GrpcIndex
 from pinecone.models.imports.list import ImportList
 from pinecone.models.imports.model import ImportModel, StartImportResponse
@@ -270,3 +270,39 @@ class TestListImportsPaginated:
         params = route.calls.last.request.url.params
         assert params["limit"] == "5"
         assert params["paginationToken"] == "tok-xyz"
+
+
+# ---------------------------------------------------------------------------
+# start_import retries only failures before the request was sent
+# ---------------------------------------------------------------------------
+
+
+class TestStartImportRetry:
+    @respx.mock
+    def test_read_timeout_is_raised_after_one_send(self, mock_channel: MagicMock) -> None:
+        route = respx.post(_IMPORTS_URL).mock(side_effect=httpx.ReadTimeout("timed out"))
+        idx = _make_grpc_index(mock_channel)
+        with pytest.raises(PineconeTimeoutError):
+            idx.start_import(uri="s3://bucket/data/")
+        assert route.call_count == 1
+
+    @respx.mock
+    def test_connect_error_is_retried(self, mock_channel: MagicMock) -> None:
+        route = respx.post(_IMPORTS_URL).mock(
+            side_effect=[
+                httpx.ConnectError("refused"),
+                httpx.Response(200, json={"id": "import-001"}),
+            ]
+        )
+        idx = _make_grpc_index(mock_channel)
+        result = idx.start_import(uri="s3://bucket/data/")
+        assert result.id == "import-001"
+        assert route.call_count == 2
+
+    @respx.mock
+    def test_gateway_timeout_is_raised_after_one_send(self, mock_channel: MagicMock) -> None:
+        route = respx.post(_IMPORTS_URL).mock(return_value=httpx.Response(504, json={}))
+        idx = _make_grpc_index(mock_channel)
+        with pytest.raises(ServiceError):
+            idx.start_import(uri="s3://bucket/data/")
+        assert route.call_count == 1

@@ -2055,6 +2055,10 @@ class Index:
             :exc:`ApiError`: If the server rejects *uri* (for example, an
                 ``s3://`` URI on an index not hosted on AWS) or the index uses
                 integrated embedding.
+            :exc:`PineconeTimeoutError` or :exc:`PineconeConnectionError`: If the
+                request fails in transit. ``start_import`` does not automatically
+                retry a request that may already have reached the server: check
+                :meth:`list_imports` before calling again.
 
         Examples:
             The call returns the moment the import is accepted:
@@ -2108,7 +2112,11 @@ class Index:
             body["integrationId"] = integration_id
 
         logger.info("Starting bulk import from %s", uri)
-        response = self._http.post("/bulk/imports", json=body)
+        from pinecone._internal.http_client import NO_RETRY_AFTER_SEND
+
+        response = self._http.post(
+            "/bulk/imports", json=body, extensions={NO_RETRY_AFTER_SEND: True}
+        )
         return self._imports_adapter.to_start_import_response(response.content)
 
     def describe_import(self, id: str | int) -> ImportModel:
