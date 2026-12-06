@@ -211,8 +211,9 @@ raises for the same error: `FAILED_PRECONDITION` raises `FailedPreconditionError
 a namespace that an alias still points at raises it with `reason`
 `NAMESPACE_TARGETED_BY_ALIAS`), `ABORTED` raises `ConflictError`, `RESOURCE_EXHAUSTED`
 raises `RateLimitError`, and {doc}`/migration/v11-error-fields` lists the rest. Only
-`status_code` can differ: the gateway sends `FAILED_PRECONDITION` over REST as 400,
-so REST's `FailedPreconditionError` carries 400 where gRPC's carries 412.
+`status_code` can differ: the gateway sends `FAILED_PRECONDITION` from REST endpoints
+other than the documents API as 400, so their `FailedPreconditionError` carries 400
+where gRPC's and the documents API's carry 412.
 
 `RateLimitError` adds one attribute of its own: `retry_after`, the response's
 `Retry-After` header as a number of seconds. It is `None` when the header was

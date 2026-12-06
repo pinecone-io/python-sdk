@@ -592,7 +592,8 @@ class FailedPreconditionError(ApiError):
     An index data-plane ``FAILED_PRECONDITION`` status raises it on both
     transports, such as deleting a namespace an alias still points at
     (``reason`` ``NAMESPACE_TARGETED_BY_ALIAS``). Its ``status_code`` is 412 over
-    gRPC and 400 over REST, the status the gateway sends.
+    gRPC and from the documents API, and 400 from the other REST endpoints, the
+    status the gateway sends.
     """
 
     def __init__(

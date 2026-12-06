@@ -80,12 +80,15 @@ Index data-plane errors over REST arrive as a `google.rpc.Status` body: an integ
 `code`, a `message` and a `details` list. In 10.x, `error_code` was `None` for them.
 From 11.0, `code` is the gRPC name of that integer, such as `"ALREADY_EXISTS"` for
 `6`, as it is over gRPC, and `reason` and `details` come from the first
-`google.rpc.ErrorInfo` in `details`. A `FAILED_PRECONDITION` status (`9`), which
-the gateway sends as HTTP 400, raises `FailedPreconditionError` with `status_code`
-400, where 10.x raised a plain `ApiError`; `except ApiError` still catches it.
+`google.rpc.ErrorInfo` in `details`. A `FAILED_PRECONDITION` status (`9`) arrives
+as HTTP 412 from the documents API (`index.documents`), which already raised
+`FailedPreconditionError` in 10.x, and as HTTP 400 from every other REST endpoint.
+The 400 now raises `FailedPreconditionError` with `status_code` 400, where 10.x
+raised a plain `ApiError`; `except ApiError` still catches it.
 Deleting a namespace an alias points at raises `FailedPreconditionError` with
 `code="FAILED_PRECONDITION"` and `reason="NAMESPACE_TARGETED_BY_ALIAS"` on both
-transports; only `status_code` differs (400 over REST, 412 over gRPC).
+transports; only `status_code` differs (400 over REST, on a document index too,
+and 412 over gRPC).
 
 ## gRPC errors raise the same classes as REST
 
@@ -97,7 +100,7 @@ gRPC status raises the class the REST client raises for the same error, with
 
 | gRPC status | 10.x | 11.0 |
 |-------------|------|------|
-| `FAILED_PRECONDITION` | `PineconeError` | `FailedPreconditionError` (412; 400 over REST) |
+| `FAILED_PRECONDITION` | `PineconeError` | `FailedPreconditionError` (412; 400 from REST endpoints other than the documents API) |
 | `ABORTED` | `PineconeError` | `ConflictError` (409) |
 | `RESOURCE_EXHAUSTED` | `ApiError` (429) | `RateLimitError` (429) |
 | `OUT_OF_RANGE` | `PineconeError` | `ApiError` (400) |
@@ -131,7 +134,7 @@ retryable: resending the same batch does not fix them. Over REST, a data-plane
 | `repr(exc)` shows `error_code=` | shows `code=`, and `reason=` and `details=` when set |
 | constructors take `error_code=` | take `code=` or `error_code=`, and `details=` |
 | data-plane REST `exc.error_code` is `None` | `exc.code` is the gRPC code name |
-| data-plane REST `FAILED_PRECONDITION` raises `ApiError` (400) | raises `FailedPreconditionError` (400) |
+| data-plane REST `FAILED_PRECONDITION` from endpoints other than the documents API raises `ApiError` (400) | raises `FailedPreconditionError` (400) |
 | gRPC `FAILED_PRECONDITION`, `ABORTED`, `OUT_OF_RANGE`, `UNIMPLEMENTED`, `DATA_LOSS`, `CANCELLED` raise `PineconeError` | raise the REST-equivalent `ApiError` subclass (table above) |
 | gRPC `RESOURCE_EXHAUSTED` raises `ApiError` | raises `RateLimitError` |
 | bulk `BatchError.retryable` is `True` for gRPC `FAILED_PRECONDITION`, `OUT_OF_RANGE`, `UNIMPLEMENTED` | `False` |
