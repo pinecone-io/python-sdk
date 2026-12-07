@@ -524,6 +524,14 @@ second), and an `int` or `float`. Any other real number, such
 as a `Fraction`, is sent as a `float`; the sync client in `10.x` raised a plain
 `TypeError` for it.
 
+Batched upserts used to raise nothing for a bad per-call `timeout=`.
+`Index.upsert` and `AsyncIndex.upsert` with `batch_size`, `upsert_from_dataframe`,
+and `documents.batch_upsert` returned a result in which every batch failed: an
+`UpsertResponse` with `has_errors=True`, or a `BatchResult` with every batch
+failed. They now raise `PineconeTypeError` or `PineconeValueError` before sending
+anything, so code that checks `has_errors` for this case needs to catch the
+exception instead.
+
 Streaming assistant `chat` and `chat_completions` (`stream=True`) also check their
 per-call `timeout=` with this rule before sending anything.
 

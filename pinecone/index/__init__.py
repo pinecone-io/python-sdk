@@ -46,6 +46,7 @@ from pinecone._internal.validation import (
     require_valid_list_limit,
     require_valid_vector_id,
     require_valid_vector_ids,
+    validate_request_timeout,
 )
 from pinecone._internal.vector_factory import VectorFactory
 from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError, ValidationError
@@ -367,9 +368,11 @@ class Index:
 
         Raises:
             :exc:`PineconeTypeError`: If a vector element is not one of the forms listed
-                above.
+                above, or ``timeout`` is not a number.
             :exc:`PineconeValueError`: If a vector element is malformed, *batch_size* is
-                not a positive integer, or *max_concurrency* is out of range.
+                not a positive integer, *max_concurrency* is out of range, or
+                ``timeout`` is zero, negative or NaN. A bad ``timeout``
+                raises before any batch is sent.
             :exc:`~pinecone.errors.exceptions.PayloadTooLargeError`: If ``batch_size`` is
                 ``None`` and the request exceeds the server's cap on encoded size. Set a
                 ``batch_size`` and retry.
@@ -415,6 +418,7 @@ class Index:
            - :meth:`start_import`: millions of vectors from cloud storage, server-side
              and asynchronous.
         """
+        validate_request_timeout(timeout)
         if batch_size is None:
             return self._upsert_one_batch(vectors=vectors, namespace=namespace, timeout=timeout)
 
@@ -558,10 +562,12 @@ class Index:
 
         Raises:
             :exc:`RuntimeError`: If ``pandas`` is not installed.
+            :exc:`PineconeTypeError`: If ``timeout`` is not a number.
             :exc:`PineconeValueError`: If *df* is not a ``pandas.DataFrame`` or lacks an
                 ``id`` or ``values`` column, *batch_size* is not a positive integer,
-                *max_concurrency* is out of range, or *on_error* is not ``"collect"`` or
-                ``"raise"``.
+                *max_concurrency* is out of range, *on_error* is not ``"collect"`` or
+                ``"raise"``, or ``timeout`` is zero, negative or NaN. A bad
+                ``timeout`` raises before any batch is sent.
             :exc:`PineconeTimeoutError`: If ``on_error="raise"`` and a batch exhausted
                 its retries on timeout.
 

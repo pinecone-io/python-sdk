@@ -19,7 +19,7 @@ from pinecone._internal.documents_helpers import (
     _validate_documents,
 )
 from pinecone._internal.keyword_only import keyword_only_methods
-from pinecone._internal.validation import require_in_range, validate_timeout
+from pinecone._internal.validation import require_in_range, validate_request_timeout
 from pinecone.models.batch import BatchResult
 from pinecone.models.documents.document import DocumentRecord, UpdateDocumentRecord
 from pinecone.models.documents.responses import (
@@ -159,7 +159,8 @@ class AsyncDocuments:
                 is empty or longer than one request accepts, or any document has
                 a missing, empty, non-string, non-ASCII, overlong, or duplicate
                 ``_id``; the message names the offending document's position.
-                Also raised if ``timeout`` is zero or negative.
+                Also raised if ``timeout`` is zero, negative or NaN.
+            :exc:`PineconeTypeError`: If ``timeout`` is not a number.
             :exc:`ApiError`: If a document lacks a field its schema requires
                 (400).
             :exc:`~pinecone.errors.exceptions.PayloadTooLargeError`: If one
@@ -195,7 +196,7 @@ class AsyncDocuments:
            - :meth:`~pinecone.async_client.async_index.AsyncIndex.upsert`: for
              indexes where you provide your own vectors.
         """
-        validate_timeout("timeout", timeout)
+        validate_request_timeout(timeout)
         segment = _encode_document_namespace(namespace)
         normalized = _validate_documents(documents)
         logger.info("Upserting %d documents into namespace %r", len(normalized), namespace)
@@ -293,7 +294,10 @@ class AsyncDocuments:
                 is empty or contains an invalid or duplicate ``_id``, or
                 ``batch_size`` or ``max_concurrency`` is outside its accepted
                 range.
-                Also raised if ``timeout`` or ``total_timeout`` is zero or negative.
+                Also raised if ``timeout`` is zero, negative or NaN, or
+                ``total_timeout`` is zero or negative. A bad ``timeout`` raises
+                before any batch is sent.
+            :exc:`PineconeTypeError`: If ``timeout`` is not a number.
 
         Examples:
             On an index whose schema declares ``embedding`` as a
@@ -337,7 +341,7 @@ class AsyncDocuments:
              choosing a batch size and concurrency, and reading the gate
              counters on the result.
         """
-        validate_timeout("timeout", timeout)
+        validate_request_timeout(timeout)
         effective_max_concurrency = (
             DEFAULT_MAX_CONCURRENCY if max_concurrency is None else max_concurrency
         )
@@ -462,7 +466,7 @@ class AsyncDocuments:
                 is empty, has more clauses than one request accepts, or
                 combines a vector, ``embed`` or ``sparse_embed`` clause with any
                 other clause, or ``top_k`` is outside its accepted range.
-                Also raised if ``timeout`` is zero or negative.
+                Also raised if ``timeout`` is zero, negative or NaN.
             :exc:`PineconeTypeError`: If ``top_k`` is not an integer (a bool is
                 not accepted), ``score_by`` is not a list of clauses (wrap a
                 single clause as ``[clause]``), holds an item that is neither a
@@ -471,6 +475,7 @@ class AsyncDocuments:
                 ``filter`` is not a dict (call ``.to_dict()`` on a
                 filter-builder :class:`~pinecone.utils.filter_builder.Condition`),
                 or ``include_fields`` is a bare ``str`` rather than a list.
+                Also raised if ``timeout`` is not a number.
 
         Examples:
             .. code-block:: python
@@ -506,7 +511,7 @@ class AsyncDocuments:
            - :meth:`~pinecone.async_client.async_index.AsyncIndex.query`:
              nearest-neighbor search over vectors you provide.
         """
-        validate_timeout("timeout", timeout)
+        validate_request_timeout(timeout)
         segment = _encode_document_namespace(namespace)
         body = _build_search_documents_body(
             score_by=score_by,
@@ -597,13 +602,14 @@ class AsyncDocuments:
                 an empty dict, ``ids`` holds more IDs than one request
                 accepts, ``pagination_token`` is passed without ``filter``, or
                 ``limit`` is outside its accepted range.
-                Also raised if ``timeout`` is zero or negative.
+                Also raised if ``timeout`` is zero, negative or NaN.
             :exc:`PineconeTypeError`: If ``limit`` is not an integer (a bool is
                 not accepted), ``filter`` is not a dict (call
                 ``.to_dict()`` on a filter-builder
                 :class:`~pinecone.utils.filter_builder.Condition`), or
                 ``ids`` or ``include_fields`` is a bare ``str`` rather than
                 a list.
+                Also raised if ``timeout`` is not a number.
 
         Examples:
             Fetch specific documents by ID. IDs that do not exist are absent
@@ -656,7 +662,7 @@ class AsyncDocuments:
            - `Pagination <https://sdk.pinecone.io/python/guides/pagination.html>`__:
              the pagination shapes the SDK uses and when each applies.
         """
-        validate_timeout("timeout", timeout)
+        validate_request_timeout(timeout)
         segment = _encode_document_namespace(namespace)
         body = _build_fetch_documents_body(
             ids=ids,
@@ -720,11 +726,12 @@ class AsyncDocuments:
                 than one of ``ids``/``filter``/``delete_all`` is provided,
                 ``filter`` is an empty dict, or ``ids`` holds more IDs than one
                 request accepts.
-                Also raised if ``timeout`` is zero or negative.
+                Also raised if ``timeout`` is zero, negative or NaN.
             :exc:`PineconeTypeError`: If ``filter`` is not a dict (call
                 ``.to_dict()`` on a filter-builder
                 :class:`~pinecone.utils.filter_builder.Condition`), or
                 ``ids`` is a bare ``str`` rather than a list.
+                Also raised if ``timeout`` is not a number.
             :exc:`NotFoundError`: If ``namespace`` does not exist in the index.
 
         Examples:
@@ -767,7 +774,7 @@ class AsyncDocuments:
            - :meth:`~pinecone.async_client.async_index.AsyncIndex.delete`: for
              indexes where you provide your own vectors.
         """
-        validate_timeout("timeout", timeout)
+        validate_request_timeout(timeout)
         segment = _encode_document_namespace(namespace)
         body = _build_delete_documents_body(ids=ids, filter=filter, delete_all=delete_all)
         logger.info("Deleting documents from namespace %r", namespace)
@@ -843,7 +850,7 @@ class AsyncDocuments:
                 an empty dict or carries no patch, ``documents`` is empty or
                 longer than one request accepts, or a patch is malformed; the
                 message names the offending position.
-                Also raised if ``timeout`` is zero or negative.
+                Also raised if ``timeout`` is zero, negative or NaN.
             :exc:`ApiError`: If a field value is ``None``, which the server
                 rejects; use ``_remove_fields`` (per-ID) or ``remove_fields``
                 (by-filter) to remove a field instead.
@@ -851,6 +858,7 @@ class AsyncDocuments:
                 ``.to_dict()`` on a filter-builder
                 :class:`~pinecone.utils.filter_builder.Condition`), or
                 ``remove_fields`` is a bare ``str`` rather than a list.
+                Also raised if ``timeout`` is not a number.
             :exc:`NotFoundError`: If ``namespace`` does not exist in the index.
 
         Warns:
@@ -900,7 +908,7 @@ class AsyncDocuments:
            - :meth:`~pinecone.async_client.async_index.AsyncIndex.update`: for
              indexes where you provide your own vectors.
         """
-        validate_timeout("timeout", timeout)
+        validate_request_timeout(timeout)
         segment = _encode_document_namespace(namespace)
         body = _build_update_documents_body(
             documents=documents,
@@ -960,11 +968,12 @@ class AsyncDocuments:
         Raises:
             :exc:`PineconeTypeError`: If ``limit`` is not an integer (a bool is
                 not accepted).
+                Also raised if ``timeout`` is not a number.
             :exc:`PineconeValueError`: If ``namespace`` is empty, ``prefix``
                 is too long or not ASCII, or ``limit`` is outside its accepted
                 range.
                 Raised by this call, before the paginator is returned.
-                Also raised if ``timeout`` is zero or negative.
+                Also raised if ``timeout`` is zero, negative or NaN.
 
         Examples:
             Iterate every document ID in the namespace, letting the paginator
@@ -1003,7 +1012,7 @@ class AsyncDocuments:
            - `Pagination <https://sdk.pinecone.io/python/guides/pagination.html>`__:
              the pagination shapes the SDK uses and when each applies.
         """
-        validate_timeout("timeout", timeout)
+        validate_request_timeout(timeout)
         segment = _encode_document_namespace(namespace)
         base = _build_list_documents_body(prefix=prefix, limit=limit, pagination_token=None)
 

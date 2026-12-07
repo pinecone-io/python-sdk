@@ -33,6 +33,9 @@ _CALLS: dict[str, Callable[..., Any]] = {
     "query": lambda i, **kw: i.query(vector=[0.1, 0.2], top_k=1, **kw),
     "fetch": lambda i, **kw: i.fetch(ids=["v1"], **kw),
     "upsert": lambda i, **kw: i.upsert(vectors=VECTORS, **kw),
+    "upsert_batched": lambda i, **kw: i.upsert(
+        vectors=VECTORS, batch_size=1, show_progress=False, **kw
+    ),
     "delete": lambda i, **kw: i.delete(ids=["v1"], **kw),
     "update": lambda i, **kw: i.update(id="v1", values=[0.1, 0.2], **kw),
     "describe_index_stats": lambda i, **kw: i.describe_index_stats(**kw),
@@ -41,6 +44,9 @@ _CALLS: dict[str, Callable[..., Any]] = {
     "delete_namespace": lambda i, **kw: i.delete_namespace(name="ns", **kw),
     "list_namespaces_paginated": lambda i, **kw: i.list_namespaces_paginated(**kw),
     "documents.fetch": lambda i, **kw: i.documents.fetch(namespace="ns", ids=["d1"], **kw),
+    "documents.batch_upsert": lambda i, **kw: i.documents.batch_upsert(
+        namespace="ns", documents=[{"_id": "d1"}], show_progress=False, **kw
+    ),
 }
 
 
@@ -161,12 +167,12 @@ class TestInfinityMeansNoDeadline:
         with respx.mock(assert_all_called=False) as router:
             route = router.route().mock(return_value=httpx.Response(200, json=_ANY_OK))
             _CALLS[method](index, timeout=float("inf"))
-        assert len(route.calls) == 1
-        assert route.calls[0].request.extensions["timeout"] == _NO_DEADLINE
+        assert route.calls
+        assert all(c.request.extensions["timeout"] == _NO_DEADLINE for c in route.calls)
 
     async def test_async(self, async_index: AsyncIndex, method: str) -> None:
         with respx.mock(assert_all_called=False) as router:
             route = router.route().mock(return_value=httpx.Response(200, json=_ANY_OK))
             await _CALLS[method](async_index, timeout=float("inf"))
-        assert len(route.calls) == 1
-        assert route.calls[0].request.extensions["timeout"] == _NO_DEADLINE
+        assert route.calls
+        assert all(c.request.extensions["timeout"] == _NO_DEADLINE for c in route.calls)
