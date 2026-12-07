@@ -789,7 +789,7 @@ class TestRpcStatusBodies:
         ],
         ids=["other-code", "bool", "float", "error-object"],
     )
-    def test_only_a_numeric_failed_precondition_status_changes_the_class(
+    def test_bodies_without_a_failed_precondition_status_code_keep_the_plain_class(
         self, body: dict[str, Any]
     ) -> None:
         assert type(_raise(400, body)) is ApiError

@@ -869,25 +869,6 @@ def _rpc_status_code_name(code: Any, status: Any) -> str | None:
     return "UNKNOWN"
 
 
-_RPC_STATUS_FAILED_PRECONDITION = _RPC_STATUS_CODE_NAMES.index("FAILED_PRECONDITION")
-
-
-def _is_rpc_status_failed_precondition(body: Any) -> bool:
-    """Whether ``body`` is an ``rpcStatus`` whose numeric code is ``FAILED_PRECONDITION``.
-
-    The gateway sends that status as HTTP 400; gRPC raises
-    :class:`FailedPreconditionError` for it, so REST does too.
-    """
-    if not isinstance(body, dict):
-        return False
-    code = body.get("code")
-    return (
-        isinstance(code, int)
-        and not isinstance(code, bool)
-        and code == _RPC_STATUS_FAILED_PRECONDITION
-    )
-
-
 def _extract_message_and_error_code(body: Any, response: httpx.Response) -> tuple[str, str | None]:
     try:
         error_code: str | None = None
@@ -980,6 +961,11 @@ def _raise_for_status(response: httpx.Response) -> None:
 
     status = response.status_code
     headers = dict(response.headers)
+    rpc_code = (
+        _rpc_status_code_name(body.get("code"), status=None)
+        if isinstance(body, dict) and "error" not in body
+        else None
+    )
     if status == 401:
         raise UnauthorizedError(
             message=message,
@@ -1024,7 +1010,7 @@ def _raise_for_status(response: httpx.Response) -> None:
             request_id=request_id,
             details=details,
         )
-    if status == 412 or _is_rpc_status_failed_precondition(body):
+    if status == 412 or (status == 400 and rpc_code == "FAILED_PRECONDITION"):
         raise FailedPreconditionError(
             message=message,
             status_code=status,
