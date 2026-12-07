@@ -752,7 +752,9 @@ class GrpcIndex:
                 index's default namespace.
             batch_size (int | None): Split *vectors* into chunks of this size and send
                 one request per chunk, e.g. ``100``. ``None`` (default) sends every vector
-                in one request. Must be a positive integer.
+                in one request. Must be a positive integer. A chunk the server rejects
+                as over its request-size cap is halved and each half resent, so it
+                still lands; only a single vector over the cap is reported as failed.
             show_progress (bool): When ``True`` (default) and ``tqdm`` is installed,
                 display a progress bar that advances as batches complete. No effect when
                 ``batch_size`` is ``None``.
@@ -860,6 +862,7 @@ class GrpcIndex:
             desc="Upserting",
             host=self._limiter_host,
             total_timeout=total_timeout,
+            split_on_payload_too_large=True,
         )
 
         return UpsertResponse(
@@ -1936,6 +1939,7 @@ class GrpcIndex:
             desc="Upserting",
             host=self._limiter_host,
             total_timeout=total_timeout,
+            split_on_payload_too_large=True,
         )
 
         response = _upsert_response_from(batch_result)

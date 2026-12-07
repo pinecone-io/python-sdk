@@ -163,6 +163,10 @@ New in `11.0.0`, all additions:
 - A search match converts to a record without `_score`, which the server rejected
   as invalid. `DocumentRecord(match.to_dict())` can be upserted when the match
   carries every field the schema requires.
+- A batched vector upsert (`upsert` with `batch_size`, and `upsert_from_dataframe`)
+  halves a batch the server rejects as over its request size limit and resends each
+  half, on REST and gRPC, as `documents.batch_upsert` does for a 413. Those vectors
+  now upsert instead of being reported as failed.
 - Every SDK exception can be pickled, so an `ApiError` raised in a
   `ProcessPoolExecutor` worker reaches the parent instead of breaking the pool.
 - Over gRPC, `PineconeConnectionError.__cause__` holds a builtin `ConnectionError`

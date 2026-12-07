@@ -56,10 +56,13 @@ during a full outage instead of multiplying load.
 
 How many items go in one request. Defaults are in the table above.
 
-Bigger batches mean fewer but heavier requests, and a larger unit of failure
-(a batch succeeds or fails as a whole). The ceiling is the server's request
-size limit, which a batch of large items reaches sooner than the item count
-suggests. Lower it when your items are large; raise it when they are tiny.
+Bigger batches mean fewer but heavier requests, and a larger unit of failure.
+The ceiling is the server's request size limit, which a batch of large items
+reaches sooner than the item count suggests. A batch the server rejects for
+size is halved and each half resent, recursively, so an oversize batch still
+lands, at the cost of the rejected requests; only an item that is over the
+limit on its own fails. Lower it when your items are large to save those
+requests; raise it when they are tiny.
 
 ### `max_concurrency`
 
@@ -122,7 +125,7 @@ happened:
 - `failed_item_count` and `failed_items`: exactly what did not land, ready
   to feed back into a retry call.
 - `errors`: one entry per failed batch (several can share a `batch_index`
-  when `documents.batch_upsert` split an oversize batch and only some pieces
+  when a batched call split an oversize batch and only some pieces
   failed). Each carries the items, the error, a `retryable` hint, and a
   `disposition` saying how it failed:
   - `rejected`: the attempt completed with an error, after retries. The

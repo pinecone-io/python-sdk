@@ -98,9 +98,10 @@ parameter and its default. How to choose values:
 
 Lower it when rows are heavy (high-dimension vectors or large metadata) so each request
 stays inside the server's caps on vector count and request size, and each retry re-sends
-less. Raise it for small vectors when you want fewer round trips, and check the result:
-the server, not the SDK, decides when a request is too big. A batch succeeds or fails as
-a unit, so `batch_size` is also your unit of retry.
+less. Raise it for small vectors when you want fewer round trips: the server, not the
+SDK, decides when a request is too big. A batch the server rejects for size is halved and
+each half resent, so it still lands, at the cost of the rejected requests. Any other
+failure fails the batch as a unit, so `batch_size` is also your unit of retry.
 
 ### `max_concurrency`: parallelism ceiling
 
