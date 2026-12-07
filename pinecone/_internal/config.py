@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import functools
 import logging
+import math
+import numbers
 import os
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ClassVar, Literal
 
 from pinecone._internal.validation import validate_timeout
-from pinecone.errors.exceptions import PineconeValueError
+from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -276,6 +279,13 @@ class RetryConfig:
         on_throttle: Internal SDK callback invoked with the request URL host on every
             retryable response (including ones that will be retried). Used by the SDK
             to wire adaptive concurrency limiters; not intended for user configuration.
+
+    Raises:
+        :exc:`PineconeTypeError`: If a field has the wrong type, such as a
+            ``max_retries`` that is not an integer.
+        :exc:`PineconeValueError`: If ``max_retries`` is negative,
+            ``backoff_factor`` or ``max_wait`` is negative, NaN or infinite, or a
+            status code is outside 100-599.
     """
 
     max_retries: int = 3
@@ -285,6 +295,54 @@ class RetryConfig:
         default_factory=lambda: frozenset({408, 429, 500, 502, 503, 504})
     )
     on_throttle: Callable[[str], None] | None = None
+
+    def __post_init__(self) -> None:
+        max_retries = self.max_retries
+        if isinstance(max_retries, bool) or not isinstance(max_retries, numbers.Integral):
+            raise PineconeTypeError(f"max_retries must be an int, got {type(max_retries).__name__}")
+        max_retries = int(max_retries)
+        if max_retries < 0:
+            raise PineconeValueError(f"max_retries must be 0 or more, got {max_retries}")
+        object.__setattr__(self, "max_retries", max_retries)
+        for name in ("backoff_factor", "max_wait"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, numbers.Real):
+                raise PineconeTypeError(
+                    f"{name} must be a number of seconds, got {type(value).__name__}"
+                )
+            try:
+                seconds = float(value)
+            except OverflowError:
+                seconds = math.inf
+            if not (math.isfinite(seconds) and seconds >= 0):
+                raise PineconeValueError(
+                    f"{name} must be a finite number of seconds, 0 or more, got {value!r}"
+                )
+            object.__setattr__(self, name, seconds)
+        codes = self.retryable_status_codes
+        if isinstance(codes, (str, bytes)) or not isinstance(codes, Iterable):
+            raise PineconeTypeError(
+                "retryable_status_codes must be a set of HTTP status codes, got "
+                f"{type(codes).__name__}"
+            )
+        checked: set[int] = set()
+        for code in codes:
+            if isinstance(code, bool) or not isinstance(code, numbers.Integral):
+                raise PineconeTypeError(
+                    f"retryable_status_codes must hold int HTTP status codes, got {code!r}"
+                )
+            if not 100 <= code <= 599:
+                raise PineconeValueError(
+                    f"retryable_status_codes must hold HTTP status codes from 100 to 599, "
+                    f"got {code}"
+                )
+            checked.add(int(code))
+        codes = frozenset(checked)
+        object.__setattr__(self, "retryable_status_codes", codes)
+        if self.on_throttle is not None and not callable(self.on_throttle):
+            raise PineconeTypeError(
+                f"on_throttle must be callable or None, got {type(self.on_throttle).__name__}"
+            )
 
 
 @dataclass(frozen=True)

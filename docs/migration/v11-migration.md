@@ -514,6 +514,13 @@ does. A dict that contains itself raises `PineconeValueError`, also as `upsert`
 does. `10.x` raised a bare `TypeError` naming neither the field nor the value, or
 a `RecursionError`. Both are still raised before anything is sent.
 
+**Retry settings.** `RetryConfig` checks its fields when you build it. A
+`max_retries` that isn't an integer, or a `backoff_factor`, `max_wait` or status code
+of the wrong type, raises `PineconeTypeError`. A negative `max_retries`, a negative,
+NaN or infinite `backoff_factor` or `max_wait`, or a status code outside 100-599
+raises `PineconeValueError`. `10.x` accepted them and later failed the first request
+with a bare `RuntimeError`, `TypeError` or `ValueError`, or used them silently.
+
 **Per-call `timeout=` on REST.** A REST call now checks its `timeout=` before
 sending anything. A string or another value that isn't a real number raises
 `PineconeTypeError`. Zero, `False`, a negative number, or NaN raises

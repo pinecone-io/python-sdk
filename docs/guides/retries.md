@@ -107,6 +107,14 @@ pc = Pinecone(
 | `max_wait` | `float` | `60.0` | Maximum delay cap in seconds. Also caps how long a server's `Retry-After` can hold a request. |
 | `retryable_status_codes` | `frozenset[int]` | `{408, 429, 500, 502, 503, 504}` | HTTP status codes that trigger a retry. The SDK retries on these codes and raises on all others. |
 
+`RetryConfig` checks these when you build it. A `max_retries` that isn't an integer, a
+`backoff_factor` or `max_wait` that isn't a real number, a status code that isn't an
+integer, or a `bool` in any of them raises `PineconeTypeError`. A negative `max_retries`, a
+negative, NaN or infinite `backoff_factor` or `max_wait`, or a status code outside 100-599
+raises `PineconeValueError`. Other integer and real types, such as NumPy scalars, are
+accepted and stored as `int` and `float`. `retryable_status_codes` can be any collection of
+integers, and is kept as a `frozenset`.
+
 Those four are the whole configurable surface. `RetryConfig` carries a fifth field,
 `on_throttle`, which is how the SDK wires its own adaptive-concurrency callback: the client
 overwrites whatever you pass there, so it is not a hook you can use.
