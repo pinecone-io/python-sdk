@@ -23,7 +23,11 @@ from pinecone._internal.constants import (
     ASSISTANT_EVALUATION_BASE_URL,
     DEFAULT_BASE_URL,
 )
-from pinecone._internal.validation import require_str
+from pinecone._internal.validation import (
+    RequestTimeout,
+    require_str,
+    validate_request_timeout,
+)
 from pinecone.async_client._assistants_legacy import AsyncAssistantsLegacyNamespaceMixin
 from pinecone.errors.exceptions import (
     NotFoundError,
@@ -112,16 +116,16 @@ def _validate_choice(name: str, value: str, valid: tuple[str, ...]) -> str:
     return value
 
 
-def _stream_timeout(config_timeout: float, override: float | None) -> float:
+def _stream_timeout(config_timeout: float, override: float | None) -> RequestTimeout:
     """Resolve the HTTP timeout for a streaming chat request.
 
-    An explicit per-call *override* is used verbatim, including values below the
+    An explicit per-call *override* is checked and used, including values below the
     floor. Otherwise *config_timeout* is raised to
     :data:`_STREAM_TIMEOUT_FLOOR_SECONDS` — raised only, never lowered, so a
     client configured with a longer timeout keeps it.
     """
     if override is not None:
-        return override
+        return validate_request_timeout(override)
     return max(config_timeout, _STREAM_TIMEOUT_FLOOR_SECONDS)
 
 

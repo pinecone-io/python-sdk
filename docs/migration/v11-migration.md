@@ -524,6 +524,9 @@ second), and an `int` or `float`. Any other real number, such
 as a `Fraction`, is sent as a `float`; the sync client in `10.x` raised a plain
 `TypeError` for it.
 
+Streaming assistant `chat` and `chat_completions` (`stream=True`) also check their
+per-call `timeout=` with this rule before sending anything.
+
 `GrpcIndex`'s gRPC methods check their per-call `timeout=` differently. A negative
 number, NaN, or infinity raises `PineconeValueError`. Zero is accepted, so the call
 fails with `PineconeTimeoutError`. A string or a tuple raises a plain `TypeError`.
