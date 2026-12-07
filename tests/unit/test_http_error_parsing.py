@@ -94,8 +94,14 @@ class TestMessageExtraction:
         assert msg == "Invalid URI: bad"
         assert error_code == expected
 
-    @pytest.mark.parametrize("code", [17, -1, True, 3.0, None])
-    def test_rpc_status_body_with_unnamed_code_has_no_error_code(self, code: object) -> None:
+    @pytest.mark.parametrize("code", [17, -1, 3.0, 1.5])
+    def test_rpc_status_body_with_unnamed_number_reads_unknown(self, code: object) -> None:
+        body = {"code": code, "message": "Invalid URI: bad"}
+        response = _make_response(400, json=body)
+        assert _extract_message_and_error_code(body, response) == ("Invalid URI: bad", "UNKNOWN")
+
+    @pytest.mark.parametrize("code", [True, None])
+    def test_rpc_status_body_with_non_numeric_code_has_no_error_code(self, code: object) -> None:
         body = {"code": code, "message": "Invalid URI: bad"}
         response = _make_response(400, json=body)
         assert _extract_message_and_error_code(body, response) == ("Invalid URI: bad", None)

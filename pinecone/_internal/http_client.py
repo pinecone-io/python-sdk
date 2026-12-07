@@ -850,17 +850,23 @@ _RPC_STATUS_CODE_NAMES = (
 )
 
 
-def _rpc_status_code_name(code: Any) -> str | None:
-    """Name the code of an ``rpcStatus`` body: its numeric gRPC code, or a string as sent."""
+def _rpc_status_code_name(code: Any, status: Any) -> str | None:
+    """Name the code of an ``rpcStatus`` body: its numeric gRPC code, or a string as sent.
+
+    Only an ``int`` from 0 to 16 maps to its gRPC name. Any other number
+    (a newer code, ``-1``, ``1.5``, and also ``3.0``) reads as a non-empty
+    string ``status`` when the body has one, and otherwise as ``"UNKNOWN"``
+    rather than as no code at all.
+    """
     if isinstance(code, str) and code:
         return code
-    if (
-        isinstance(code, int)
-        and not isinstance(code, bool)
-        and 0 <= code < len(_RPC_STATUS_CODE_NAMES)
-    ):
+    if isinstance(code, bool) or not isinstance(code, (int, float)):
+        return None
+    if isinstance(code, int) and 0 <= code < len(_RPC_STATUS_CODE_NAMES):
         return _RPC_STATUS_CODE_NAMES[code]
-    return None
+    if isinstance(status, str) and status:
+        return status
+    return "UNKNOWN"
 
 
 _RPC_STATUS_FAILED_PRECONDITION = _RPC_STATUS_CODE_NAMES.index("FAILED_PRECONDITION")
@@ -895,7 +901,7 @@ def _extract_message_and_error_code(body: Any, response: httpx.Response) -> tupl
                 if isinstance(msg, str) and msg:
                     return msg, error_code
             if error_code is None:
-                error_code = _rpc_status_code_name(body.get("code"))
+                error_code = _rpc_status_code_name(body.get("code"), body.get("status"))
             for key in ("message", "detail", "description"):
                 val = body.get(key)
                 if isinstance(val, str) and val:

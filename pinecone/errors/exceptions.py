@@ -257,6 +257,10 @@ class ApiError(PineconeError):
     ``details`` come from a ``google.rpc.ErrorInfo`` attached to the status,
     when there is one; its metadata values are strings.
 
+    ``code`` is an open set: new values may appear in later releases. Treat
+    a value you don't recognize like ``"UNKNOWN"`` rather than matching
+    exhaustively.
+
     The constructor takes ``code=``, or ``error_code=``, its older name. Pass
     one of them: when both are given and differ, it raises
     :exc:`PineconeValueError`.

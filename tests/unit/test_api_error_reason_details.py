@@ -850,11 +850,32 @@ class TestRpcStatusBodies:
 
     @pytest.mark.parametrize(
         ("code", "expected"),
-        [(0, "OK"), (16, "UNAUTHENTICATED"), (17, None), (-1, None), (True, None), (3.0, None)],
-        ids=["zero", "last", "past-the-end", "negative", "bool", "float"],
+        [
+            (0, "OK"),
+            (16, "UNAUTHENTICATED"),
+            (17, "UNKNOWN"),
+            (99, "UNKNOWN"),
+            (-1, "UNKNOWN"),
+            (1.5, "UNKNOWN"),
+            (3.0, "UNKNOWN"),
+            (True, None),
+            (None, None),
+        ],
+        ids=[
+            "zero",
+            "last",
+            "past-the-end",
+            "large",
+            "negative",
+            "fraction",
+            "float",
+            "bool",
+            "null",
+        ],
     )
-    def test_integer_code_maps_to_its_grpc_name(self, code: Any, expected: str | None) -> None:
+    def test_numeric_code_maps_to_its_grpc_name(self, code: Any, expected: str | None) -> None:
         exc = _raise(400, {"code": code, "message": "m", "details": []})
+        assert type(exc) is ApiError
         assert exc.code == expected
 
     @pytest.mark.parametrize(
@@ -869,6 +890,35 @@ class TestRpcStatusBodies:
         assert exc.reason == "FIELD_REQUIRED"
         assert exc.details == {"field": "x"}
         assert str(exc).startswith("[400 INVALID_ARGUMENT] ")
+
+    @respx.mock
+    def test_sync_client_reads_an_unknown_code_as_unknown(self) -> None:
+        respx.post(f"{BASE_URL}/query").mock(
+            return_value=httpx.Response(400, json={"code": 17, "message": "m", "details": []})
+        )
+        client = _sync_client()
+        try:
+            with pytest.raises(ApiError) as exc:
+                client.post("/query", json={})
+        finally:
+            client.close()
+        assert exc.value.code == "UNKNOWN"
+        assert exc.value.body == {"code": 17, "message": "m", "details": []}
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_async_client_reads_an_unknown_code_as_unknown(self) -> None:
+        respx.post(f"{BASE_URL}/query").mock(
+            return_value=httpx.Response(400, json={"code": 17, "message": "m", "details": []})
+        )
+        client = _async_client()
+        try:
+            with pytest.raises(ApiError) as exc:
+                await client.post("/query", json={})
+        finally:
+            await client.close()
+        assert exc.value.code == "UNKNOWN"
+        assert exc.value.body == {"code": 17, "message": "m", "details": []}
 
     def test_error_object_body_ignores_top_level_details(self) -> None:
         body = {

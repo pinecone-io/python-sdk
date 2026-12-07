@@ -206,12 +206,15 @@ from a `google.rpc.ErrorInfo` the server attaches to the status, such as
 `NAME_IN_USE_BY_ALIAS` on a namespace create that collides with an alias; its metadata
 values are always strings. A gRPC status without one leaves both `None`. Index
 data-plane errors over REST arrive as a `google.rpc.Status` body; `code` is the gRPC
-name of its integer code, and `reason` and `details` come from its first `ErrorInfo`,
-so both transports report the same values. Each gRPC status raises the class REST
-raises for the same error: `FAILED_PRECONDITION` raises `FailedPreconditionError` (deleting
-a namespace that an alias still points at raises it with `reason`
-`NAMESPACE_TARGETED_BY_ALIAS`), `ABORTED` raises `ConflictError`, `RESOURCE_EXHAUSTED`
-raises `RateLimitError`, and {doc}`/migration/v11-error-fields` lists the rest. Only
+name of its integer code (`"UNKNOWN"` for a number gRPC doesn't define; `code` is an
+open set, so new values may appear: treat one you don't recognize like `"UNKNOWN"` and
+don't match exhaustively), and `reason`
+and `details` come from its first `ErrorInfo`, so both transports report the same
+values. Each gRPC status raises the class REST raises for the same error:
+`FAILED_PRECONDITION` raises `FailedPreconditionError` (deleting a namespace that an
+alias still points at raises it with `reason` `NAMESPACE_TARGETED_BY_ALIAS`), `ABORTED`
+raises `ConflictError`, `RESOURCE_EXHAUSTED` raises `RateLimitError`, and
+{doc}`/migration/v11-error-fields` lists the rest. Only
 `status_code` can differ: the gateway sends `FAILED_PRECONDITION` from REST endpoints
 other than the documents API as 400, so their `FailedPreconditionError` carries 400
 where gRPC's and the documents API's carry 412.

@@ -87,11 +87,12 @@ Index data-plane errors over REST arrive as a `google.rpc.Status` body: an integ
 `code`, a `message` and a `details` list. In 10.x, `error_code` was `None` for them.
 From 11.0, `code` is the gRPC name of that integer, such as `"ALREADY_EXISTS"` for
 `6`, as it is over gRPC, and `reason` and `details` come from the first
-`google.rpc.ErrorInfo` in `details`. A `FAILED_PRECONDITION` status (`9`) arrives
-as HTTP 412 from the documents API (`index.documents`), which already raised
-`FailedPreconditionError` in 10.x, and as HTTP 400 from every other REST endpoint.
-The 400 now raises `FailedPreconditionError` with `status_code` 400, where 10.x
-raised a plain `ApiError`; `except ApiError` still catches it.
+`google.rpc.ErrorInfo` in `details`. A number gRPC doesn't define reads as
+`"UNKNOWN"` and stays in `body["code"]`. A `FAILED_PRECONDITION`
+status (`9`) arrives as HTTP 412 from the documents API (`index.documents`), which
+already raised `FailedPreconditionError` in 10.x, and as HTTP 400 from every other
+REST endpoint. The 400 now raises `FailedPreconditionError` with `status_code` 400,
+where 10.x raised a plain `ApiError`; `except ApiError` still catches it.
 Deleting a namespace an alias points at raises `FailedPreconditionError` with
 `code="FAILED_PRECONDITION"` and `reason="NAMESPACE_TARGETED_BY_ALIAS"` on both
 transports; only `status_code` differs (400 over REST, on a document index too,
