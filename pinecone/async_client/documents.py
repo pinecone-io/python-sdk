@@ -126,10 +126,13 @@ class AsyncDocuments:
         exactly only up to 2**53 in magnitude. A larger integer, such as a
         snowflake ID or a nanosecond timestamp, is stored and returned rounded,
         and a filter on it may also match documents whose values round to the
-        same float. To keep it exact, store it as a string in a field the index
-        schema does not declare as ``integer`` or ``float``; a declared numeric
-        field rejects a string with a 400. A field declared ``integer`` also
-        rejects a value above 2**63 - 1 with a 400 instead of rounding it.
+        same float. To keep it exact, store it as a string.
+
+        New index schemas have no numeric field types. On an older index, a
+        field declared as ``integer`` or ``float`` rejects a string with a 400.
+        An ``integer`` field also rejects a value above 2**63 - 1 with a 400
+        instead of rounding it.
+
         :meth:`fetch` and :meth:`search` return every number as a float, so
         ``5`` comes back as ``5.0``.
 

@@ -112,8 +112,7 @@ def _warn_on_imprecise_integers(value: Any, path: str) -> None:
         f"{paths[0]} holds an integer larger than 2**53 in magnitude{more}. Pinecone "
         "stores document numbers as 64-bit floats, so it is stored and returned rounded, "
         "and a filter on it may also match documents whose values round to the same "
-        "float. To keep it exact, store it as a string in a field the index schema does "
-        "not declare as integer or float.",
+        "float. To keep it exact, store it as a string.",
         UserWarning,
         stacklevel=5,
     )

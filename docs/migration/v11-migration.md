@@ -179,8 +179,7 @@ New in `11.0.0`, all additions:
   error, as before.
 - An integer larger than 2\*\*53 in magnitude in a document upsert or update
   emits a `UserWarning`. Pinecone stores document numbers as 64-bit floats, so such
-  a value comes back rounded. Store it as a string in a field the schema doesn't
-  declare as `integer` or `float` to keep it exact.
+  a value comes back rounded. Store it as a string to keep it exact.
 
   ```python
   embedding = [0.012, -0.087, 0.153]  # 1536-dim vector
