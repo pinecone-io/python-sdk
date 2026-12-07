@@ -17,6 +17,7 @@ import respx
 
 from pinecone import AsyncIndex, AsyncPinecone, Index, Pinecone
 from pinecone._internal.config import PineconeConfig
+from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import AsyncHTTPClient, HTTPClient
 from tests.factories import make_assistant_response
 
@@ -101,7 +102,7 @@ def _sync_stream(client: HTTPClient, timeout: float | None) -> None:
 
 @pytest.mark.parametrize("call", sorted(_SYNC_CALLS))
 def test_sync_rest_call_has_no_deadline(server: _Server, call: str) -> None:
-    client = HTTPClient(_config(server), "2026-10")
+    client = HTTPClient(_config(server), CONTROL_PLANE_API_VERSION)
     try:
         _SYNC_CALLS[call](client)
     finally:
@@ -111,7 +112,7 @@ def test_sync_rest_call_has_no_deadline(server: _Server, call: str) -> None:
 
 @pytest.mark.parametrize("timeout", [None, INF], ids=["client", "stream_floor"])
 def test_sync_stream_has_no_deadline(server: _Server, timeout: float | None) -> None:
-    client = HTTPClient(_config(server), "2026-10")
+    client = HTTPClient(_config(server), CONTROL_PLANE_API_VERSION)
     try:
         _sync_stream(client, timeout)
     finally:
@@ -121,7 +122,7 @@ def test_sync_stream_has_no_deadline(server: _Server, timeout: float | None) -> 
 
 @pytest.mark.parametrize("timeout", [None, INF], ids=["client", "stream_floor"])
 async def test_async_stream_has_no_deadline(server: _Server, timeout: float | None) -> None:
-    client = AsyncHTTPClient(_config(server), "2026-10")
+    client = AsyncHTTPClient(_config(server), CONTROL_PLANE_API_VERSION)
     try:
         async with client.stream("GET", "/chat", timeout=timeout) as response:
             await response.aread()
@@ -131,7 +132,7 @@ async def test_async_stream_has_no_deadline(server: _Server, timeout: float | No
 
 
 async def test_async_rest_call_has_no_deadline(server: _Server) -> None:
-    client = AsyncHTTPClient(_config(server), "2026-10")
+    client = AsyncHTTPClient(_config(server), CONTROL_PLANE_API_VERSION)
     try:
         await client.post("/query", json={"topK": 1})
         await client.get("/describe_index_stats")

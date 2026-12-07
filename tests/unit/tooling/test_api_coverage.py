@@ -19,6 +19,7 @@ import pytest
 
 from tests.unit.conformance import (
     CLAIMS,
+    EXPECTED_API_VERSION,
     ClaimRecorder,
     ConformanceError,
     UnknownOperationError,
@@ -58,7 +59,7 @@ class RequiredOnlyModel(msgspec.Struct):
     name: str
 
 
-def _request(method: str, path: str, version: str | None = "2026-10") -> httpx.Request:
+def _request(method: str, path: str, version: str | None = EXPECTED_API_VERSION) -> httpx.Request:
     headers = {"X-Pinecone-Api-Version": version} if version else {}
     return httpx.Request(method, f"https://api.pinecone.io{path}", headers=headers)
 
@@ -752,19 +753,21 @@ def test_version_constants_extraction() -> None:
         """
     )
     assert cov.version_constants(source) == {
-        "CONTROL_PLANE_API_VERSION": "2026-10",
-        "ASSISTANT_API_VERSION": "2025-10",
+        "CONTROL_PLANE_API_VERSION": "2026-10",  # api-version-literal: ok - parser fixture
+        "ASSISTANT_API_VERSION": "2025-10",  # api-version-literal: ok - parser fixture
     }
 
 
 def test_unexcepted_constants_honors_decision_comments() -> None:
     constants = {
-        "CONTROL_PLANE_API_VERSION": "2026-10",
-        "ASSISTANT_API_VERSION": "2025-10",
-        "ADMIN_API_VERSION": "2025-10",
+        "CONTROL_PLANE_API_VERSION": "2026-10",  # api-version-literal: ok - parser fixture
+        "ASSISTANT_API_VERSION": "2025-10",  # api-version-literal: ok - parser fixture
+        "ADMIN_API_VERSION": "2025-10",  # api-version-literal: ok - parser fixture
     }
     decisions = ["DECISION: ASSISTANT_API_VERSION stays at 2025-10 until assistants GA"]
-    assert cov.unexcepted_constants(constants, decisions) == {"ADMIN_API_VERSION": "2025-10"}
+    assert cov.unexcepted_constants(constants, decisions) == {
+        "ADMIN_API_VERSION": "2025-10"
+    }  # api-version-literal: ok - parser fixture
 
 
 def test_real_constants_file_parses() -> None:
@@ -1090,7 +1093,9 @@ def test_an_annotated_operation_still_has_to_assert_the_version_header() -> None
     """
     recorder = ClaimRecorder([VACUOUS_OP])
     with pytest.raises(ConformanceError, match="x-pinecone-api-version"):
-        recorder.assert_api_version(_request("GET", "/bulk/imports", version="2025-10"))
+        recorder.assert_api_version(
+            _request("GET", "/bulk/imports", version="2025-10")
+        )  # api-version-literal: ok - stale on purpose
 
     recorder.assert_request(_request("GET", "/bulk/imports"))
     with pytest.raises(ConformanceError, match=f"{VACUOUS_OP}: api_version"):
@@ -1219,7 +1224,9 @@ def test_an_in_tree_decision_excepts_the_constant_it_names() -> None:
     )
     constants = cov.version_constants(source)
     assert cov.unexcepted_constants(constants, cov.in_tree_decisions(source)) == {}
-    assert cov.unexcepted_constants(constants, []) == {"ASSISTANT_API_VERSION": "2026-07"}
+    assert cov.unexcepted_constants(constants, []) == {
+        "ASSISTANT_API_VERSION": "2026-07"
+    }  # api-version-literal: ok - parser fixture
 
 
 def test_every_real_version_constant_is_at_the_release_version() -> None:
@@ -1455,7 +1462,9 @@ def test_recorder_rejects_wrong_method() -> None:
 def test_recorder_rejects_wrong_or_missing_version() -> None:
     recorder = ClaimRecorder(["db_control:list_indexes"])
     with pytest.raises(ConformanceError, match="expected '2026-10'"):
-        recorder.assert_api_version(_request("GET", "/indexes", version="2025-10"))
+        recorder.assert_api_version(
+            _request("GET", "/indexes", version="2025-10")
+        )  # api-version-literal: ok - stale on purpose
     with pytest.raises(ConformanceError, match="is None"):
         recorder.assert_api_version(_request("GET", "/indexes", version=None))
 
@@ -1463,7 +1472,7 @@ def test_recorder_rejects_wrong_or_missing_version() -> None:
 def test_recorder_grpc_request_and_metadata() -> None:
     recorder = ClaimRecorder(["db_data_grpc:Upsert"])
     recorder.assert_grpc_request("/VectorService/Upsert")
-    recorder.assert_api_version([("x-pinecone-api-version", "2026-10")])
+    recorder.assert_api_version([("x-pinecone-api-version", EXPECTED_API_VERSION)])
     with pytest.raises(ConformanceError, match="call used"):
         recorder.assert_grpc_request("/VectorService/Query")
     with pytest.raises(ConformanceError, match="use assert_request"):

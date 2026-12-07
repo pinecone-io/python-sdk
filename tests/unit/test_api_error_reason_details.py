@@ -22,6 +22,7 @@ import pinecone.errors
 from pinecone._internal.backups_helpers import annotate_plan_gated_forbidden
 from pinecone._internal.bulk.classify import is_retryable
 from pinecone._internal.config import PineconeConfig
+from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import AsyncHTTPClient, HTTPClient, _raise_for_status
 from pinecone.errors.exceptions import (
     ApiError,
@@ -324,7 +325,7 @@ INCOMPATIBLE_BODY: dict[str, Any] = {
         "reason": "RESOURCE_INCOMPATIBLE_WITH_API_VERSION",
         "message": "Index 'movie-recommendations' uses features API version 2026-10 can't represent.",
         "details": {
-            "api_version": "2026-10",
+            "api_version": "2026-10",  # api-version-literal: ok - server error detail fixture
             "minimum_api_version": "2027-04",
             "preview_api_version": "2027-01-alpha",
         },
@@ -533,7 +534,7 @@ class TestTypedDetails:
         assert isinstance(exc, FailedPreconditionError)
         assert exc.reason == ErrorReason.RESOURCE_INCOMPATIBLE_WITH_API_VERSION
         assert exc.typed_details == ErrorDetails(
-            api_version="2026-10",
+            api_version="2026-10",  # api-version-literal: ok - server error detail fixture
             minimum_api_version="2027-04",
             preview_api_version="2027-01-alpha",
         )
@@ -575,15 +576,22 @@ class TestTypedDetails:
         exc = ApiError("m", 400, details={"limit_documents": value})
         assert exc.typed_details == ErrorDetails()
 
-    @pytest.mark.parametrize("value", [1, True, None, {"v": "2027-04"}])
+    @pytest.mark.parametrize("value", [1, True, None, {"v": CONTROL_PLANE_API_VERSION}])
     def test_non_string_versions_read_as_none(self, value: Any) -> None:
         exc = ApiError("m", 412, details={"minimum_api_version": value, "field": value})
         assert exc.typed_details == ErrorDetails()
 
     def test_unknown_keys_are_kept_in_details(self) -> None:
-        exc = ApiError("m", 412, details={"api_version": "2026-10", "new_key": 3})
-        assert exc.typed_details == ErrorDetails(api_version="2026-10")
-        assert exc.details == {"api_version": "2026-10", "new_key": 3}
+        exc = ApiError(
+            "m", 412, details={"api_version": "2026-10", "new_key": 3}
+        )  # api-version-literal: ok - server error detail fixture
+        assert exc.typed_details == ErrorDetails(
+            api_version="2026-10"
+        )  # api-version-literal: ok - server error detail fixture
+        assert exc.details == {
+            "api_version": "2026-10",
+            "new_key": 3,
+        }  # api-version-literal: ok - server error detail fixture
 
     def test_equality_and_repr(self) -> None:
         assert ErrorDetails(field="body") == ErrorDetails(field="body")
@@ -688,11 +696,15 @@ class TestRenderingAndPickling:
 
 
 def _sync_client() -> HTTPClient:
-    return HTTPClient(PineconeConfig(api_key="test-key", host=BASE_URL), api_version="2026-10")
+    return HTTPClient(
+        PineconeConfig(api_key="test-key", host=BASE_URL), api_version=CONTROL_PLANE_API_VERSION
+    )
 
 
 def _async_client() -> AsyncHTTPClient:
-    return AsyncHTTPClient(PineconeConfig(api_key="test-key", host=BASE_URL), api_version="2026-10")
+    return AsyncHTTPClient(
+        PineconeConfig(api_key="test-key", host=BASE_URL), api_version=CONTROL_PLANE_API_VERSION
+    )
 
 
 class TestThroughClients:

@@ -892,7 +892,7 @@ def test_api_version_header_on_every_vector_op(
     invoke(index)
 
     assert route.calls.last.request.headers["X-Pinecone-Api-Version"] == DATA_PLANE_API_VERSION
-    assert DATA_PLANE_API_VERSION == "2026-10"
+    assert DATA_PLANE_API_VERSION == "2026-10"  # api-version-literal: ok - pinned on purpose
 
 
 # ---------------------------------------------------------------------------

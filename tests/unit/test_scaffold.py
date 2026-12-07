@@ -52,11 +52,11 @@ def test_config_env_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_api_version_constants() -> None:
-    assert CONTROL_PLANE_API_VERSION == "2026-10"
-    assert DATA_PLANE_API_VERSION == "2026-10"
-    assert INFERENCE_API_VERSION == "2026-10"
-    assert ADMIN_API_VERSION == "2026-10"
-    assert ASSISTANT_API_VERSION == "2026-10"
+    assert CONTROL_PLANE_API_VERSION == "2026-10"  # api-version-literal: ok - pinned on purpose
+    assert DATA_PLANE_API_VERSION == "2026-10"  # api-version-literal: ok - pinned on purpose
+    assert INFERENCE_API_VERSION == "2026-10"  # api-version-literal: ok - pinned on purpose
+    assert ADMIN_API_VERSION == "2026-10"  # api-version-literal: ok - pinned on purpose
+    assert ASSISTANT_API_VERSION == "2026-10"  # api-version-literal: ok - pinned on purpose
 
 
 def test_exception_hierarchy() -> None:

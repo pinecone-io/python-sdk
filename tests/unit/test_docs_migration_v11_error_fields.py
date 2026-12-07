@@ -22,7 +22,10 @@ INCOMPATIBLE = {
         "code": "FAILED_PRECONDITION",
         "reason": "RESOURCE_INCOMPATIBLE_WITH_API_VERSION",
         "message": "Index catalog-v2 uses features API version 2026-10 can't represent.",
-        "details": {"api_version": "2026-10", "minimum_api_version": "2027-04"},
+        "details": {
+            "api_version": "2026-10",
+            "minimum_api_version": "2027-04",
+        },  # api-version-literal: ok - server error detail fixture
     },
     "status": 412,
 }

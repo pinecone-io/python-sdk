@@ -16,7 +16,7 @@ import respx
 import pinecone
 from pinecone import AsyncPinecone, IncompatibleResourceWarning, Pinecone
 from pinecone._internal import incompatible_warning
-from pinecone._internal.constants import DEFAULT_BASE_URL
+from pinecone._internal.constants import CONTROL_PLANE_API_VERSION, DEFAULT_BASE_URL
 from pinecone._internal.incompatible_warning import incompatible_message
 
 BASE = DEFAULT_BASE_URL
@@ -129,7 +129,7 @@ def test_the_text_is_fixed_names_the_type_and_says_what_to_do(kind: str) -> None
     assert "not included in list results" in message
     assert ".incompatible" in message
     assert "Upgrade the Pinecone SDK" in message
-    assert not any(ch.isdigit() for ch in message.replace("2026-10", ""))
+    assert not any(ch.isdigit() for ch in message.replace(CONTROL_PLANE_API_VERSION, ""))
 
 
 def test_the_text_does_not_depend_on_how_many_were_left_out() -> None:

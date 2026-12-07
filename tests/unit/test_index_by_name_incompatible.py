@@ -23,7 +23,10 @@ INCOMPATIBLE: dict[str, Any] = {
         "code": "FAILED_PRECONDITION",
         "reason": "RESOURCE_INCOMPATIBLE_WITH_API_VERSION",
         "message": f"Index '{NAME}' uses features that API version 2026-10 can't represent.",
-        "details": {"api_version": "2026-10", "preview_api_version": "2026-01.alpha"},
+        "details": {
+            "api_version": "2026-10",
+            "preview_api_version": "2026-01.alpha",
+        },  # api-version-literal: ok - server error detail fixture
     },
     "status": 412,
 }
@@ -36,7 +39,10 @@ OTHER_412: dict[str, Any] = {
 def _assert_hint(exc: FailedPreconditionError) -> None:
     assert exc.status_code == 412
     assert exc.reason == "RESOURCE_INCOMPATIBLE_WITH_API_VERSION"
-    assert exc.details == {"api_version": "2026-10", "preview_api_version": "2026-01.alpha"}
+    assert exc.details == {
+        "api_version": "2026-10",
+        "preview_api_version": "2026-01.alpha",
+    }  # api-version-literal: ok - server error detail fixture
     assert "can't represent" in exc.message
     assert exc.message == (
         f"{INCOMPATIBLE['error']['message']} This SDK can't read the configuration of "

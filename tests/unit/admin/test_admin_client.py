@@ -12,7 +12,7 @@ import respx
 from httpx import Response
 
 from pinecone import __version__
-from pinecone._internal.constants import DEFAULT_BASE_URL
+from pinecone._internal.constants import ADMIN_API_VERSION, DEFAULT_BASE_URL
 from pinecone.admin.admin import _OAUTH_URL, Admin
 from pinecone.errors.exceptions import (
     ApiError,
@@ -133,7 +133,7 @@ class TestAdminTokenFetch:
         admin = Admin(client_id="test-id", client_secret="test-secret")
 
         request = route.calls.last.request
-        assert request.headers["X-Pinecone-Api-Version"] == "2026-10"
+        assert request.headers["X-Pinecone-Api-Version"] == ADMIN_API_VERSION
 
         admin.close()
 
@@ -192,7 +192,7 @@ class TestAdminHeaders:
         respx.post(_OAUTH_URL).mock(return_value=Response(200, json=_token_response()))
 
         admin = Admin(client_id="test-id", client_secret="test-secret")
-        assert admin._http._headers["X-Pinecone-Api-Version"] == "2026-10"
+        assert admin._http._headers["X-Pinecone-Api-Version"] == ADMIN_API_VERSION
         admin.close()
 
     @respx.mock

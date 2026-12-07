@@ -25,6 +25,7 @@ import pytest
 import respx
 
 from pinecone._internal.config import PineconeConfig
+from pinecone._internal.constants import ASSISTANT_API_VERSION
 from pinecone.async_client.assistants import AsyncAssistants
 from pinecone.errors.exceptions import NotFoundError, PineconeValueError
 from pinecone.models.assistant.list import ListOperationsResponse
@@ -411,5 +412,5 @@ async def test_async_describe_operation_and_the_polling_loop_share_one_client(
     assert describe_assistant.call_count == 1
     assert operations.call_count == 2
     for call in operations.calls:
-        assert call.request.headers["x-pinecone-api-version"] == "2026-10"
+        assert call.request.headers["x-pinecone-api-version"] == ASSISTANT_API_VERSION
         assert str(call.request.url) == f"{DATA_URL}/operations/{ASSISTANT_NAME}/{OPERATION_ID}"

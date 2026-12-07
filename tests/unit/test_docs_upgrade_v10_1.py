@@ -163,7 +163,7 @@ def test_additional_headers_in_any_case_send_one_api_version(stubs: respx.MockRo
     namespace = _run_page_through("pinned = ")
     namespace["pinned"].indexes.describe("movies")
     sent = stubs.calls.last.request.headers.get_list("x-pinecone-api-version")
-    assert sent == ["2025-10"]
+    assert sent == ["2025-10"]  # api-version-literal: ok - the guide pins it
 
 
 def test_documents_bare_str_was_never_sent(stubs: respx.MockRouter) -> None:

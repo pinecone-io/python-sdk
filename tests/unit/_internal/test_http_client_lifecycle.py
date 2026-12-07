@@ -15,6 +15,7 @@ import pytest
 
 from pinecone import AsyncIndex, Index
 from pinecone._internal.config import PineconeConfig
+from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import AsyncHTTPClient, HTTPClient
 from pinecone.errors.exceptions import PineconeError
 
@@ -95,7 +96,7 @@ _SYNC_CALLS: dict[str, Callable[[HTTPClient], object]] = {
 def test_sync_client_refuses_every_verb_after_close(
     server: _Server, call: Callable[[HTTPClient], object]
 ) -> None:
-    client = HTTPClient(_config(server), "2026-07")
+    client = HTTPClient(_config(server), CONTROL_PLANE_API_VERSION)
     call(client)
     client.close()
     server.requests.clear()
@@ -106,7 +107,7 @@ def test_sync_client_refuses_every_verb_after_close(
 
 
 def test_sync_client_refuses_stream_after_close(server: _Server) -> None:
-    client = HTTPClient(_config(server), "2026-07")
+    client = HTTPClient(_config(server), CONTROL_PLANE_API_VERSION)
     client.close()
     with pytest.raises(PineconeError, match="has been closed"):
         with client.stream("POST", "/chat"):
@@ -128,7 +129,7 @@ def test_index_query_after_close_raises_instead_of_reconnecting(server: _Server)
 
 
 def test_async_client_works_across_successive_asyncio_run_calls(server: _Server) -> None:
-    client = AsyncHTTPClient(_config(server), "2026-07")
+    client = AsyncHTTPClient(_config(server), CONTROL_PLANE_API_VERSION)
     for _ in range(4):
         response = asyncio.run(client.get("/describe_index_stats"))
         assert response.status_code == 200
@@ -143,7 +144,7 @@ def test_async_index_works_across_successive_asyncio_run_calls(server: _Server) 
 
 
 def test_async_client_refuses_a_second_running_loop(server: _Server) -> None:
-    client = AsyncHTTPClient(_config(server), "2026-07")
+    client = AsyncHTTPClient(_config(server), CONTROL_PLANE_API_VERSION)
     other_loop = asyncio.new_event_loop()
     thread = threading.Thread(target=other_loop.run_forever, daemon=True)
     thread.start()
@@ -159,7 +160,7 @@ def test_async_client_refuses_a_second_running_loop(server: _Server) -> None:
 
 
 def test_async_client_refuses_requests_after_close(server: _Server) -> None:
-    client = AsyncHTTPClient(_config(server), "2026-07")
+    client = AsyncHTTPClient(_config(server), CONTROL_PLANE_API_VERSION)
 
     async def use_then_close() -> None:
         await client.post("/query", json={"topK": 1})
@@ -175,7 +176,7 @@ def test_async_client_refuses_requests_after_close(server: _Server) -> None:
 
 
 def test_async_close_after_the_loop_changed_does_not_raise(server: _Server) -> None:
-    client = AsyncHTTPClient(_config(server), "2026-07")
+    client = AsyncHTTPClient(_config(server), CONTROL_PLANE_API_VERSION)
     asyncio.run(client.get("/x"))
     asyncio.run(client.close())
     with pytest.raises(PineconeError, match="has been closed"):

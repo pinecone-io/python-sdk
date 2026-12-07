@@ -1277,7 +1277,7 @@ async def test_close_closes_data_plane_clients(async_assistants: AsyncAssistants
 
     # Inject a fake data-plane client into the cache
     fake_client = AsyncHTTPClient(
-        PineconeConfig(api_key="test-key", host="https://fake.host"), "2025-10"
+        PineconeConfig(api_key="test-key", host="https://fake.host"), ASSISTANT_API_VERSION
     )
     fake_client.close = AsyncMock()  # type: ignore[method-assign]
     async_assistants._data_plane_clients["my-assistant"] = fake_client
@@ -4150,7 +4150,7 @@ async def test_async_control_plane_sends_2026_07_api_version(
     await _CONTROL_PLANE_CALLS[operation](async_assistants)
 
     request = respx.calls.last.request
-    assert request.headers[_API_VERSION_HEADER] == "2026-10"
+    assert request.headers[_API_VERSION_HEADER] == ASSISTANT_API_VERSION
 
 
 _DATA_PLANE_CALLS: dict[str, Callable[[AsyncAssistants], Awaitable[Any]]] = {
@@ -4233,7 +4233,7 @@ async def test_async_chat_surface_sends_2026_07_api_version(
 
     await _DATA_PLANE_CALLS[operation](async_assistants)
 
-    assert respx.calls.last.request.headers[_API_VERSION_HEADER] == "2026-10"
+    assert respx.calls.last.request.headers[_API_VERSION_HEADER] == ASSISTANT_API_VERSION
 
 
 @pytest.mark.parametrize("operation", sorted(_STREAMING_DATA_PLANE_CALLS))
@@ -4248,7 +4248,7 @@ async def test_async_streaming_chat_sends_2026_07_api_version(
     chunks = [chunk async for chunk in stream]
 
     assert len(chunks) == 1, "the [DONE] sentinel must not surface as a chunk"
-    assert respx.calls.last.request.headers[_API_VERSION_HEADER] == "2026-10"
+    assert respx.calls.last.request.headers[_API_VERSION_HEADER] == ASSISTANT_API_VERSION
 
 
 @respx.mock
@@ -4271,7 +4271,7 @@ async def test_async_list_page_sends_limit_and_pagination_token_together(
     assert page.next == "tok-page3"
     request = route.calls.last.request
     assert dict(request.url.params) == {"limit": "20", "pagination_token": "tok-page2"}
-    assert request.headers[_API_VERSION_HEADER] == "2026-10"
+    assert request.headers[_API_VERSION_HEADER] == ASSISTANT_API_VERSION
 
 
 _FILE_SURFACE_CALLS: dict[str, Callable[[AsyncAssistants], Awaitable[Any]]] = {
@@ -4347,4 +4347,4 @@ async def test_async_file_surface_sends_2026_07_api_version(
     await _FILE_SURFACE_CALLS[operation](async_assistants)
 
     for call_obj in respx.calls:
-        assert call_obj.request.headers[_API_VERSION_HEADER] == "2026-10"
+        assert call_obj.request.headers[_API_VERSION_HEADER] == ASSISTANT_API_VERSION

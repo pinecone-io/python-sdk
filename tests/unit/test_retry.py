@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from pinecone._internal.config import PineconeConfig, RetryConfig
+from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import (
     NO_RETRY_AFTER_SEND,
     HTTPClient,
@@ -792,7 +793,7 @@ class TestHTTPClientRetryIntegration:
     def test_sync_client_retries_500_then_raises(self, mock_sleep: Any) -> None:
         """HTTPClient wraps transport with _RetryTransport; 500s are retried then raised."""
         config = PineconeConfig(api_key="test-key", host=BASE_URL)
-        client = HTTPClient(config, api_version="2025-10")
+        client = HTTPClient(config, api_version=CONTROL_PLANE_API_VERSION)
 
         # Replace the inner transport with our fake
         fake = _FakeTransport(
@@ -815,7 +816,7 @@ class TestHTTPClientRetryIntegration:
     @patch("pinecone._internal.http_client._retry_sleep")
     def test_sync_client_retries_then_succeeds(self, mock_sleep: Any) -> None:
         config = PineconeConfig(api_key="test-key", host=BASE_URL)
-        client = HTTPClient(config, api_version="2025-10")
+        client = HTTPClient(config, api_version=CONTROL_PLANE_API_VERSION)
 
         fake = _FakeTransport(
             [

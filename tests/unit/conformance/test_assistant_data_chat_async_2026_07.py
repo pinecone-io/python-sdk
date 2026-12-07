@@ -30,6 +30,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from pinecone._internal.config import PineconeConfig
+from pinecone._internal.constants import ASSISTANT_API_VERSION
 from pinecone.async_client.assistants import AsyncAssistants
 from pinecone.errors.exceptions import ApiError
 from pinecone.models.assistant.chat import ChatCompletionResponse, ChatResponse
@@ -179,7 +180,7 @@ async def test_async_chat_streaming_transcript(
     assert request.url.path == expected_path(
         "assistant_data:chat_assistant", f"/chat/{ASSISTANT_NAME}"
     )
-    assert request.headers["x-pinecone-api-version"] == "2026-10"
+    assert request.headers["x-pinecone-api-version"] == ASSISTANT_API_VERSION
     assert orjson.loads(request.content)["stream"] is True
 
 
@@ -235,7 +236,7 @@ async def test_async_chat_completions_streaming_transcript(
         "assistant_data:chat_completion_assistant",
         f"/chat/{ASSISTANT_NAME}/chat/completions",
     )
-    assert request.headers["x-pinecone-api-version"] == "2026-10"
+    assert request.headers["x-pinecone-api-version"] == ASSISTANT_API_VERSION
     assert orjson.loads(request.content)["stream"] is True
 
 
@@ -250,7 +251,7 @@ async def test_async_context_request_carries_the_api_version(
         assistant_name=ASSISTANT_NAME, messages=[{"content": "What is Pinecone?"}]
     )
 
-    assert route.calls.last.request.headers["x-pinecone-api-version"] == "2026-10"
+    assert route.calls.last.request.headers["x-pinecone-api-version"] == ASSISTANT_API_VERSION
 
 
 async def test_async_removed_model_400_surfaces_the_backend_message_verbatim(

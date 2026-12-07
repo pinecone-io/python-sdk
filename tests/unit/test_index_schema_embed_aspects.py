@@ -19,6 +19,7 @@ import respx
 
 from pinecone._internal.adapters.indexes_adapter import IndexesAdapter
 from pinecone._internal.config import PineconeConfig
+from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import HTTPClient
 from pinecone.client.indexes import Indexes
 from pinecone.models.indexes.requests import CreateIndexRequest
@@ -168,7 +169,7 @@ class TestDescribeDecode:
         respx.get(f"{BASE_URL}/indexes/embed-index").mock(
             return_value=httpx.Response(200, json=payload)
         )
-        http = HTTPClient(PineconeConfig(api_key="k", host=BASE_URL), "2026-07")
+        http = HTTPClient(PineconeConfig(api_key="k", host=BASE_URL), CONTROL_PLANE_API_VERSION)
         try:
             model = Indexes(http=http).describe("embed-index")
         finally:

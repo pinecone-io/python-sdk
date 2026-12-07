@@ -15,6 +15,7 @@ import respx
 
 from pinecone import AsyncPinecone, Pinecone
 from pinecone._internal.config import PineconeConfig, RetryConfig
+from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.data_plane_helpers import _warn_if_plaintext_public_host
 from pinecone._internal.http_client import AsyncHTTPClient, HTTPClient
 from pinecone.async_client.async_index import AsyncIndex
@@ -160,13 +161,13 @@ class TestTransportErrorsNameTheRequestOrigin:
     def _sync(self) -> HTTPClient:
         return HTTPClient(
             PineconeConfig(api_key="k", host=self.URL, retry_config=RetryConfig(max_retries=0)),
-            "2026-07",
+            CONTROL_PLANE_API_VERSION,
         )
 
     def _async(self) -> AsyncHTTPClient:
         return AsyncHTTPClient(
             PineconeConfig(api_key="k", host=self.URL, retry_config=RetryConfig(max_retries=0)),
-            "2026-07",
+            CONTROL_PLANE_API_VERSION,
         )
 
     def test_sync_timeout_names_scheme_and_host(self) -> None:
@@ -201,7 +202,7 @@ class TestTransportErrorsNameTheRequestOrigin:
                 host=f"http://user:hunter2@{PUBLIC_HOST}",
                 retry_config=RetryConfig(max_retries=0),
             ),
-            "2026-07",
+            CONTROL_PLANE_API_VERSION,
         )
         with respx.mock:
             respx.get(f"{self.URL}/x").mock(side_effect=httpx.ConnectError("refused"))
@@ -217,7 +218,7 @@ class TestTransportErrorsNameTheRequestOrigin:
                 host="http://example.test:8080",
                 retry_config=RetryConfig(max_retries=0),
             ),
-            "2026-07",
+            CONTROL_PLANE_API_VERSION,
         )
         with respx.mock:
             respx.get("http://example.test:8080/x").mock(side_effect=httpx.ConnectError("refused"))

@@ -9,6 +9,7 @@ import pytest
 import respx
 
 from pinecone._internal.config import PineconeConfig
+from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import HTTPClient, _log_curl
 
 
@@ -119,7 +120,7 @@ class TestHTTPClientCurlLogging:
         monkeypatch.setenv("PINECONE_DEBUG_CURL", "1")
         respx.get("https://api.pinecone.io/test").mock(return_value=httpx.Response(200, json={}))
         config = PineconeConfig(api_key="test-key")
-        client = HTTPClient(config, api_version="2025-10")
+        client = HTTPClient(config, api_version=CONTROL_PLANE_API_VERSION)
         with caplog.at_level(logging.DEBUG, logger="pinecone._internal.http_client"):
             try:
                 client.get("/test")
@@ -137,7 +138,7 @@ class TestHTTPClientCurlLogging:
             return_value=httpx.Response(200, json={"upsertedCount": 1})
         )
         config = PineconeConfig(api_key="test-key")
-        client = HTTPClient(config, api_version="2025-10")
+        client = HTTPClient(config, api_version=CONTROL_PLANE_API_VERSION)
         with caplog.at_level(logging.DEBUG, logger="pinecone._internal.http_client"):
             try:
                 client.post("/vectors/upsert", json={"vectors": [{"id": "v1"}]})
@@ -153,7 +154,7 @@ class TestHTTPClientCurlLogging:
         monkeypatch.delenv("PINECONE_DEBUG_CURL", raising=False)
         respx.get("https://api.pinecone.io/test").mock(return_value=httpx.Response(200, json={}))
         config = PineconeConfig(api_key="test-key")
-        client = HTTPClient(config, api_version="2025-10")
+        client = HTTPClient(config, api_version=CONTROL_PLANE_API_VERSION)
         with caplog.at_level(logging.DEBUG, logger="pinecone._internal.http_client"):
             try:
                 client.get("/test")

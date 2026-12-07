@@ -29,6 +29,7 @@ import respx
 from typing_extensions import assert_type
 
 from pinecone._internal.config import PineconeConfig
+from pinecone._internal.constants import ASSISTANT_API_VERSION
 from pinecone.async_client.assistants import AsyncAssistants
 from pinecone.errors.exceptions import ApiError, PineconeError
 from pinecone.models.assistant.file_model import AssistantFileModel
@@ -257,7 +258,7 @@ async def test_async_delete_file_204_is_success_with_no_body(
 
     assert route.call_count == 1
     assert operations.call_count == 0
-    assert route.calls.last.request.headers["x-pinecone-api-version"] == "2026-10"
+    assert route.calls.last.request.headers["x-pinecone-api-version"] == ASSISTANT_API_VERSION
 
 
 async def test_async_metadata_is_never_sent_as_a_query_parameter(
@@ -418,7 +419,7 @@ async def test_async_upload_polls_the_operation_not_the_file(
     assert operations.call_count == 3
     assert describe.call_count == 1
     for call in operations.calls:
-        assert call.request.headers["x-pinecone-api-version"] == "2026-10"
+        assert call.request.headers["x-pinecone-api-version"] == ASSISTANT_API_VERSION
 
 
 async def test_async_one_cached_data_plane_client_serves_every_file_operation(

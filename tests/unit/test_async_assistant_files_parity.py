@@ -39,7 +39,7 @@ import pytest
 import respx
 
 from pinecone._internal.config import PineconeConfig
-from pinecone._internal.constants import API_VERSION_HEADER
+from pinecone._internal.constants import API_VERSION_HEADER, ASSISTANT_API_VERSION
 from pinecone.async_client.assistants import AsyncAssistants
 from pinecone.client.assistants import Assistants
 from pinecone.errors.exceptions import PineconeError, PineconeTimeoutError, PineconeValueError
@@ -343,7 +343,7 @@ async def test_request_snapshot_parity(
     async_snapshot = _snapshot(route.calls[1].request)
 
     assert async_snapshot == sync_snapshot
-    assert async_snapshot["api_version"] == "2026-10"
+    assert async_snapshot["api_version"] == ASSISTANT_API_VERSION
     assert async_snapshot["raw_path"].startswith("/assistant/")
 
 

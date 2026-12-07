@@ -574,4 +574,4 @@ def test_grpc_metadata_carries_the_same_constant() -> None:
         GrpcIndex(host=INDEX_HOST, api_key="conformance-key")
 
     assert module.GrpcChannel.call_args.args[2] == DATA_PLANE_API_VERSION
-    assert DATA_PLANE_API_VERSION == "2026-10"
+    assert DATA_PLANE_API_VERSION == "2026-10"  # api-version-literal: ok - pinned on purpose

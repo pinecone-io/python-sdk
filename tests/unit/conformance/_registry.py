@@ -21,7 +21,7 @@ import msgspec
 import orjson
 import pytest
 
-EXPECTED_API_VERSION = "2026-10"
+EXPECTED_API_VERSION = "2026-10"  # api-version-literal: ok - names the manifest file
 API_VERSION_HEADER = "x-pinecone-api-version"
 
 MANIFEST_PATH = Path(__file__).resolve().parent / f"manifest_{EXPECTED_API_VERSION}.json"

@@ -11,7 +11,7 @@ import pytest
 import respx
 
 from pinecone._internal.config import PineconeConfig
-from pinecone._internal.constants import API_VERSION_HEADER
+from pinecone._internal.constants import API_VERSION_HEADER, INFERENCE_API_VERSION
 from pinecone.client.inference import Inference
 from pinecone.errors.exceptions import (
     ApiError,
@@ -570,7 +570,7 @@ def test_all_operations_send_the_2026_10_version_header(inference: Inference) ->
     inference.get_model(model="multilingual-e5-large")
 
     for route in (embed, rerank, list_models, get_model):
-        assert route.calls.last.request.headers[API_VERSION_HEADER] == "2026-10"
+        assert route.calls.last.request.headers[API_VERSION_HEADER] == INFERENCE_API_VERSION
 
 
 # ---------------------------------------------------------------------------
@@ -627,7 +627,7 @@ def test_embed_serializes_2026_07_embed_model_ids(
     body = orjson.loads(route.calls[0].request.content)
     assert body["model"] == wire_value
     assert result.model == wire_value
-    assert route.calls.last.request.headers[API_VERSION_HEADER] == "2026-10"
+    assert route.calls.last.request.headers[API_VERSION_HEADER] == INFERENCE_API_VERSION
 
 
 @respx.mock
@@ -867,7 +867,7 @@ def test_embed_sends_the_model_id_for_every_embed_model_member(
     }
     assert b"EmbedModel." not in request.content
     assert result.model == member.value
-    assert request.headers[API_VERSION_HEADER] == "2026-10"
+    assert request.headers[API_VERSION_HEADER] == INFERENCE_API_VERSION
 
 
 @respx.mock
@@ -891,7 +891,7 @@ def test_rerank_sends_the_model_id_for_every_rerank_model_member(
     }
     assert b"RerankModel." not in request.content
     assert result.model == member.value
-    assert request.headers[API_VERSION_HEADER] == "2026-10"
+    assert request.headers[API_VERSION_HEADER] == INFERENCE_API_VERSION
 
 
 @respx.mock

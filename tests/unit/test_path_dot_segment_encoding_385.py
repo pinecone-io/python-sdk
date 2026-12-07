@@ -33,6 +33,7 @@ from hypothesis import strategies as st
 
 from pinecone import AsyncIndex, Index, Pinecone, PineconeAsyncio, TextQuery
 from pinecone._internal.config import PineconeConfig
+from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import AsyncHTTPClient, HTTPClient, _prepare_path
 
 INDEX_HOST = "dot-segment-385-abc123.svc.pinecone.io"
@@ -117,7 +118,9 @@ def test_httpx_url_normalization_is_the_mechanism() -> None:
 
 @pytest.fixture
 def http_client() -> Iterator[HTTPClient]:
-    client = HTTPClient(PineconeConfig(api_key="test-key", host=BASE_URL), api_version="2026-07")
+    client = HTTPClient(
+        PineconeConfig(api_key="test-key", host=BASE_URL), api_version=CONTROL_PLANE_API_VERSION
+    )
     yield client
     client.close()
 
@@ -125,7 +128,7 @@ def http_client() -> Iterator[HTTPClient]:
 @pytest.fixture
 async def async_http_client() -> AsyncIterator[AsyncHTTPClient]:
     client = AsyncHTTPClient(
-        PineconeConfig(api_key="test-key", host=BASE_URL), api_version="2026-07"
+        PineconeConfig(api_key="test-key", host=BASE_URL), api_version=CONTROL_PLANE_API_VERSION
     )
     yield client
     await client.close()
@@ -196,7 +199,9 @@ def test_post_fast_path_normalizes_and_caches_the_encoded_path() -> None:
     URL cache cannot be keyed on the un-normalized path.
     """
     route = respx.route().mock(return_value=httpx.Response(200, json={}))
-    client = HTTPClient(PineconeConfig(api_key="test-key", host=BASE_URL), api_version="2026-07")
+    client = HTTPClient(
+        PineconeConfig(api_key="test-key", host=BASE_URL), api_version=CONTROL_PLANE_API_VERSION
+    )
     try:
         client.post("/namespaces/..", json={})
         client.post("/namespaces/..", json={})

@@ -28,6 +28,7 @@ import respx
 
 from pinecone import AsyncPinecone, Pinecone, VectorType
 from pinecone._internal.config import PineconeConfig
+from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import AsyncHTTPClient, HTTPClient
 from pinecone.errors.exceptions import PineconeValueError
 from pinecone.models.enums import Metric
@@ -37,11 +38,15 @@ MODEL_LIST: dict[str, Any] = {"models": []}
 
 
 def _sync_http() -> HTTPClient:
-    return HTTPClient(PineconeConfig(api_key="key", host=BASE_URL), api_version="2026-07")
+    return HTTPClient(
+        PineconeConfig(api_key="key", host=BASE_URL), api_version=CONTROL_PLANE_API_VERSION
+    )
 
 
 def _async_http() -> AsyncHTTPClient:
-    return AsyncHTTPClient(PineconeConfig(api_key="key", host=BASE_URL), api_version="2026-07")
+    return AsyncHTTPClient(
+        PineconeConfig(api_key="key", host=BASE_URL), api_version=CONTROL_PLANE_API_VERSION
+    )
 
 
 class TestTheStringEnumPremise:

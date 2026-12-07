@@ -19,7 +19,7 @@ import respx
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from pinecone._internal.constants import API_VERSION_HEADER
+from pinecone._internal.constants import ADMIN_API_VERSION, API_VERSION_HEADER
 from pinecone._internal.http_client import HTTPClient
 from pinecone.admin.admin import _OAUTH_URL, Admin
 
@@ -54,7 +54,7 @@ def test_additional_headers_never_displace_auth_or_version(extra: dict[str, str]
     with _admin(additional_headers=extra) as admin:
         headers = admin._http._headers
         assert headers["Authorization"] == _EXPECTED_AUTHORIZATION
-        assert headers[API_VERSION_HEADER] == "2026-10"
+        assert headers[API_VERSION_HEADER] == ADMIN_API_VERSION
         surviving = {name.lower(): (name, value) for name, value in extra.items()}
         for name, value in surviving.values():
             assert headers[name] == value
@@ -63,12 +63,16 @@ def test_additional_headers_never_displace_auth_or_version(extra: dict[str, str]
 def test_exact_authorization_key_wins() -> None:
     with _admin(additional_headers={"Authorization": "Bearer caller-supplied"}) as admin:
         assert admin._http._headers["Authorization"] == "Bearer caller-supplied"
-        assert admin._http._headers[API_VERSION_HEADER] == "2026-10"
+        assert admin._http._headers[API_VERSION_HEADER] == ADMIN_API_VERSION
 
 
 def test_exact_api_version_key_wins() -> None:
-    with _admin(additional_headers={API_VERSION_HEADER: "2025-10"}) as admin:
-        assert admin._http._headers[API_VERSION_HEADER] == "2025-10"
+    with _admin(
+        additional_headers={API_VERSION_HEADER: "2025-10"}
+    ) as admin:  # api-version-literal: ok - must differ from default
+        assert (
+            admin._http._headers[API_VERSION_HEADER] == "2025-10"
+        )  # api-version-literal: ok - must differ from default
         assert admin._http._headers["Authorization"] == _EXPECTED_AUTHORIZATION
 
 

@@ -22,7 +22,7 @@ import pytest
 import respx
 from typing_extensions import assert_type
 
-from pinecone._internal.constants import API_VERSION_HEADER
+from pinecone._internal.constants import API_VERSION_HEADER, DATA_PLANE_API_VERSION
 from pinecone.async_client.async_index import AsyncIndex
 from pinecone.async_client.namespace_aliases import AsyncNamespaceAliases
 from pinecone.client.namespace_aliases import NamespaceAliases
@@ -231,7 +231,13 @@ class TestWire:
     ) -> None:
         _register_routes()
         getattr(sync_index.namespace_aliases, method)(**kwargs)
-        assert _snapshot(respx.calls.last.request) == (verb, path, query, body, "2026-10")
+        assert _snapshot(respx.calls.last.request) == (
+            verb,
+            path,
+            query,
+            body,
+            DATA_PLANE_API_VERSION,
+        )
 
     @pytest.mark.parametrize(("method", "kwargs", "verb", "path", "query", "body"), _WIRE_CASES)
     @respx.mock

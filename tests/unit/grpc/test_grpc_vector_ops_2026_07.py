@@ -225,7 +225,7 @@ class TestApiVersionMetadata:
     """
 
     def test_data_plane_version_is_2026_10(self) -> None:
-        assert DATA_PLANE_API_VERSION == "2026-10"
+        assert DATA_PLANE_API_VERSION == "2026-10"  # api-version-literal: ok - pinned on purpose
 
     def test_channel_is_constructed_with_the_2026_10_version(self) -> None:
         mock_module = MagicMock()
@@ -234,7 +234,9 @@ class TestApiVersionMetadata:
             GrpcIndex(host="test-index-abc123.svc.pinecone.io", api_key="test-api-key")
 
         args, kwargs = mock_module.GrpcChannel.call_args
-        assert args[2] == DATA_PLANE_API_VERSION == "2026-10", (
+        assert (
+            args[2] == DATA_PLANE_API_VERSION == "2026-10"
+        ), (  # api-version-literal: ok - pinned on purpose
             f"GrpcChannel was not given the 2026-07 API version: {args!r} {kwargs!r}"
         )
 

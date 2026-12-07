@@ -13,7 +13,7 @@ import pytest
 import respx
 
 from pinecone._internal.config import PineconeConfig, RetryConfig
-from pinecone._internal.constants import API_VERSION_HEADER
+from pinecone._internal.constants import API_VERSION_HEADER, CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import (
     _JSON_INT_MAX,
     _JSON_INT_MIN,
@@ -52,34 +52,34 @@ from pinecone.errors.exceptions import (
 class TestBuildHeaders:
     def test_includes_api_key(self) -> None:
         config = PineconeConfig(api_key="test-key")
-        headers = _build_headers(config, "2025-10")
+        headers = _build_headers(config, CONTROL_PLANE_API_VERSION)
         assert headers["Api-Key"] == "test-key"
 
     def test_includes_api_version_header(self) -> None:
         config = PineconeConfig(api_key="k")
-        headers = _build_headers(config, "2025-10")
-        assert headers[API_VERSION_HEADER] == "2025-10"
+        headers = _build_headers(config, CONTROL_PLANE_API_VERSION)
+        assert headers[API_VERSION_HEADER] == CONTROL_PLANE_API_VERSION
 
     def test_includes_user_agent(self) -> None:
         config = PineconeConfig(api_key="k")
-        headers = _build_headers(config, "2025-10")
+        headers = _build_headers(config, CONTROL_PLANE_API_VERSION)
         assert "User-Agent" in headers
         assert headers["User-Agent"].startswith("python-client-")
 
     def test_merges_additional_headers(self) -> None:
         config = PineconeConfig(api_key="k", additional_headers={"X-Custom": "value"})
-        headers = _build_headers(config, "2025-10")
+        headers = _build_headers(config, CONTROL_PLANE_API_VERSION)
         assert headers["X-Custom"] == "value"
 
     def test_additional_headers_override_defaults(self) -> None:
         """User-supplied additional headers can override built-in headers."""
         config = PineconeConfig(api_key="k", additional_headers={"User-Agent": "custom-agent"})
-        headers = _build_headers(config, "2025-10")
+        headers = _build_headers(config, CONTROL_PLANE_API_VERSION)
         assert headers["User-Agent"] == "custom-agent"
 
     def test_no_additional_headers(self) -> None:
         config = PineconeConfig(api_key="k")
-        headers = _build_headers(config, "2025-10")
+        headers = _build_headers(config, CONTROL_PLANE_API_VERSION)
         # Should have exactly the three standard headers
         assert set(headers.keys()) == {"Api-Key", API_VERSION_HEADER, "User-Agent"}
 
@@ -197,7 +197,7 @@ BASE_URL = "https://api.pinecone.io"
 
 def _make_sync_client() -> HTTPClient:
     config = PineconeConfig(api_key="test-key", host=BASE_URL)
-    return HTTPClient(config, api_version="2025-10")
+    return HTTPClient(config, api_version=CONTROL_PLANE_API_VERSION)
 
 
 class TestHTTPClientGet:
@@ -275,7 +275,7 @@ class TestHTTPClientClose:
 
 def _make_async_client() -> AsyncHTTPClient:
     config = PineconeConfig(api_key="test-key", host=BASE_URL)
-    return AsyncHTTPClient(config, api_version="2025-10")
+    return AsyncHTTPClient(config, api_version=CONTROL_PLANE_API_VERSION)
 
 
 class TestAsyncHTTPClientGet:
