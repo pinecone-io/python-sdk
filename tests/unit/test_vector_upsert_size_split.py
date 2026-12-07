@@ -2,8 +2,9 @@
 
 The vector upsert route rejects an oversize request with 400 INVALID_ARGUMENT
 "Request size 3MB exceeds the maximum supported size of 2MB", not 413, over
-REST and gRPC alike. A batched upsert must halve the rejected batch and
-resend it.
+REST and gRPC alike. At 1536 dimensions a 500-vector batch can go over that
+cap, especially with metadata, so a batched upsert must halve the rejected
+batch and resend it.
 """
 
 from __future__ import annotations

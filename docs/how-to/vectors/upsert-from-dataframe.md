@@ -96,12 +96,15 @@ parameter and its default. How to choose values:
 
 ### `batch_size`: rows per request
 
-Lower it when rows are heavy (high-dimension vectors or large metadata) so each request
-stays inside the server's caps on vector count and request size, and each retry re-sends
-less. Raise it for small vectors when you want fewer round trips: the server, not the
-SDK, decides when a request is too big. A batch the server rejects for size is halved and
-each half resent, so it still lands, at the cost of the rejected requests. Any other
-failure fails the batch as a unit, so `batch_size` is also your unit of retry.
+The default of 100 rows fits a request for most embedding widths. Lower it when rows are
+heavy (high-dimension vectors or large metadata) so each request stays inside the
+server's caps on vector count and request size, and each retry re-sends less. Raise it
+for small vectors when you want fewer round trips: the server, not the SDK, decides when
+a request is too big.
+
+A batch the server rejects for size is halved and each half resent, so it still lands,
+at the cost of the rejected requests. Any other failure fails the batch as a unit, so
+`batch_size` is also your unit of retry.
 
 ### `max_concurrency`: parallelism ceiling
 

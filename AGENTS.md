@@ -92,7 +92,7 @@ Use `query()` for raw vector search on standard indexes. Use `search()` for text
 |--------|----------|----------|
 | `index.documents.upsert(namespace=, documents=[...])` | Your index declares a `schema=` (document index) | Manual — all documents in one request |
 | `index.upsert(vectors=[...])` | You have pre-computed vectors (<1000 per call) | Manual — all vectors in one request |
-| `index.upsert_from_dataframe(df)` | You have a pandas DataFrame of vectors | Automatic — batches of 500 (configurable) |
+| `index.upsert_from_dataframe(df)` | You have a pandas DataFrame of vectors | Automatic — batches of 100 (configurable) |
 | `index.upsert_records(records=[...])` | Your index is a legacy integrated index (created with `create_for_model`) | Manual — all records in one request |
 | `index.start_import(uri="s3://...")` | Millions of vectors in cloud storage (Parquet) | Server-side — fully async |
 

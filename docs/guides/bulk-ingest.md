@@ -17,7 +17,7 @@ here applies to all three. Vectors and documents name things differently:
 | Batched call | `upsert(vectors=..., batch_size=...)`, `upsert_from_dataframe()` | `documents.batch_upsert()` |
 | Returns | `UpsertResponse` | `BatchResult` |
 | Accepted-item count | `upserted_count` | `successful_item_count` (alias `success_count`) |
-| Default `batch_size` | unbatched for `upsert`; 500 for `upsert_from_dataframe` | 50; the server accepts at most 1000 per request |
+| Default `batch_size` | unbatched for `upsert`; 100 for `upsert_from_dataframe` | 50; the server accepts at most 1000 per request |
 
 `documents.upsert()` is a single request, so nothing on this page applies to it.
 

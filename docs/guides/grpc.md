@@ -207,7 +207,7 @@ df = pd.DataFrame([
 ])
 
 with GrpcIndex(host="product-search-abc123.svc.pinecone.io") as index:
-    response = index.upsert_from_dataframe(df, namespace="products-en", batch_size=500)
+    response = index.upsert_from_dataframe(df, namespace="products-en", batch_size=100)
     print(response.upserted_count)
 ```
 

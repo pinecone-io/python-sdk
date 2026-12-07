@@ -656,6 +656,14 @@ except ApiError as e:  # 10.x: PineconeValueError, before any request
     print(e.status_code)  # 400
 ```
 
+(v11-dataframe-batch-size)=
+### `upsert_from_dataframe` sends 100 rows per request
+
+The default `batch_size` of `upsert_from_dataframe` is 100, down from 500. At 1536
+dimensions a 500-row batch can go over the server's request-size limit, especially
+with metadata, and was then rejected. A call that leaves `batch_size` out sends five times as
+many requests; pass `batch_size=500` to keep the old count where your rows are small.
+
 (v11-create-for-model-embed)=
 ### `create_for_model` sends every `embed` key
 

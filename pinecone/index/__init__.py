@@ -509,7 +509,7 @@ class Index:
         self,
         df: pd.DataFrame,
         namespace: str | None = None,
-        batch_size: int = 500,
+        batch_size: int = 100,
         show_progress: bool = True,
         timeout: float | None = None,
         *,
@@ -532,8 +532,10 @@ class Index:
                 ``NaN``) in an optional column leaves that field off the vector.
             namespace (str | None): Target namespace, e.g. ``"articles-en"``. ``None``
                 (default) targets the index's default namespace.
-            batch_size (int): Rows per upsert request, e.g. ``100``. Defaults to ``500``.
-                Lower it for wide vectors or large metadata.
+            batch_size (int): Rows per upsert request, e.g. ``50``. Defaults to ``100``.
+                A batch the server rejects as over its request-size cap is halved and
+                resent, so wide vectors or large metadata need no smaller value; a
+                smaller one saves the rejected requests.
             show_progress (bool): When ``True`` (default) and ``tqdm`` is installed,
                 display a progress bar that advances as batches complete.
             timeout (float | None): Timeout in seconds for one attempt of one batch's
