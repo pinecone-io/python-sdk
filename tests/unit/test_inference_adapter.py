@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import typing
 
 import pytest
 
@@ -12,7 +13,12 @@ from pinecone._internal.adapters.inference_adapter import (
     normalize_rerank_documents,
 )
 from pinecone.errors.exceptions import PineconeTypeError, ValidationError
-from pinecone.models.inference.embed import DenseEmbedding, SparseEmbedding, UnknownEmbedding
+from pinecone.models.inference.embed import (
+    DenseEmbedding,
+    Embedding,
+    SparseEmbedding,
+    UnknownEmbedding,
+)
 from pinecone.models.inference.model_list import ModelInfoList
 from pinecone.models.inference.models import ModelInfo
 from pinecone.models.inference.rerank import RankedDocument, RerankResult
@@ -99,6 +105,25 @@ class TestToEmbeddingsListUnknownKind:
         assert first.raw["values"] == [[0.1, 0.2], [0.3, 0.4]]
         assert second.vector_type == "multivector"
         assert second.raw == {"multivector_values": [[0.5]]}
+
+    def test_embedding_alias_covers_unknown_items(self) -> None:
+        payload = json.dumps(
+            {
+                "model": "m",
+                "vector_type": "multivector",
+                "data": [{"values": [[0.1]]}],
+                "usage": {"total_tokens": 1},
+            }
+        ).encode()
+
+        items: list[Embedding] = list(InferenceAdapter.to_embeddings_list(payload))
+
+        assert all(isinstance(item, Embedding) for item in items)
+        assert set(typing.get_args(Embedding)) == {
+            DenseEmbedding,
+            SparseEmbedding,
+            UnknownEmbedding,
+        }
 
 
 class TestToRerankResult:

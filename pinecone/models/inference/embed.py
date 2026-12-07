@@ -107,7 +107,7 @@ class UnknownEmbedding(StructDictMixin, Struct, kw_only=True):
     raw: dict[str, Any]
 
 
-Embedding = DenseEmbedding | SparseEmbedding
+Embedding = DenseEmbedding | SparseEmbedding | UnknownEmbedding
 
 
 class EmbeddingsList(Struct, kw_only=True):

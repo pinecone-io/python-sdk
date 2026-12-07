@@ -1000,6 +1000,11 @@ roles = [role.value if isinstance(role, APIKeyRole) else role for role in key.ro
 print(roles)  # ['ProjectEditor', 'IndexAuditor']
 ```
 
+The `Embedding` type alias now includes `UnknownEmbedding`, because `embed()` can
+return one. Code annotated with `Embedding` that handles `SparseEmbedding` and treats
+everything else as dense stops type-checking, because "not sparse" no longer means
+`DenseEmbedding`. Handle `UnknownEmbedding` before reading `.values`.
+
 (v11-server-errors)=
 ### Server errors follow 2026-10
 
