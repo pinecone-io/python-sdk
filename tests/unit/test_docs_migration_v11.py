@@ -476,3 +476,15 @@ def test_the_grpc_index_takes_the_client_timeout_unless_the_call_sets_one(
     grpc_hosts = [call.args[0] for call in grpc_channel.GrpcChannel.call_args_list[-3:-1]]
     assert all("article-search" in host for host in grpc_hosts), grpc_hosts
     assert namespace["local"].host == "http://localhost:5081"
+
+
+def test_an_argument_error_reaches_pinecone_error_and_type_error(
+    stubs: respx.MockRouter,
+) -> None:
+    namespace: dict[str, Any] = {}
+    verdicts: list[str] = []
+    for source in BLOCKS:
+        _run_block(source, namespace)
+        if "verdict" in namespace and namespace["verdict"] not in verdicts:
+            verdicts.append(namespace["verdict"])
+    assert verdicts == ["request failed", "bad argument"]

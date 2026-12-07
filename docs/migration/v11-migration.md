@@ -55,6 +55,10 @@ that breaks follows a few patterns:
   `PineconeError` or a plain `ApiError`. `except PineconeError` and
   `except ApiError` still catch them, but a handler that catches `ApiError` first,
   or a `type(e) is PineconeError` check, takes a different branch.
+- Checking for an exact built-in `ValueError`, `TypeError`, or `RuntimeError`, or
+  catching `PineconeError` before one. Argument and state errors such as an
+  unexpected keyword argument now raise `PineconeValueError`, `PineconeTypeError`,
+  or `PineconeRuntimeError`, which `except PineconeError` catches.
 - Retrying failed bulk batches by `BatchError.retryable`. It is now `False` for
   gRPC `FAILED_PRECONDITION`, `OUT_OF_RANGE`, and `UNIMPLEMENTED`, and `True` for
   a REST `ABORTED` or `CANCELLED`.
@@ -1165,6 +1169,46 @@ A 2xx response that carries a non-zero `grpc-status` header now raises. `10.x`
 returned normally, so a call that ignores the response body, such as `delete`,
 reported nothing. `11.0.0` raises the class REST raises for the matching HTTP
 status, such as `ServiceError` with `status_code` 501 and `code` `"UNIMPLEMENTED"`.
+
+### Argument and state errors raise Pinecone classes
+
+Some calls that `10.x` rejected with a built-in `ValueError`, `TypeError`, or
+`RuntimeError`, such as an unexpected keyword argument or `upsert_from_dataframe`
+without `pandas` installed, now raise `PineconeValueError`,
+`PineconeTypeError`, or the new `PineconeRuntimeError`. Each one also inherits from
+the built-in it replaces, so `except ValueError`, `except TypeError`, and
+`except RuntimeError` still catch it, and `except PineconeError` now catches it
+too. A traceback names the new class, such as
+`PineconeTypeError: Index() got unexpected keyword arguments: ['retry_config']`.
+
+Code needs a change only if it checks the exact class, such as
+`type(e) is ValueError`, or catches `PineconeError` before a built-in and expects
+these errors to skip that handler.
+
+**Before: `10.x`**
+
+```python
+from pinecone import Index, PineconeError, RetryConfig
+
+host = "article-search-abc1234.svc.us-east1-gcp.pinecone.io"
+try:
+    Index(host=host, api_key="your-api-key", retry_config=RetryConfig(max_retries=5))
+except PineconeError:
+    verdict = "request failed"  # 11.0.0: lands here
+except TypeError:
+    verdict = "bad argument"  # 10.x: landed here
+```
+
+**After: `11.0.0`**
+
+```python
+from pinecone import PineconeTypeError
+
+try:
+    Index(host=host, api_key="your-api-key", retry_config=RetryConfig(max_retries=5))
+except PineconeTypeError:
+    verdict = "bad argument"
+```
 
 (v11-deprecated)=
 ## Deprecated in V11
