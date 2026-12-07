@@ -471,14 +471,26 @@ def validate_index_tags(tags: Mapping[str, str] | None) -> None:
 
     Keys: 1-80 ASCII alphanumerics, ``_`` or ``-``. Values: 0-120 printable
     ASCII characters. At most 20 tags. Raises
+    :class:`~pinecone.errors.exceptions.PineconeTypeError` when *tags*, a key
+    or a value has the wrong type, and
     :class:`~pinecone.errors.exceptions.PineconeValueError` naming the
     offending key and the limit.
     """
     if tags is None:
         return
+    if not isinstance(tags, Mapping):
+        raise PineconeTypeError(f"tags must be a mapping of str to str, got {type(tags).__name__}")
+    if not tags:
+        raise PineconeValueError("tags cannot be an empty dict")
     if len(tags) > _MAX_TAGS:
         raise ValidationError(f"tags exceeded the maximum of {_MAX_TAGS}. Got {len(tags)} tags.")
     for key, value in tags.items():
+        if not isinstance(key, str):
+            raise PineconeTypeError(f"Tag keys must be str, got {type(key).__name__} {key!r}.")
+        if not isinstance(value, str):
+            raise PineconeTypeError(
+                f"Tag value for key {key!r} must be str, got {type(value).__name__}."
+            )
         if not key:
             raise ValidationError("tags contains an empty key; tag keys must be 1-80 characters.")
         if len(key) > _MAX_TAG_KEY_LEN:

@@ -633,6 +633,19 @@ except PineconeError as e:  # 10.x: the ValueError escaped this handler
     print(e)
 ```
 
+**Wrong-typed index tags.** `indexes.create`, `create_for_model`, and `configure`,
+sync and async, raise `PineconeTypeError` naming tags when `tags` isn't a mapping
+or a key or value isn't a `str`.
+
+SDK version 10 raised a bare `AttributeError` or
+`TypeError` from inside the check, which `except PineconeError` missed.
+`PineconeTypeError` is a `TypeError`, so `except TypeError` still catches it.
+
+```python
+pc.indexes.configure("movies", tags=["prod"])
+# PineconeTypeError: tags must be a mapping of str to str, got list
+```
+
 **A `semantic_text` field under another name in `configure`.** When you pass
 `schema=`, `configure` now describes the index first, one extra request. If a
 `semantic_text` entry is keyed by a name that isn't one of the index's

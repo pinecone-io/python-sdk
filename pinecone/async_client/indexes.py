@@ -493,7 +493,8 @@ class AsyncIndexes:
                 with ``spec=``) are combined, or *timeout* is a negative value
                 other than ``-1``.
             :exc:`PineconeTypeError`: If an unsupported legacy keyword (e.g.
-                ``pods=``) or ``spec=IntegratedSpec(...)`` is passed.
+                ``pods=``) or ``spec=IntegratedSpec(...)`` is passed, or if
+                *tags* is not a mapping of ``str`` to ``str``.
             :exc:`IndexInitFailedError`: If the index fails to initialize.
             :exc:`PineconeTimeoutError`: If the index isn't ready before
                 *timeout* elapses.
@@ -639,8 +640,6 @@ class AsyncIndexes:
 
         _require_non_empty_dict("deployment", resolved_deployment)
         _require_non_empty_dict("read_capacity", resolved_read_capacity)
-        if tags is not None and not tags:
-            raise PineconeValueError("tags cannot be an empty dict")
         validate_index_tags(tags)
         resolved_dp: str | None = None
         if deletion_protection is not None:
@@ -747,6 +746,8 @@ class AsyncIndexes:
                 client-side validation. A *deletion_protection* string is sent as
                 written, and a value the server does not accept raises
                 :exc:`~pinecone.errors.ApiError` with code ``INVALID_ARGUMENT``.
+            :exc:`PineconeTypeError`: If *tags* is not a mapping of ``str`` to
+                ``str``.
 
         Examples:
             The ``field_map`` text entry names the record field Pinecone
@@ -778,8 +779,6 @@ class AsyncIndexes:
         require_non_empty("region", region_str)
 
         embed_body = Indexes._embed_to_body(embed)
-        if tags is not None and not tags:
-            raise PineconeValueError("tags cannot be an empty dict")
         validate_index_tags(tags)
         _require_non_empty_dict("read_capacity", read_capacity)
 
@@ -895,7 +894,8 @@ class AsyncIndexes:
                 keyword argument it translates to, or a ``semantic_text``
                 entry in *schema* doesn't name a semantic_text field of the
                 index.
-            :exc:`PineconeTypeError`: If *name* is not a ``str``, or if
+            :exc:`PineconeTypeError`: If *name* is not a ``str``, if *tags*
+                is not a mapping of ``str`` to ``str``, or if
                 ``embed=`` or ``spec=`` is passed (neither has a translation
                 here; the message shows the equivalent current call where one
                 exists).
@@ -1031,8 +1031,6 @@ class AsyncIndexes:
         if isinstance(schema, dict) and not schema:
             raise PineconeValueError("schema cannot be an empty dict")
         _require_non_empty_dict("read_capacity", read_capacity)
-        if tags is not None and not tags:
-            raise PineconeValueError("tags cannot be an empty dict")
         validate_index_tags(tags)
         resolved_dp: str | None = None
         if deletion_protection is not None:
