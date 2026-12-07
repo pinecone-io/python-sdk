@@ -78,7 +78,8 @@ Constructing it exchanges the credentials for an access token immediately, so ba
 credentials fail here rather than on the first call. A missing `client_id` or
 `client_secret` raises `PineconeValueError`, the same as a missing API key; a
 credential pair the token endpoint rejects raises
-{exc}`~pinecone.errors.exceptions.ApiError`.
+{exc}`~pinecone.errors.exceptions.UnauthorizedError` (another failed exchange
+raises the {exc}`~pinecone.errors.exceptions.ApiError` subclass for its status).
 
 Admin credentials are the way to mint the API keys `Pinecone` then uses:
 

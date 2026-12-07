@@ -16,8 +16,11 @@ from pinecone._internal.constants import ADMIN_API_VERSION, DEFAULT_BASE_URL
 from pinecone.admin.admin import _OAUTH_URL, Admin
 from pinecone.errors.exceptions import (
     ApiError,
+    ForbiddenError,
     PineconeConnectionError,
     PineconeTimeoutError,
+    ServiceError,
+    UnauthorizedError,
     ValidationError,
 )
 
@@ -138,7 +141,7 @@ class TestAdminTokenFetch:
         admin.close()
 
     @respx.mock
-    def test_admin_token_fetch_401_raises_api_error(self) -> None:
+    def test_admin_token_fetch_401_raises_unauthorized_error(self) -> None:
         respx.post(_OAUTH_URL).mock(
             return_value=Response(
                 401,
@@ -146,13 +149,19 @@ class TestAdminTokenFetch:
             )
         )
 
-        with pytest.raises(ApiError, match="Unauthorized") as exc_info:
+        with pytest.raises(UnauthorizedError) as exc_info:
             Admin(client_id="bad-id", client_secret="bad-secret")
 
+        assert isinstance(exc_info.value, ApiError)
+        assert exc_info.value.message == "Unauthorized"
         assert exc_info.value.status_code == 401
+        assert exc_info.value.body == {
+            "error": "access_denied",
+            "error_description": "Unauthorized",
+        }
 
     @respx.mock
-    def test_admin_token_fetch_403_raises_api_error(self) -> None:
+    def test_admin_token_fetch_403_raises_forbidden_error(self) -> None:
         respx.post(_OAUTH_URL).mock(
             return_value=Response(
                 403,
@@ -160,10 +169,43 @@ class TestAdminTokenFetch:
             )
         )
 
-        with pytest.raises(ApiError, match="Forbidden") as exc_info:
+        with pytest.raises(ForbiddenError) as exc_info:
             Admin(client_id="bad-id", client_secret="bad-secret")
 
+        assert isinstance(exc_info.value, ApiError)
+        assert exc_info.value.message == "Forbidden"
         assert exc_info.value.status_code == 403
+
+    @respx.mock
+    def test_admin_token_fetch_403_text_body_keeps_server_text(self) -> None:
+        respx.post(_OAUTH_URL).mock(
+            return_value=Response(
+                403,
+                text="Forbidden: client is disabled",
+                headers={"content-type": "text/plain"},
+            )
+        )
+
+        with pytest.raises(ForbiddenError) as exc_info:
+            Admin(client_id="test-id", client_secret="test-secret")
+
+        assert exc_info.value.message == "Forbidden: client is disabled"
+        assert exc_info.value.body is None
+
+    @respx.mock
+    def test_admin_token_fetch_401_pinecone_error_body_keeps_message_and_code(self) -> None:
+        respx.post(_OAUTH_URL).mock(
+            return_value=Response(
+                401,
+                json={"error": {"code": "UNAUTHENTICATED", "message": "Invalid API key"}},
+            )
+        )
+
+        with pytest.raises(UnauthorizedError) as exc_info:
+            Admin(client_id="test-id", client_secret="test-secret")
+
+        assert exc_info.value.message == "Invalid API key"
+        assert exc_info.value.code == "UNAUTHENTICATED"
 
     @respx.mock
     def test_admin_token_fetch_missing_access_token(self) -> None:
@@ -459,7 +501,7 @@ class TestAdminOAuthNonJsonErrorBody:
     """Test error handling when OAuth error response body is not valid JSON."""
 
     @respx.mock
-    def test_oauth_non_json_error_with_html_body_falls_back_to_default_message(self) -> None:
+    def test_oauth_non_json_error_with_html_body_keeps_server_text(self) -> None:
         respx.post(_OAUTH_URL).mock(
             return_value=Response(
                 502,
@@ -468,17 +510,18 @@ class TestAdminOAuthNonJsonErrorBody:
             )
         )
 
-        with pytest.raises(ApiError, match="OAuth token request failed") as exc_info:
+        with pytest.raises(ServiceError) as exc_info:
             Admin(client_id="test-id", client_secret="test-secret")
 
+        assert exc_info.value.message == "<html>Bad Gateway</html>"
         assert exc_info.value.status_code == 502
         assert exc_info.value.body is None
 
     @respx.mock
-    def test_oauth_non_json_error_with_empty_body_falls_back_to_default_message(self) -> None:
+    def test_oauth_non_json_error_with_empty_body_uses_reason_phrase(self) -> None:
         respx.post(_OAUTH_URL).mock(return_value=Response(500, text=""))
 
-        with pytest.raises(ApiError, match="OAuth token request failed") as exc_info:
+        with pytest.raises(ServiceError, match="Internal Server Error") as exc_info:
             Admin(client_id="test-id", client_secret="test-secret")
 
         assert exc_info.value.status_code == 500

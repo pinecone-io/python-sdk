@@ -1039,7 +1039,11 @@ def _extract_request_id(headers: httpx.Headers | dict[str, str]) -> str | None:
         return None
 
 
-def _raise_for_status(response: httpx.Response) -> None:
+def _raise_for_status(response: httpx.Response, *, message: str | None = None) -> None:
+    """Raise the :class:`ApiError` subclass for an HTTP or gRPC-status error.
+
+    *message*, when given, replaces the message read from the body.
+    """
     grpc_code = _grpc_error_code(response.headers) if response.is_success else None
     if response.is_success and grpc_code is None:
         return
@@ -1050,7 +1054,8 @@ def _raise_for_status(response: httpx.Response) -> None:
     except Exception:
         body = None
 
-    message, code = _extract_message_and_error_code(body, response)
+    extracted, code = _extract_message_and_error_code(body, response)
+    message = message or extracted
     reason, details = _extract_reason_and_details(body)
     request_id = _extract_request_id(response.headers)
 

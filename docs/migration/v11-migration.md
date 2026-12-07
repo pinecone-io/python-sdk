@@ -62,6 +62,10 @@ that breaks follows a few patterns:
 - Retrying failed bulk batches by `BatchError.retryable`. It is now `False` for
   gRPC `FAILED_PRECONDITION`, `OUT_OF_RANGE`, and `UNIMPLEMENTED`, and `True` for
   a REST `ABORTED` or `CANCELLED`.
+- Matching the message `"OAuth token request failed"`, or checking for a bare
+  `ApiError`, when `Admin(...)` fails to get a token. It now raises the status
+  class, such as `UnauthorizedError`, `ForbiddenError`, or `ServiceError`, with
+  the server's message.
 - Using a client after `close()` or after its `with` block ends, or catching
   `RuntimeError` from such a call. It now raises `PineconeError`.
 - Setting a short `Pinecone(timeout=...)` and using `pc.index(..., grpc=True)`. The
