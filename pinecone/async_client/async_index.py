@@ -51,7 +51,12 @@ from pinecone._internal.validation import (
     validate_request_timeout,
 )
 from pinecone._internal.vector_factory import VectorFactory
-from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError, ValidationError
+from pinecone.errors.exceptions import (
+    PineconeRuntimeError,
+    PineconeTypeError,
+    PineconeValueError,
+    ValidationError,
+)
 from pinecone.models.imports.list import ImportList
 from pinecone.models.imports.model import ImportModel, StartImportResponse
 from pinecone.models.namespaces.models import ListNamespacesResponse, NamespaceDescription
@@ -645,7 +650,7 @@ class AsyncIndex:
             ``failed_items`` can be passed straight back to :meth:`upsert`.
 
         Raises:
-            :exc:`RuntimeError`: If ``pandas`` is not installed.
+            :exc:`PineconeRuntimeError`: If ``pandas`` is not installed.
             :exc:`PineconeTypeError`: If ``timeout`` is not a number.
             :exc:`PineconeValueError`: If *df* is not a ``pandas.DataFrame`` or lacks an
                 ``id`` or ``values`` column, *batch_size* is not a positive integer,
@@ -693,7 +698,7 @@ class AsyncIndex:
         try:
             import pandas as pd
         except ImportError:
-            raise RuntimeError(
+            raise PineconeRuntimeError(
                 "pandas is required for upsert_from_dataframe, and is not a "
                 "dependency of this SDK — it is only needed by this one method. "
                 "Install it in your own environment: pip install pandas"
@@ -1455,7 +1460,7 @@ class AsyncIndex:
                 is missing or below 1, no query source is given, a *vector* dict has an
                 unsupported key, or *rerank* lacks ``model`` or ``rank_fields``. Raised
                 before any request is made.
-            :exc:`TypeError`: If ``query`` is combined with any of the flat keyword
+            :exc:`PineconeTypeError`: If ``query`` is combined with any of the flat keyword
                 arguments it replaces (``top_k``, ``inputs``, ``vector``, ``id``,
                 ``filter``, ``match_terms``), so pass one form or the other, not both;
                 or if ``query`` is neither a :class:`SearchQuery` nor a mapping.
@@ -1815,7 +1820,7 @@ class AsyncIndex:
         Raises:
             :exc:`PineconeValueError`: If *name* is invalid. Raised before any request
                 is sent.
-            :exc:`TypeError`: If unexpected keyword arguments are passed.
+            :exc:`PineconeTypeError`: If unexpected keyword arguments are passed.
             :exc:`NotFoundError`: no namespace of that name exists on the index.
 
         Examples:
@@ -1825,7 +1830,7 @@ class AsyncIndex:
         """
         legacy_namespace: str | None = kwargs.pop("namespace", None)
         if kwargs:
-            raise TypeError(
+            raise PineconeTypeError(
                 f"describe_namespace() got unexpected keyword arguments: {sorted(kwargs)!r}"
             )
         if name is not None and legacy_namespace is not None:
@@ -1855,7 +1860,7 @@ class AsyncIndex:
         Raises:
             :exc:`PineconeValueError`: If *name* is invalid. Raised before any request
                 is sent.
-            :exc:`TypeError`: If unexpected keyword arguments are passed.
+            :exc:`PineconeTypeError`: If unexpected keyword arguments are passed.
             :exc:`NotFoundError`: no namespace of that name exists on the index.
             :exc:`FailedPreconditionError`: a namespace alias points at the namespace
                 (``reason`` ``"NAMESPACE_TARGETED_BY_ALIAS"``). Repoint or delete
@@ -1868,7 +1873,7 @@ class AsyncIndex:
         """
         legacy_namespace: str | None = kwargs.pop("namespace", None)
         if kwargs:
-            raise TypeError(
+            raise PineconeTypeError(
                 f"delete_namespace() got unexpected keyword arguments: {sorted(kwargs)!r}"
             )
         if name is not None and legacy_namespace is not None:

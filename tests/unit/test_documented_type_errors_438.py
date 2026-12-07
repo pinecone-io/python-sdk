@@ -47,7 +47,7 @@ SEARCH_METHODS: list[tuple[type[Index] | type[AsyncIndex], str]] = [
     (AsyncIndex, "search"),
 ]
 
-TYPE_ERROR_ON_KWARGS = ":exc:`TypeError`: If unexpected keyword arguments are passed."
+TYPE_ERROR_ON_KWARGS = ":exc:`PineconeTypeError`: If unexpected keyword arguments are passed."
 
 DOCUMENT_METHODS = [
     (cls, method)
@@ -157,7 +157,7 @@ def test_search_body_raises_type_error_for_a_wrong_query_type() -> None:
 
 def test_search_body_helper_has_a_docstring_naming_both_conditions() -> None:
     block = _raises_block(_build_search_records_body)
-    assert ":exc:`TypeError`:" in block
+    assert ":exc:`PineconeTypeError`:" in block
     assert "query" in block
 
 
@@ -166,7 +166,9 @@ def test_search_body_helper_has_a_docstring_naming_both_conditions() -> None:
 )
 def test_search_documents_both_type_error_conditions(cls: type, method: str) -> None:
     block = _raises_block(getattr(cls, method))
-    assert ":exc:`TypeError`:" in block, f"{cls.__name__}.{method} never mentions TypeError"
+    assert ":exc:`PineconeTypeError`:" in block, (
+        f"{cls.__name__}.{method} never mentions PineconeTypeError"
+    )
     assert "``query``" in block
     assert "both" in block, "the mutually-exclusive-argument condition is not described"
     assert "Mapping" in block or "mapping" in block, "the wrong-query-type condition is missing"

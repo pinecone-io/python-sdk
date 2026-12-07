@@ -27,6 +27,7 @@ from typing import Any
 import msgspec
 from msgspec import Struct
 
+from pinecone.errors.exceptions import PineconeValueError
 from pinecone.models._display import render_table
 from pinecone.models.indexes.schema import IndexSchema, _strip_untyped_tags
 
@@ -48,14 +49,14 @@ def _validate_frequency(frequency: str) -> None:
     """Reject a cadence the API does not accept, naming the ones it does.
 
     Raises:
-        ValueError: If *frequency* is not one of ``daily``, ``weekly``, or
+        PineconeValueError: If *frequency* is not one of ``daily``, ``weekly``, or
             ``monthly``. The message lists all three, because the only
             alternative the API offers is another one of them; there is
             no cron expression to fall back to.
     """
     if frequency not in BACKUP_SCHEDULE_FREQUENCIES:
         allowed = " | ".join(BACKUP_SCHEDULE_FREQUENCIES)
-        raise ValueError(
+        raise PineconeValueError(
             f"Invalid frequency {frequency!r}: expected one of {allowed}. "
             "Backup schedules are time-based only; cron expressions are not supported."
         )
@@ -68,10 +69,10 @@ def _validate_retention_days(retention_days: int) -> None:
     knows. The server enforces the upper bound.
 
     Raises:
-        ValueError: If *retention_days* is less than 1.
+        PineconeValueError: If *retention_days* is less than 1.
     """
     if retention_days < 1:
-        raise ValueError(
+        raise PineconeValueError(
             "retention_days must be between 1 and your project's "
             f"max_backup_retention_days, got {retention_days}."
         )
@@ -420,7 +421,7 @@ class CreateBackupScheduleRequest(Struct, kw_only=True):
             Serialised as ``retention.expire_after_days``.
 
     Raises:
-        ValueError: If *frequency* is not a supported cadence, or
+        PineconeValueError: If *frequency* is not a supported cadence, or
             *retention_days* is less than 1.
 
     Examples:
@@ -484,7 +485,7 @@ class UpdateBackupScheduleRequest(Struct, kw_only=True):
             schedule on the same index is already enabled.
 
     Raises:
-        ValueError: If *frequency* is set to an unsupported cadence, or
+        PineconeValueError: If *frequency* is set to an unsupported cadence, or
             *retention_days* is set to less than 1.
 
     Examples:

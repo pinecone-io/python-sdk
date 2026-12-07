@@ -310,6 +310,7 @@ PineconeError
 │   └── ServiceError      # 5xx
 ├── PineconeValueError    # Invalid argument (also a ValueError)
 ├── PineconeTypeError     # Wrong type (also a TypeError)
+├── PineconeRuntimeError  # Invalid state or missing optional dependency (also a RuntimeError)
 ├── PineconeTimeoutError  # Request timed out
 ├── PineconeConnectionError # Network connectivity failure
 ├── IndexInitFailedError  # Index entered InitializationFailed while waiting for readiness

@@ -306,7 +306,7 @@ class IncompatibleDisplay:
     incompatible: Any
 
     def _items_repr(self) -> str:
-        raise NotImplementedError
+        raise NotImplementedError  # raise-builtin: subclass hook; every subclass overrides it
 
     def _items_count(self) -> int | None:
         return len(self)  # type: ignore[arg-type]

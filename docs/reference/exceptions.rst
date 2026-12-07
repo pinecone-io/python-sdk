@@ -15,6 +15,7 @@ Class hierarchy
    PineconeError
    ├── PineconeValueError  (also ValueError)
    ├── PineconeTypeError   (also TypeError)
+   ├── PineconeRuntimeError  (also RuntimeError)
    ├── PineconeConnectionError
    ├── PineconeTimeoutError  (also TimeoutError)
    ├── ResponseParsingError
@@ -43,6 +44,10 @@ Base & configuration errors
    :show-inheritance:
 
 .. autoexception:: pinecone.errors.exceptions.PineconeTypeError
+   :members:
+   :show-inheritance:
+
+.. autoexception:: pinecone.errors.exceptions.PineconeRuntimeError
    :members:
    :show-inheritance:
 

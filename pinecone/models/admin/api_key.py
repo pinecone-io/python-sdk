@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from msgspec import Struct
 
+from pinecone.errors.exceptions import PineconeValueError
 from pinecone.models._mixin import StructDictMixin
 
 
@@ -112,7 +113,7 @@ class APIKeyModel(StructDictMixin, Struct, kw_only=True):
             as a plain ``str`` when this SDK version does not know it.
 
         Raises:
-            :exc:`ValueError`: If the key has no roles or more than one role.
+            :exc:`PineconeValueError`: If the key has no roles or more than one role.
 
         Examples:
             >>> from pinecone import Admin
@@ -121,7 +122,7 @@ class APIKeyModel(StructDictMixin, Struct, kw_only=True):
             >>> key.role
             <APIKeyRole.DATA_PLANE_EDITOR: 'DataPlaneEditor'>
 
-            Keys with two or more roles raise :exc:`ValueError`, so reach for
+            Keys with two or more roles raise :exc:`PineconeValueError`, so reach for
             this only where a key is known to hold exactly one:
 
             >>> from pinecone.models.admin.api_key import APIKeyModel, APIKeyRole
@@ -134,12 +135,14 @@ class APIKeyModel(StructDictMixin, Struct, kw_only=True):
             >>> multi_role_key.role
             Traceback (most recent call last):
                 ...
-            ValueError: API key has 2 roles; use .roles to access all
+            PineconeValueError: API key has 2 roles; use .roles to access all
         """
         if len(self.roles) == 0:
-            raise ValueError("API key has no roles")
+            raise PineconeValueError("API key has no roles")
         if len(self.roles) > 1:
-            raise ValueError(f"API key has {len(self.roles)} roles; use .roles to access all")
+            raise PineconeValueError(
+                f"API key has {len(self.roles)} roles; use .roles to access all"
+            )
         return self.roles[0]
 
     def __getitem__(self, key: str) -> Any:

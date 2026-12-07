@@ -24,8 +24,9 @@ interfaces divide.
 :::
 
 :::{important}
-`pandas` is not an SDK dependency. Install it yourself; without it the call raises a
-`RuntimeError`. To skip pandas, {meth}`~pinecone.index.Index.upsert` with `batch_size`
+`pandas` is not an SDK dependency. Install it yourself; without it the call raises
+`PineconeRuntimeError`, which is also a `RuntimeError`. To skip pandas,
+{meth}`~pinecone.index.Index.upsert` with `batch_size`
 does the same parallel batching from a list of vectors; see
 [Large datasets](upsert-and-query.md#large-datasets).
 :::

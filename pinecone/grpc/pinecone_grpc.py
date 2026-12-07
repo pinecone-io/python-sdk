@@ -18,7 +18,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from pinecone._client import Pinecone
-from pinecone.errors.exceptions import PineconeValueError
+from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError
 
 if TYPE_CHECKING:
     from pinecone.grpc import GrpcIndex
@@ -46,14 +46,14 @@ class PineconeGRPC(Pinecone):
                 if ``name`` is given.
             **kwargs: Accepted for compatibility with the REST ``Index()``
                 signature. ``pool_threads`` is silently ignored; any other
-                keyword argument raises ``TypeError``.
+                keyword argument raises ``PineconeTypeError``.
 
         Returns:
             :class:`GrpcIndex` connected to the resolved host.
 
         Raises:
             :exc:`PineconeValueError`: If neither ``name`` nor ``host`` is given.
-            :exc:`TypeError`: If any keyword argument other than
+            :exc:`PineconeTypeError`: If any keyword argument other than
                 ``pool_threads`` is passed — the message lists the ones it did
                 not recognize.
 
@@ -70,7 +70,7 @@ class PineconeGRPC(Pinecone):
             raise PineconeValueError("Either name or host must be specified")
         kwargs.pop("pool_threads", None)
         if kwargs:
-            raise TypeError(
+            raise PineconeTypeError(
                 f"PineconeGRPC.Index() got unexpected keyword arguments: {sorted(kwargs)!r}"
             )
         return self.index(name=name, host=host, grpc=True)

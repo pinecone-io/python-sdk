@@ -8,7 +8,7 @@ It is not the catch for calling the SDK wrongly. A misspelled or unsupported key
 argument fails the call before anything is sent, with the argument named:
 
 ```
-TypeError: Index() got unexpected keyword arguments: ['retry_config']
+PineconeTypeError: Index() got unexpected keyword arguments: ['retry_config']
 ```
 
 Depending on the method, that error is a built-in `TypeError`, a `PineconeTypeError`,
@@ -40,6 +40,7 @@ PineconeError
 │   └── ServiceError              # 5xx
 ├── PineconeValueError            # also a built-in ValueError
 ├── PineconeTypeError             # also a built-in TypeError
+├── PineconeRuntimeError          # also a built-in RuntimeError
 ├── PineconeConnectionError       # the request never got an answer
 ├── PineconeTimeoutError          # also a built-in TimeoutError
 ├── ResponseParsingError          # the answer arrived and could not be decoded
@@ -47,13 +48,14 @@ PineconeError
 └── IndexTerminatedError          # a polled index entered Failed, Terminating or Disabled
 ```
 
-Three of these multiply inherit from a Python built-in, which changes what your
+Four of these multiply inherit from a Python built-in, which changes what your
 existing handlers catch:
 
 | Class | Also inherits | Consequence |
 |-------|---------------|-------------|
 | `PineconeValueError` | `ValueError` | An existing `except ValueError` already catches SDK validation failures |
 | `PineconeTypeError` | `TypeError` | An existing `except TypeError` already catches them, alongside bare `TypeError`s |
+| `PineconeRuntimeError` | `RuntimeError` | An existing `except RuntimeError` already catches it, such as when `pandas` is missing for `upsert_from_dataframe` |
 | `PineconeTimeoutError` | `TimeoutError` | An existing `except TimeoutError` already catches SDK timeouts |
 
 The inheritance runs one way only. `except PineconeError` does not catch a plain

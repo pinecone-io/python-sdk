@@ -16,7 +16,7 @@ from typing import Any, get_args
 import msgspec
 from msgspec import Struct
 
-from pinecone.errors.exceptions import PineconeTypeError
+from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError
 from pinecone.models.documents.document import DocumentRecord, UpdateDocumentRecord
 from pinecone.models.documents.score_by import (
     DenseVectorQuery,
@@ -133,12 +133,12 @@ _FILTER_EMPTY_ERR = (
 
 def _validate_filter_not_empty(filter_: dict[str, Any] | None) -> None:
     if filter_ is not None and len(filter_) == 0:
-        raise ValueError(_FILTER_EMPTY_ERR)
+        raise PineconeValueError(_FILTER_EMPTY_ERR)
 
 
 def _validate_id_count(count: int) -> None:
     if count > _MAX_IDS_PER_REQUEST:
-        raise ValueError(
+        raise PineconeValueError(
             f"Number of ids ({count}) exceeds the maximum limit of "
             f"{_MAX_IDS_PER_REQUEST} ids per request"
         )
@@ -156,7 +156,7 @@ class UpsertDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
             you are rewriting does not survive.
 
     Raises:
-        ValueError: If ``documents`` is empty, holds more documents than one request
+        PineconeValueError: If ``documents`` is empty, holds more documents than one request
             accepts, or contains a document whose ``_id`` is missing or invalid.
     """
 
@@ -164,9 +164,9 @@ class UpsertDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
 
     def __post_init__(self) -> None:
         if not self.documents:
-            raise ValueError("'documents' must contain at least one document to upsert.")
+            raise PineconeValueError("'documents' must contain at least one document to upsert.")
         if len(self.documents) > _MAX_DOCUMENTS_PER_REQUEST:
-            raise ValueError(
+            raise PineconeValueError(
                 f"Number of documents ({len(self.documents)}) exceeds the maximum "
                 f"limit of {_MAX_DOCUMENTS_PER_REQUEST} documents"
             )
@@ -211,7 +211,7 @@ class SearchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
         PineconeTypeError: If a ``score_by`` item is neither a dict nor a clause type,
             or is a dict whose ``type`` is not a string.
         TypeError: If ``top_k`` is not an integer (a bool is not accepted).
-        ValueError: If ``score_by`` is empty or holds more clauses than one request
+        PineconeValueError: If ``score_by`` is empty or holds more clauses than one request
             accepts, if a vector clause is combined with another clause, or if ``top_k``
             is outside its accepted range.
     """
@@ -223,9 +223,9 @@ class SearchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
 
     def __post_init__(self) -> None:
         if not self.score_by:
-            raise ValueError("'score_by' must contain at least one scoring method.")
+            raise PineconeValueError("'score_by' must contain at least one scoring method.")
         if len(self.score_by) > _MAX_SCORING_METHODS:
-            raise ValueError(
+            raise PineconeValueError(
                 f"Number of scoring methods exceeds the maximum limit of "
                 f"{_MAX_SCORING_METHODS} methods"
             )
@@ -238,7 +238,7 @@ class SearchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
         if len(normalized) > 1 and any(
             isinstance(item, _STANDALONE_CLAUSES) for item in normalized
         ):
-            raise ValueError(
+            raise PineconeValueError(
                 "'score_by' clauses of type 'text' and 'query_string' may be combined, "
                 "but 'dense_vector', 'sparse_vector', 'embed', and 'sparse_embed' "
                 "clauses must appear alone in 'score_by'"
@@ -246,7 +246,9 @@ class SearchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
         self.score_by = normalized
         _require_int("top_k", self.top_k)
         if not 1 <= self.top_k <= _MAX_TOP_K:
-            raise ValueError(f"'top_k' must be between 1 and {_MAX_TOP_K} (got {self.top_k}).")
+            raise PineconeValueError(
+                f"'top_k' must be between 1 and {_MAX_TOP_K} (got {self.top_k})."
+            )
 
 
 class FetchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
@@ -280,7 +282,7 @@ class FetchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
 
     Raises:
         TypeError: If ``limit`` is not an integer (a bool is not accepted).
-        ValueError: If both or neither of ``ids`` and ``filter`` are given, if ``filter``
+        PineconeValueError: If both or neither of ``ids`` and ``filter`` are given, if ``filter``
             is an empty object, if ``ids`` holds more IDs than one request accepts, if
             ``pagination_token`` is given without ``filter``, or if ``limit`` is outside
             its accepted range.
@@ -294,20 +296,20 @@ class FetchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
 
     def __post_init__(self) -> None:
         if self.pagination_token is not None and self.filter is None:
-            raise ValueError(
+            raise PineconeValueError(
                 "The 'pagination_token' field is only valid together with 'filter' in "
                 "document fetch requests. Remove 'pagination_token', or replace 'ids' "
                 "with a 'filter' to page through matching documents."
             )
         has_ids = bool(self.ids)
         if has_ids and self.filter is not None:
-            raise ValueError(
+            raise PineconeValueError(
                 "The 'ids' and 'filter' fields are mutually exclusive in document fetch "
                 "requests. Provide 'ids' to fetch specific documents, or 'filter' to "
                 "fetch every document matching a metadata filter."
             )
         if not has_ids and self.filter is None:
-            raise ValueError(
+            raise PineconeValueError(
                 "No 'ids' or 'filter' provided in the document fetch request. Provide "
                 "at least one document ID in 'ids', or a metadata filter in 'filter'."
             )
@@ -317,7 +319,7 @@ class FetchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
         if self.limit is not None:
             _require_int("limit", self.limit)
         if self.limit is not None and not 1 <= self.limit <= _MAX_FETCH_LIMIT:
-            raise ValueError(
+            raise PineconeValueError(
                 f"'limit' must be between 1 and {_MAX_FETCH_LIMIT} (got {self.limit})."
             )
 
@@ -337,7 +339,7 @@ class DeleteDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
             with the others.
 
     Raises:
-        ValueError: If more than one selector is given, if none is, if ``filter`` is an
+        PineconeValueError: If more than one selector is given, if none is, if ``filter`` is an
             empty object, or if ``ids`` holds more IDs than one request accepts.
     """
 
@@ -349,21 +351,21 @@ class DeleteDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
         has_ids = bool(self.ids)
         wants_delete_all = bool(self.delete_all)
         if self.filter is not None and (has_ids or wants_delete_all):
-            raise ValueError(
+            raise PineconeValueError(
                 "The 'filter' field is mutually exclusive with 'ids' and 'delete_all' "
                 "in document delete requests. Provide exactly one of 'ids', 'filter', "
                 "or 'delete_all'."
             )
         if self.filter is None:
             if has_ids and wants_delete_all:
-                raise ValueError(
+                raise PineconeValueError(
                     "The 'ids' and 'delete_all' fields are mutually exclusive in "
                     "document delete requests. Provide 'ids' to delete specific "
                     "documents, or 'delete_all' to delete every document in the "
                     "namespace."
                 )
             if not has_ids and not wants_delete_all:
-                raise ValueError(
+                raise PineconeValueError(
                     "No 'ids', 'filter', or 'delete_all' provided in the document "
                     "delete request. Provide exactly one of them."
                 )
@@ -394,7 +396,7 @@ class UpdateDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
         remove_fields: Field names to delete from every document ``filter`` matches.
 
     Raises:
-        ValueError: If ``documents`` is combined with any by-filter field, if neither
+        PineconeValueError: If ``documents`` is combined with any by-filter field, if neither
             selector is given, if ``set_fields`` or ``remove_fields`` is given without a
             ``filter``, if a ``filter`` is given with nothing to change, if ``filter`` is
             an empty object, or if ``documents`` is empty or holds more patches than one
@@ -409,7 +411,7 @@ class UpdateDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
     def __post_init__(self) -> None:
         has_patch = bool(self.set_fields) or bool(self.remove_fields)
         if self.documents is not None and (self.filter is not None or has_patch):
-            raise ValueError(
+            raise PineconeValueError(
                 "The 'documents' field is mutually exclusive with the by-filter fields "
                 "('filter', 'set_fields', 'remove_fields') in document update requests. "
                 "Provide per-document patches in 'documents', or a 'filter' together "
@@ -417,13 +419,13 @@ class UpdateDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
             )
         if self.documents is None and self.filter is None:
             if has_patch:
-                raise ValueError(
+                raise PineconeValueError(
                     "The 'set_fields' and 'remove_fields' fields are only valid "
                     "together with 'filter' in document update requests. Add a "
                     "'filter' to select the documents to patch, or move the changes "
                     "into per-document patches in 'documents'."
                 )
-            raise ValueError(
+            raise PineconeValueError(
                 "No 'documents' or 'filter' provided in the document update request. "
                 "Provide per-document patches in 'documents', or a 'filter' together "
                 "with 'set_fields' and/or 'remove_fields'."
@@ -431,15 +433,15 @@ class UpdateDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
         if self.filter is not None:
             _validate_filter_not_empty(self.filter)
             if not has_patch:
-                raise ValueError(
+                raise PineconeValueError(
                     "A document update by 'filter' must change something. Provide "
                     "'set_fields' and/or 'remove_fields' alongside 'filter'."
                 )
         if self.documents is not None:
             if not self.documents:
-                raise ValueError("'documents' must contain at least one document update.")
+                raise PineconeValueError("'documents' must contain at least one document update.")
             if len(self.documents) > _MAX_DOCUMENTS_PER_REQUEST:
-                raise ValueError(
+                raise PineconeValueError(
                     f"Number of documents ({len(self.documents)}) exceeds the maximum "
                     f"limit of {_MAX_DOCUMENTS_PER_REQUEST} documents"
                 )
@@ -465,7 +467,7 @@ class ListDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
 
     Raises:
         TypeError: If ``limit`` is not an integer (a bool is not accepted).
-        ValueError: If ``prefix`` is too long or contains a non-ASCII character or NUL,
+        PineconeValueError: If ``prefix`` is too long or contains a non-ASCII character or NUL,
             or if ``limit`` is outside its accepted range.
     """
 
@@ -476,16 +478,18 @@ class ListDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
     def __post_init__(self) -> None:
         if self.prefix is not None:
             if len(self.prefix) > _MAX_PREFIX_LENGTH:
-                raise ValueError(
+                raise PineconeValueError(
                     f"'prefix' exceeds the maximum length of {_MAX_PREFIX_LENGTH} "
                     f"characters (got {len(self.prefix)})."
                 )
             if any(not ("\x01" <= char <= "\x7f") for char in self.prefix):
-                raise ValueError(
+                raise PineconeValueError(
                     "'prefix' must contain only ASCII characters in the range "
                     "\\x01-\\x7F (no NUL byte, no non-ASCII characters)."
                 )
         if self.limit is not None:
             _require_int("limit", self.limit)
         if self.limit is not None and not 1 <= self.limit <= _MAX_LIST_LIMIT:
-            raise ValueError(f"'limit' must be between 1 and {_MAX_LIST_LIMIT} (got {self.limit}).")
+            raise PineconeValueError(
+                f"'limit' must be between 1 and {_MAX_LIST_LIMIT} (got {self.limit})."
+            )

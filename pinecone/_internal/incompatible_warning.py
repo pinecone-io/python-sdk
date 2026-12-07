@@ -9,7 +9,7 @@ from collections.abc import Sized
 from typing import Any
 
 from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
-from pinecone.errors.exceptions import IncompatibleResourceWarning
+from pinecone.errors.exceptions import IncompatibleResourceWarning, PineconeValueError
 
 _PACKAGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + os.sep
 
@@ -38,7 +38,7 @@ def warn_incompatible(resource_type: str, incompatible: Sized) -> None:
     warning was shown still gets the exception, on every such list call.
     """
     if resource_type not in _RESOURCE_TYPES:
-        raise ValueError(f"unknown resource type {resource_type!r}")
+        raise PineconeValueError(f"unknown resource type {resource_type!r}")
     if not len(incompatible):
         return
     filters = tuple(warnings.filters)

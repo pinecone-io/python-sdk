@@ -19,6 +19,7 @@ from pinecone.errors.exceptions import (
     PaymentRequiredError,
     PineconeConnectionError,
     PineconeError,
+    PineconeRuntimeError,
     PineconeTimeoutError,
     PineconeTypeError,
     PineconeValueError,
@@ -59,6 +60,7 @@ _ERRORS = [
     PineconeConnectionError("connection refused"),
     PineconeValueError("dimension must be positive", "fields.your_vector"),
     PineconeTypeError("expected a list", "records[2].your_vector"),
+    PineconeRuntimeError("pandas is required for upsert_from_dataframe"),
     ResponseParsingError("could not decode", cause=KeyError("matches")),
 ]
 

@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from pinecone._internal.config import normalize_host
-from pinecone.errors.exceptions import PineconeValueError, ValidationError
+from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError, ValidationError
 from pinecone.models.vectors.search import SearchQuery
 from pinecone.models.vectors.vector import Vector
 
@@ -149,7 +149,7 @@ def _build_search_records_body(
     surface expects. ``method_name`` only names the caller in error messages.
 
     Raises:
-        :exc:`TypeError`: If ``query`` is passed alongside any of the flat
+        :exc:`PineconeTypeError`: If ``query`` is passed alongside any of the flat
             keyword arguments it replaces — the two forms are mutually
             exclusive — or if ``query`` is neither a :class:`SearchQuery` nor a
             mapping. The message names the arguments that conflicted.
@@ -176,13 +176,13 @@ def _build_search_records_body(
             if value is not None
         ]
         if conflicting:
-            raise TypeError(
+            raise PineconeTypeError(
                 f"{method_name}() received both 'query=' and {conflicting!r}. "
                 "Pass either the legacy 'query=SearchQuery(...)' form OR the new "
                 "flat keyword arguments, not both."
             )
         if not isinstance(query, (SearchQuery, Mapping)):
-            raise TypeError(
+            raise PineconeTypeError(
                 f"{method_name}() 'query=' must be a SearchQuery or Mapping, "
                 f"got {type(query).__name__}"
             )

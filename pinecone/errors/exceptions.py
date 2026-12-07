@@ -23,9 +23,10 @@ class PineconeError(Exception):
     when a particular failure needs its own recovery. ``message`` holds the
     text the SDK or the server produced.
 
-    Three subclasses also derive from a builtin — :class:`PineconeValueError`
+    Four subclasses also derive from a builtin — :class:`PineconeValueError`
     from :class:`ValueError`, :class:`PineconeTypeError` from
-    :class:`TypeError`, :class:`PineconeTimeoutError` from
+    :class:`TypeError`, :class:`PineconeRuntimeError` from
+    :class:`RuntimeError`, :class:`PineconeTimeoutError` from
     :class:`TimeoutError` — so an ``except ValueError`` already in your code
     catches those without importing anything from Pinecone.
 
@@ -917,6 +918,18 @@ class PineconeTypeError(PineconeError, TypeError):
             return self.message
         except Exception:
             return self.message if isinstance(self.message, str) else super().__str__()
+
+
+class PineconeRuntimeError(PineconeError, RuntimeError):
+    """An operation could not run in the SDK's current state.
+
+    For example, an optional dependency the method needs is not installed,
+    such as ``pandas`` for ``upsert_from_dataframe``, or a model object has no
+    client to send its request through. The message names the cause.
+
+    Also derives from :class:`RuntimeError`, so an ``except RuntimeError``
+    already in your code catches it.
+    """
 
 
 class ResponseParsingError(PineconeError):

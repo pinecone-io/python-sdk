@@ -27,7 +27,7 @@ from pinecone._internal.indexes_helpers import (
 )
 from pinecone._internal.keyword_only import keyword_only_methods, unexpected_keywords_error
 from pinecone._internal.validation import require_non_empty
-from pinecone.errors.exceptions import FailedPreconditionError, ValidationError
+from pinecone.errors.exceptions import FailedPreconditionError, PineconeTypeError, ValidationError
 from pinecone.models.indexes.list import IndexList
 
 if TYPE_CHECKING:
@@ -1536,13 +1536,13 @@ class Pinecone:
             host (str): Direct host URL of the index. Skips the describe call.
             **kwargs: Accepts the legacy ``pool_threads`` keyword, sizing the
                 connection pool used by the ``async_req=True`` thread pool. Any
-                other keyword raises ``TypeError``.
+                other keyword raises ``PineconeTypeError``.
 
         Returns:
             A sync :class:`Index` data-plane client.
 
         Raises:
-            :exc:`TypeError`: If a keyword other than ``pool_threads`` is passed.
+            :exc:`PineconeTypeError`: If a keyword other than ``pool_threads`` is passed.
             :exc:`PineconeValueError`: If neither ``name`` nor ``host`` is provided.
             :exc:`~pinecone.errors.NotFoundError`: If ``name`` is given but no
                 index with that name exists.
@@ -1556,7 +1556,7 @@ class Pinecone:
         """
         pool_threads = kwargs.pop("pool_threads", None)
         if kwargs:
-            raise TypeError(
+            raise PineconeTypeError(
                 f"Pinecone.Index() got unexpected keyword arguments: {sorted(kwargs)!r}"
             )
         return self.index(name=name, host=host, pool_threads=pool_threads)

@@ -17,6 +17,8 @@ import threading
 import time
 from collections import OrderedDict
 
+from pinecone.errors.exceptions import PineconeValueError
+
 logger = logging.getLogger(__name__)
 
 # Cap on the per-client _AdaptiveLimiter registry. Realistic Pinecone projects
@@ -40,7 +42,7 @@ class _AdaptiveLimiter:
 
     def __init__(self, ceiling: int) -> None:
         if ceiling < 1:
-            raise ValueError(f"ceiling must be >= 1, got {ceiling}")
+            raise PineconeValueError(f"ceiling must be >= 1, got {ceiling}")
         self._lock = threading.Lock()
         self._condition = threading.Condition(self._lock)
         self._ceiling = ceiling
@@ -136,7 +138,7 @@ class _AdaptiveLimiter:
         beyond what AIMD has earned — only the ceiling moves.
         """
         if ceiling < 1:
-            raise ValueError(f"ceiling must be >= 1, got {ceiling}")
+            raise PineconeValueError(f"ceiling must be >= 1, got {ceiling}")
         with self._condition:
             self._ceiling = ceiling
             if self._limit > ceiling:

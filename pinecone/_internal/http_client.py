@@ -39,6 +39,7 @@ from pinecone.errors.exceptions import (
     PaymentRequiredError,
     PineconeConnectionError,
     PineconeError,
+    PineconeRuntimeError,
     PineconeTimeoutError,
     PineconeTypeError,
     PineconeValueError,
@@ -727,7 +728,7 @@ class _RetryTransport(httpx.BaseTransport):
         if last_exc is not None:
             last_exc.request = request
             raise last_exc
-        raise RuntimeError("max_retries must be non-negative")
+        raise PineconeRuntimeError("max_retries must be non-negative")
 
     def close(self) -> None:
         self._transport.close()
@@ -806,7 +807,7 @@ class _AsyncRetryTransport(httpx.AsyncBaseTransport):
         if last_exc is not None:
             last_exc.request = request
             raise last_exc
-        raise RuntimeError("max_retries must be non-negative")
+        raise PineconeRuntimeError("max_retries must be non-negative")
 
     async def aclose(self) -> None:
         await self._transport.aclose()

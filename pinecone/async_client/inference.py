@@ -20,7 +20,7 @@ from pinecone._internal.validation import (
     require_rerank_top_n,
     require_vector_type_filter,
 )
-from pinecone.errors.exceptions import ValidationError
+from pinecone.errors.exceptions import PineconeTypeError, ValidationError
 from pinecone.models import enums as _enums
 
 if TYPE_CHECKING:
@@ -147,7 +147,7 @@ class AsyncModelResource:
             :exc:`PineconeValueError`: If *model* is empty, or if both *model*
                 and *model_name* are given.
             :exc:`PineconeTypeError`: If *model* is not a ``str``.
-            :exc:`TypeError`: If any keyword argument other than those above is
+            :exc:`PineconeTypeError`: If any keyword argument other than those above is
                 passed.
             :exc:`NotFoundError`: If no model of that name exists.
 
@@ -163,7 +163,7 @@ class AsyncModelResource:
         """
         model_name: str | None = kwargs.pop("model_name", None)
         if kwargs:
-            raise TypeError(f"get() got unexpected keyword arguments: {sorted(kwargs)!r}")
+            raise PineconeTypeError(f"get() got unexpected keyword arguments: {sorted(kwargs)!r}")
         if model is not None and model_name is not None:
             raise ValidationError("Provide either model= or model_name=, not both")
         effective: str = model or model_name or ""
@@ -611,7 +611,7 @@ class AsyncInference:
             :exc:`PineconeValueError`: If *model* is empty, or if both *model*
                 and *model_name* are given.
             :exc:`PineconeTypeError`: If *model* is not a ``str``.
-            :exc:`TypeError`: If any keyword argument other than those above is
+            :exc:`PineconeTypeError`: If any keyword argument other than those above is
                 passed.
             :exc:`NotFoundError`: If no model of that name exists.
 
@@ -634,7 +634,9 @@ class AsyncInference:
         """
         model_name: str | None = kwargs.pop("model_name", None)
         if kwargs:
-            raise TypeError(f"get_model() got unexpected keyword arguments: {sorted(kwargs)!r}")
+            raise PineconeTypeError(
+                f"get_model() got unexpected keyword arguments: {sorted(kwargs)!r}"
+            )
         if model is not None and model_name is not None:
             raise ValidationError("Provide either model= or model_name=, not both")
         effective: str = model or model_name or ""

@@ -212,7 +212,9 @@ class AsyncPinecone:
         if kwargs:
             raise unexpected_keywords_error("AsyncPinecone", AsyncPinecone.__init__, kwargs)
         if proxy_headers:
-            raise NotImplementedError("proxy_headers is not yet supported for the async client")
+            raise NotImplementedError(
+                "proxy_headers is not yet supported for the async client"
+            )  # raise-builtin: no Pinecone NotImplementedError subclass; new type may break callers
 
         self._limiter_registry = _AdaptiveLimiterRegistry()
         augmented_retry_config = replace(

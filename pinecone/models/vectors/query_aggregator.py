@@ -7,6 +7,7 @@ from typing import Any
 
 from msgspec import Struct, field
 
+from pinecone.errors.exceptions import PineconeValueError
 from pinecone.models._mixin import StructDictMixin
 from pinecone.models.vectors.responses import QueryResponse
 from pinecone.models.vectors.usage import Usage
@@ -93,7 +94,9 @@ class QueryResultsAggregator:
             Keyword-only.
 
     Raises:
-        ValueError: If *metric* is not one of the three, or *top_k* is below 1.
+        PineconeValueError: If *metric* is not one of the three.
+        QueryResultsAggregatorInvalidTopKError: If *top_k* is below 1. A
+            :exc:`ValueError` subclass.
 
     Examples:
         >>> from pinecone.models.vectors.query_aggregator import QueryResultsAggregator
@@ -129,7 +132,7 @@ class QueryResultsAggregator:
 
     def __init__(self, *, metric: str, top_k: int = 10) -> None:
         if metric not in _VALID_METRICS:
-            raise ValueError(
+            raise PineconeValueError(
                 f"Invalid metric {metric!r}. Must be one of: {', '.join(sorted(_VALID_METRICS))}"
             )
         if top_k < 1:
@@ -158,11 +161,11 @@ class QueryResultsAggregator:
             response (QueryResponse): What ``query`` returned for that namespace.
 
         Raises:
-            ValueError: If called after :meth:`get_results` — the merge is closed at that
+            PineconeValueError: If called after :meth:`get_results` — the merge is closed at that
                 point, so build a new aggregator instead.
         """
         if self._finalized:
-            raise ValueError("Cannot add results after get_results()")
+            raise PineconeValueError("Cannot add results after get_results()")
 
         if response.usage is not None:
             self._read_units += response.usage.read_units or 0
