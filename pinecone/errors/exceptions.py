@@ -691,14 +691,22 @@ class PayloadTooLargeError(ApiError):
 class RateLimitError(ApiError):
     """429 — the request was throttled.
 
-    The SDK retries ``429`` on its own, so one reaching your code means the
-    retry budget was already spent. Retrying immediately in a loop will not
-    get through; reduce the request rate, or raise the retry allowance.
+    Check ``reason`` first. ``MONTHLY_LIMIT_EXCEEDED`` means a monthly quota
+    is spent: no retry succeeds until it resets, so the SDK raises it on the
+    first response without retrying. Any other ``429``, including one whose
+    body names no reason, is retried with backoff under the client's retry
+    settings and raised once those retries run out, or at once if retries
+    are turned off or ``429`` is not in ``RetryConfig.retryable_status_codes``.
+    A ``429`` whose body cannot be read is retried the same way, but when no
+    retry is left it raises ``PineconeConnectionError`` instead, or
+    ``PineconeTimeoutError`` if reading the body timed out. Wait before
+    sending it again.
 
     ``retry_after`` is how long the server asked you to wait, in seconds. It
-    is parsed from the ``Retry-After`` response header when that header is
-    present and expressible as a non-negative number of seconds; an HTTP-date
-    value is not parsed, and leaves ``retry_after`` as ``None``.
+    is set only over REST, from a ``Retry-After`` response header holding a
+    non-negative number of seconds. It is ``None`` when that header is
+    absent, holds an HTTP date, or holds anything else, and always over gRPC,
+    so choose your own wait when it is ``None``.
 
     .. seealso::
        `Retries and resilience <https://sdk.pinecone.io/python/guides/retries.html>`__

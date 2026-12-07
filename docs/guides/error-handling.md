@@ -247,7 +247,8 @@ Whether an exception is worth a second attempt depends on its class, and for
 
 The SDK retries connection errors, timeouts, `429` and most `5xx` responses several times
 before raising, so reaching one of them means those retries were spent and an
-immediate re-call is unlikely to help. {doc}`/guides/retries` covers what the SDK
+immediate re-call is unlikely to help. A `429` whose `reason` is
+`MONTHLY_LIMIT_EXCEEDED` is the exception: it is raised on the first response. {doc}`/guides/retries` covers what the SDK
 tried and how long it waited.
 
 If you wrap a control-plane delete such as `pc.indexes.delete()` in your own retry

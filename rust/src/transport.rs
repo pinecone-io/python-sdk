@@ -360,6 +360,12 @@ fn status_error_info(
     }
 }
 
+/// Whether the status is a monthly-quota refusal, which no retry can clear
+/// before the quota resets.
+pub(crate) fn is_monthly_limit_exceeded(status: &tonic::Status) -> bool {
+    status_error_info(status).0.as_deref() == Some("MONTHLY_LIMIT_EXCEEDED")
+}
+
 /// Convert a `tonic::Status` into the appropriate Python SDK exception.
 ///
 /// Maps tonic status codes to the Pinecone Python exception hierarchy:
@@ -3027,6 +3033,66 @@ for _name in (
         expected.push(("request_id".to_string(), "'req-primary'".to_string()));
         expected.sort();
         assert_eq!(mapped.kwargs, expected);
+    }
+
+    #[tokio::test]
+    async fn monthly_limit_resource_exhausted_is_not_retried() {
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let config = crate::retry::RetryConfig {
+            max_retries: 3,
+            initial_backoff: std::time::Duration::from_millis(1),
+            max_backoff: std::time::Duration::from_millis(2),
+            ..Default::default()
+        };
+        let counter = calls.clone();
+        let result: Result<(), tonic::Status> = crate::retry::retry_on_transient(&config, || {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async {
+                Err(status_with_error_info(
+                    tonic::Code::ResourceExhausted,
+                    "monthly limit",
+                    Some(RpcErrorInfo {
+                        reason: "MONTHLY_LIMIT_EXCEEDED".to_string(),
+                        domain: "pinecone.io".to_string(),
+                        metadata: Default::default(),
+                    }),
+                    ERROR_INFO_TYPE_URL,
+                ))
+            }
+        })
+        .await;
+        assert!(result.is_err());
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn rate_limit_resource_exhausted_is_retried() {
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let config = crate::retry::RetryConfig {
+            max_retries: 2,
+            initial_backoff: std::time::Duration::from_millis(1),
+            max_backoff: std::time::Duration::from_millis(2),
+            ..Default::default()
+        };
+        let counter = calls.clone();
+        let result: Result<(), tonic::Status> = crate::retry::retry_on_transient(&config, || {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async {
+                Err(status_with_error_info(
+                    tonic::Code::ResourceExhausted,
+                    "slow down",
+                    Some(RpcErrorInfo {
+                        reason: "RATE_LIMIT_EXCEEDED".to_string(),
+                        domain: "pinecone.io".to_string(),
+                        metadata: Default::default(),
+                    }),
+                    ERROR_INFO_TYPE_URL,
+                ))
+            }
+        })
+        .await;
+        assert!(result.is_err());
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 3);
     }
 
     fn status_with_error_info(

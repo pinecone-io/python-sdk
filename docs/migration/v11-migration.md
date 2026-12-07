@@ -1099,6 +1099,15 @@ except NotFoundError as e:
 [API errors carry code, reason and details](v11-error-fields.md) covers `details`,
 `typed_details`, and `ErrorReason`.
 
+(v11-monthly-limit)=
+### A spent monthly quota isn't retried
+
+A 429 whose reason is `MONTHLY_LIMIT_EXCEEDED` raises `RateLimitError` on the
+first response, over REST and gRPC, and a bulk batch that failed with it has
+`BatchError.retryable` set to `False`. `10.x` retried it like any other 429 and
+marked the batch retryable, though no retry succeeds until the quota resets. Other
+429s are retried as before.
+
 (v11-grpc-error-classes)=
 ### gRPC errors raise the same classes as REST
 

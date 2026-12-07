@@ -110,8 +110,8 @@ integer.
 [Retries and Resilience](retries.md#transport-differences) compares the two transports.
 Where gRPC differs:
 
-**What it retries.** Three status codes: `UNAVAILABLE`, `RESOURCE_EXHAUSTED` and
-`ABORTED`. The set is fixed; `RetryConfig.retryable_status_codes` holds HTTP statuses and
+**What it retries.** Three status codes: `UNAVAILABLE`, `RESOURCE_EXHAUSTED` (except
+when its reason is `MONTHLY_LIMIT_EXCEEDED`) and `ABORTED`. The set is fixed; `RetryConfig.retryable_status_codes` holds HTTP statuses and
 does not apply here. The defaults are `max_retries=5` and `backoff_factor=0.1`. A
 `Pinecone()` created without `retry_config` does not pass REST's defaults to
 `GrpcIndex`; pass a `RetryConfig` to `Pinecone()` or `GrpcIndex()` and it applies.

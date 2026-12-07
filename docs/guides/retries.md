@@ -142,7 +142,10 @@ error. Data-plane REST calls keep their four attempts.
 
 ### Handling rate limits without retrying
 
-By default, 429 responses are retried automatically. To receive `RateLimitError` immediately from
+By default, 429 responses are retried automatically. The exception is a 429 whose `reason` is
+`MONTHLY_LIMIT_EXCEEDED`: a spent monthly quota does not clear until it resets, so the SDK raises
+`RateLimitError` for it at once, on every client and transport. Only a response that names that
+reason counts: a 429 whose body names no reason, or can't be read, is retried like any other. To receive `RateLimitError` immediately from
 control-plane calls instead, exclude 429 from the retryable set:
 
 ```python

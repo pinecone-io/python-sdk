@@ -21,6 +21,7 @@ from enum import Enum
 from typing import Any, NoReturn, TypeVar
 from urllib.parse import unquote, urlsplit
 
+import anyio
 import httpx
 import orjson
 
@@ -502,6 +503,26 @@ def _compute_retry_after_delay(
     return _compute_backoff(config, attempt, prev_delay)
 
 
+_MONTHLY_LIMIT_REASON = "MONTHLY_LIMIT_EXCEEDED"
+
+
+def _is_monthly_limit(response: httpx.Response) -> bool:
+    """Whether a buffered 429 says a monthly quota is spent.
+
+    No retry clears a monthly quota before it resets, so such a 429 is
+    returned to the caller at once instead of being retried. Only a body
+    that names the reason counts: an unparseable one is retried as before.
+    """
+    if response.status_code != 429:
+        return False
+    try:
+        body = orjson.loads(response.content)
+    except orjson.JSONDecodeError:
+        return False
+    reason, _ = _extract_reason_and_details(body)
+    return reason == _MONTHLY_LIMIT_REASON
+
+
 def _notify_throttle(
     config: RetryConfig, request: httpx.Request, response: httpx.Response | None = None
 ) -> None:
@@ -702,6 +723,15 @@ class _RetryTransport(httpx.BaseTransport):
                 if response.is_success:
                     budget.record_success()
                 return response
+            read_exc: httpx.HTTPError | None = None
+            if response.status_code == 429:
+                try:
+                    response.read()
+                except httpx.HTTPError as exc:
+                    read_exc = exc
+                else:
+                    if _is_monthly_limit(response):
+                        return response
             budget.record_failure()
             _notify_throttle(self._config, request, response)
             if (
@@ -724,6 +754,10 @@ class _RetryTransport(httpx.BaseTransport):
                 )
                 _retry_sleep(delay)
             else:
+                if read_exc is not None:
+                    response.close()
+                    read_exc.request = request
+                    raise read_exc
                 return response
         if last_exc is not None:
             last_exc.request = request
@@ -781,6 +815,21 @@ class _AsyncRetryTransport(httpx.AsyncBaseTransport):
                 if response.is_success:
                     budget.record_success()
                 return response
+            read_exc: httpx.HTTPError | None = None
+            if response.status_code == 429:
+                try:
+                    await response.aread()
+                except asyncio.CancelledError:
+                    # HTTPX has not received the response yet. Close it here
+                    # even when the caller's cancellation scope remains active.
+                    with anyio.CancelScope(shield=True), contextlib.suppress(Exception):
+                        await response.aclose()
+                    raise
+                except httpx.HTTPError as exc:
+                    read_exc = exc
+                else:
+                    if _is_monthly_limit(response):
+                        return response
             budget.record_failure()
             _notify_throttle(self._config, request, response)
             if (
@@ -803,6 +852,10 @@ class _AsyncRetryTransport(httpx.AsyncBaseTransport):
                 )
                 await _async_retry_sleep(delay)
             else:
+                if read_exc is not None:
+                    await response.aclose()
+                    read_exc.request = request
+                    raise read_exc
                 return response
         if last_exc is not None:
             last_exc.request = request

@@ -52,6 +52,8 @@ def is_retryable(error: BaseException) -> bool:
     if isinstance(error, (PineconeConnectionError, PineconeTimeoutError)):
         return True
     if isinstance(error, ApiError):
+        if getattr(error, "reason", None) == "MONTHLY_LIMIT_EXCEEDED":
+            return False
         if getattr(error, "code", None) in _RETRYABLE_ERROR_CODES:
             return True
         status = getattr(error, "status_code", None)

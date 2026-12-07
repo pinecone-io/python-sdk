@@ -135,3 +135,13 @@ def test_batch_result_serialization_includes_counters() -> None:
     assert "final_limit" in d
     assert "peak_inflight" in d
     assert d["final_limit"] == result.final_limit
+
+
+def test_a_monthly_limit_429_is_not_retryable() -> None:
+    error = ApiError(message="monthly", status_code=429, reason="MONTHLY_LIMIT_EXCEEDED")
+    assert is_retryable(error) is False
+
+
+def test_a_rate_limit_429_stays_retryable() -> None:
+    error = ApiError(message="slow down", status_code=429, reason="RATE_LIMIT_EXCEEDED")
+    assert is_retryable(error) is True

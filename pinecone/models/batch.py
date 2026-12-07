@@ -47,9 +47,9 @@ class BatchError(Struct, kw_only=True):
             and let the rest fall through, because new ones can appear in a
             minor release.
         retryable: Whether resending these items could plausibly work.
-            ``False`` marks a deterministic failure — a validation error, a
-            4xx rejection — that would fail identically every time. Filter on
-            it before any retry loop.
+            ``False`` marks a failure that a resend cannot fix soon — a
+            validation error, a 4xx rejection, or a ``429`` whose reason is
+            ``MONTHLY_LIMIT_EXCEEDED``. Filter on it before any retry loop.
     """
 
     batch_index: int
