@@ -901,6 +901,10 @@ class, `status_code`, and the server's error code instead.
   them: `[400 INVALID_ARGUMENT] message (reason: TOO_MANY_DOCUMENTS, details: {...})`.
   `repr(exc)` shows `code=` where `10.x` showed `error_code=`, and adds `reason=` and
   `details=` when they are set.
+- `update(filter={})` raises `filter must contain at least one condition, got {}.
+  The metadata filter matches every record, so the update was rejected.`, which opens
+  the way the server's own rejection does. `10.x` ended it with `Update with empty
+  metadata filter is not allowed`.
 
 (v11-open-import-error-mode)=
 ### An import `error_mode` this SDK doesn't list is sent

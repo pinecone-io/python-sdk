@@ -239,8 +239,10 @@ FETCH_BY_METADATA_LIMIT_MAX = 10_000
 DELETE_EMPTY_FILTER_MESSAGE = "Delete with empty metadata filter is not allowed"
 """``deleteVectors``' own wording for an empty filter, quoted in the client-side error."""
 
-UPDATE_EMPTY_FILTER_MESSAGE = "Update with empty metadata filter is not allowed"
-"""``updateVector``' own wording for an empty filter, quoted in the client-side error."""
+UPDATE_EMPTY_FILTER_MESSAGE = (
+    "The metadata filter matches every record, so the update was rejected."
+)
+"""The opening of ``updateVector``'s rejection of an empty filter, quoted client-side."""
 
 FETCH_BY_METADATA_EMPTY_FILTER_MESSAGE = "Empty filter provided for fetch by metadata request"
 """``fetch_by_metadata``' own wording for an empty filter, quoted in the client-side error."""
