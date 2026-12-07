@@ -17,6 +17,7 @@ import pytest
 import respx
 
 from pinecone._internal.config import PineconeConfig, RetryConfig
+from pinecone._internal.constants import DATA_PLANE_API_VERSION
 from pinecone._internal.http_client import (
     AsyncHTTPClient,
     HTTPClient,
@@ -234,7 +235,7 @@ def test_sync_unreadable_429_with_no_retry_left_raises_connection_error(
     config = PineconeConfig(
         api_key="k", host=_HOST, retry_config=RetryConfig(max_retries=max_retries)
     )
-    client = HTTPClient(config, api_version="2026-10")
+    client = HTTPClient(config, api_version=DATA_PLANE_API_VERSION)
     with respx.mock:
         route = respx.post(f"{_HOST}/documents/upsert").mock(side_effect=_broken_429)
         with pytest.raises(PineconeConnectionError) as exc_info:
@@ -252,7 +253,7 @@ async def test_async_unreadable_429_with_no_retry_left_raises_connection_error(
     config = PineconeConfig(
         api_key="k", host=_HOST, retry_config=RetryConfig(max_retries=max_retries)
     )
-    client = AsyncHTTPClient(config, api_version="2026-10")
+    client = AsyncHTTPClient(config, api_version=DATA_PLANE_API_VERSION)
     with respx.mock:
         route = respx.post(f"{_HOST}/documents/upsert").mock(side_effect=_async_broken_429)
         with pytest.raises(PineconeConnectionError) as exc_info:
@@ -276,7 +277,7 @@ class _AsyncTimeoutStream(httpx.AsyncByteStream):
 
 def test_sync_429_whose_body_times_out_raises_timeout_error_naming_the_host() -> None:
     config = PineconeConfig(api_key="k", host=_HOST, retry_config=RetryConfig(max_retries=0))
-    client = HTTPClient(config, api_version="2026-10")
+    client = HTTPClient(config, api_version=DATA_PLANE_API_VERSION)
     with respx.mock:
         respx.post(f"{_HOST}/documents/upsert").mock(
             side_effect=lambda request: httpx.Response(429, stream=_TimeoutStream())
@@ -289,7 +290,7 @@ def test_sync_429_whose_body_times_out_raises_timeout_error_naming_the_host() ->
 
 async def test_async_429_whose_body_times_out_raises_timeout_error_naming_the_host() -> None:
     config = PineconeConfig(api_key="k", host=_HOST, retry_config=RetryConfig(max_retries=0))
-    client = AsyncHTTPClient(config, api_version="2026-10")
+    client = AsyncHTTPClient(config, api_version=DATA_PLANE_API_VERSION)
     with respx.mock:
         respx.post(f"{_HOST}/documents/upsert").mock(
             side_effect=lambda request: httpx.Response(429, stream=_AsyncTimeoutStream())
