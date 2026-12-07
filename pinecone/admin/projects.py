@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import logging
 import time
+import warnings
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 from pinecone._internal.adapters.admin_adapter import AdminAdapter
+from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.validation import require_non_empty
 from pinecone.errors.exceptions import (
     ForbiddenError,
+    IncompatibleResourceWarning,
     NotFoundError,
     PineconeError,
     PineconeValueError,
@@ -23,6 +26,7 @@ if TYPE_CHECKING:
     from pinecone._client import Pinecone
     from pinecone._internal.http_client import HTTPClient
     from pinecone.admin.admin import Admin
+    from pinecone.models.incompatible import IncompatibleIndex
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +35,10 @@ def _project_backup_ids(pc: Pinecone) -> list[str]:
     """Collect the ids of every backup in the project, across every page.
 
     :meth:`~pinecone.client.backups.Backups.list` returns one page plus a
-    token rather than a paginator, so the caller walks the pages.
+    token rather than a paginator, so the caller walks the pages. Backups
+    this API version can't describe are listed in each page's
+    ``incompatible`` attribute rather than its items; they still block the
+    project delete, so their ids are collected too.
 
     The whole listing is read before any of it is deleted. The page token
     names a position in a live result set, so deleting while paging would
@@ -53,10 +60,12 @@ def _project_backup_ids(pc: Pinecone) -> list[str]:
     seen_tokens: set[str] = set()
     page = pc.backups.list()
     while True:
-        for backup in page:
-            if backup.backup_id not in seen_ids:
-                seen_ids.add(backup.backup_id)
-                backup_ids.append(backup.backup_id)
+        page_ids = [backup.backup_id for backup in page]
+        page_ids.extend(entry.backup_id for entry in page.incompatible)
+        for backup_id in page_ids:
+            if backup_id not in seen_ids:
+                seen_ids.add(backup_id)
+                backup_ids.append(backup_id)
         next_token = page.pagination.next if page.pagination else None
         if next_token is None:
             return backup_ids
@@ -70,6 +79,62 @@ def _project_backup_ids(pc: Pinecone) -> list[str]:
             return backup_ids
         seen_tokens.add(next_token)
         page = pc.backups.list(pagination_token=next_token)
+
+
+class _ProtectedIncompatibleIndexError(ForbiddenError):
+    """Deletion protection on an index this API version can't describe; retrying can't clear it."""
+
+
+def _delete_incompatible_index(pc: Pinecone, entry: IncompatibleIndex) -> None:
+    """Delete an index this API version can't describe, for project cleanup.
+
+    Deleting such an index works, and the delete waits for it to go the same
+    way as for any other index. Deletion protection is the exception: this API
+    version can't turn it off, so the refusal is re-raised naming the index and
+    the API version that can, or, when no public API version can describe the
+    index yet, saying so and pointing to Pinecone support.
+
+    Args:
+        pc: A client scoped to the project being cleaned up.
+        entry: The index, as :meth:`~pinecone.client.indexes.Indexes.list_incompatible`
+            lists it.
+    """
+    try:
+        logger.debug(
+            "Cleanup: deleting index %r, which this API version can't describe", entry.name
+        )
+        pc.indexes.delete(entry.name)
+    except NotFoundError:
+        logger.debug("Cleanup: index %r already deleted", entry.name)
+    except ForbiddenError as exc:
+        if entry.minimum_api_version:
+            remedy = (
+                "Turn deletion protection off with API version "
+                f"{entry.minimum_api_version} or later"
+            )
+        elif entry.preview_api_version:
+            remedy = (
+                "Turn deletion protection off with the early-access API version "
+                f"{entry.preview_api_version}"
+            )
+        else:
+            remedy = (
+                "No public API version can describe this index yet, so no SDK can turn "
+                "its deletion protection off. Contact Pinecone support to turn it off"
+            )
+        raise _ProtectedIncompatibleIndexError(
+            f"delete_with_cleanup could not delete index {entry.name!r} (server said: "
+            f"{exc.message}). API version {CONTROL_PLANE_API_VERSION} can't describe this "
+            f"index, so it can't turn its deletion protection off. {remedy}, then call "
+            "delete_with_cleanup again.",
+            status_code=exc.status_code,
+            body=exc.body,
+            reason=exc.reason,
+            headers=exc.headers,
+            code=exc.code,
+            request_id=exc.request_id,
+            details=exc.details,
+        ) from exc
 
 
 class Projects:
@@ -381,6 +446,12 @@ class Projects:
 
         This is the inner loop of the project-deletion-with-cleanup workflow.
 
+        The server refuses a project delete while any of these exist, whatever
+        API version created them, so resources this API version can't describe
+        are deleted too: they are left out of each listing and named in its
+        incompatible entries instead. The warning listing them would raise is
+        suppressed, since cleanup deletes them.
+
         Each deletion waits for the resource to actually disappear rather than
         just acknowledging the request, because a resource that is still
         winding down continues to block the project delete.
@@ -389,46 +460,60 @@ class Projects:
         handle race conditions where a resource is deleted between the list
         and delete calls.
 
-        Backups are the one listing here that does not follow its own pages,
-        so they are gathered by :func:`_project_backup_ids` first.
+        Assistants and backups are listed in full before any of them is
+        deleted, so a delete cannot shift a paged listing out from under its
+        next page. Backups are the one listing here that does not follow its
+        own pages, so they are gathered by :func:`_project_backup_ids`.
 
         Args:
             api_key: A Pinecone API key scoped to the target project.
+
+        Raises:
+            :exc:`~pinecone.errors.exceptions.ForbiddenError`: If an index this
+                API version can't describe has deletion protection on. The
+                message names the index and the API version that can turn
+                protection off, or, when no public API version can describe
+                the index yet, says to contact Pinecone support.
         """
         from pinecone._client import Pinecone
 
         pc = Pinecone(api_key=api_key)
         try:
-            # Delete all indexes
-            for index in pc.indexes.list():
-                try:
-                    logger.debug("Cleanup: deleting index %r", index.name)
-                    pc.indexes.delete(index.name)
-                except NotFoundError:
-                    logger.debug("Cleanup: index %r already deleted", index.name)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", IncompatibleResourceWarning)
 
-            # Delete all collections
-            for collection in pc.collections.list():
-                try:
-                    logger.debug("Cleanup: deleting collection %r", collection.name)
-                    pc.collections.delete(collection.name)
-                except NotFoundError:
-                    logger.debug("Cleanup: collection %r already deleted", collection.name)
+                for index in pc.indexes.list():
+                    try:
+                        logger.debug("Cleanup: deleting index %r", index.name)
+                        pc.indexes.delete(index.name)
+                    except NotFoundError:
+                        logger.debug("Cleanup: index %r already deleted", index.name)
 
-            for assistant in pc.assistants.list():
-                try:
-                    logger.debug("Cleanup: deleting assistant %r", assistant.name)
-                    pc.assistants.delete(name=assistant.name)
-                except NotFoundError:
-                    logger.debug("Cleanup: assistant %r already deleted", assistant.name)
+                for entry in pc.indexes.list_incompatible():
+                    _delete_incompatible_index(pc, entry)
 
-            # Delete all backups
-            for backup_id in _project_backup_ids(pc):
-                try:
-                    logger.debug("Cleanup: deleting backup %r", backup_id)
-                    pc.backups.delete(backup_id=backup_id)
-                except NotFoundError:
-                    logger.debug("Cleanup: backup %r already deleted", backup_id)
+                collection_names = [collection.name for collection in pc.collections.list()]
+                collection_names.extend(entry.name for entry in pc.collections.list_incompatible())
+                for name in collection_names:
+                    try:
+                        logger.debug("Cleanup: deleting collection %r", name)
+                        pc.collections.delete(name)
+                    except NotFoundError:
+                        logger.debug("Cleanup: collection %r already deleted", name)
+
+                for name in [assistant.name for assistant in pc.assistants.list()]:
+                    try:
+                        logger.debug("Cleanup: deleting assistant %r", name)
+                        pc.assistants.delete(name=name)
+                    except NotFoundError:
+                        logger.debug("Cleanup: assistant %r already deleted", name)
+
+                for backup_id in _project_backup_ids(pc):
+                    try:
+                        logger.debug("Cleanup: deleting backup %r", backup_id)
+                        pc.backups.delete(backup_id=backup_id)
+                    except NotFoundError:
+                        logger.debug("Cleanup: backup %r already deleted", backup_id)
         finally:
             pc.close()
 
@@ -443,9 +528,10 @@ class Projects:
 
         Destructive and unattended: it creates a temporary API key scoped to the project,
         uses that key to delete every index, collection, assistant, and backup in it,
-        deletes the temporary key, and finally deletes the project. Nothing is recoverable
-        afterwards. It also blocks for as long as the deletions take, retrying failed
-        cleanup passes up to *max_attempts* times with *retry_delay* seconds between them.
+        including ones this API version can't describe, deletes the temporary key, and
+        finally deletes the project. Nothing is recoverable afterwards. It also blocks for
+        as long as the deletions take, retrying failed cleanup passes up to *max_attempts*
+        times with *retry_delay* seconds between them.
 
         Creating that temporary key is the first thing it does, so a project whose API-key
         quota is already full cannot be cleaned up at all: the error names the quota and
@@ -473,7 +559,14 @@ class Projects:
                 empty or whitespace-only. Checked before anything is deleted.
             :exc:`~pinecone.errors.exceptions.ForbiddenError`: If the temporary API key
                 cannot be created, usually because of the project's API-key quota. Nothing is
-                deleted in this case, and the message says so and how to clear it.
+                deleted in this case, and the message says so and how to clear it. Also
+                raised if an index this API version can't describe has deletion protection
+                on. That fails fast: there is no retry and no wait, the temporary key is
+                still deleted, and the message names the index and the API version that can
+                turn protection off, or, when no public API version can describe the index
+                yet, says to contact Pinecone support. The pass stops at that index, so collections,
+                assistants and backups it had not reached yet remain, and the project is
+                not deleted.
             :exc:`~pinecone.errors.exceptions.FailedPreconditionError`: If the project is
                 still not empty when the final delete runs, because something was created
                 in it while cleanup ran or cleanup could not remove a resource. The error
@@ -536,6 +629,8 @@ class Projects:
                     self._cleanup_project_resources(api_key=temp_key.value)
                     last_error = None
                     break
+                except _ProtectedIncompatibleIndexError:
+                    raise
                 except Exception as exc:
                     last_error = exc
                     logger.warning(

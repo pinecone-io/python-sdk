@@ -25,8 +25,8 @@ CAPTURED: dict[str, Any] = {
         "environment": "local",
         "region": "us-east-1",
     },
-    "host": "bb-py-cp-cfm-lpya1.svc.local.pinecone.io",
-    "name": "bb-py-cp-cfm",
+    "host": "semantic-text-index-abc123.svc.example.invalid",
+    "name": "semantic-text-index",
     "read_capacity": {
         "mode": "OnDemand",
         "status": {"current_replicas": None, "current_shards": None, "state": "Ready"},
@@ -103,7 +103,7 @@ def _assert_reports_1024(index: IndexModel) -> None:
 def test_describe_and_list_report_the_captured_dimension(pc: Pinecone) -> None:
     _stub(CAPTURED)
 
-    _assert_reports_1024(pc.indexes.describe("bb-py-cp-cfm"))
+    _assert_reports_1024(pc.indexes.describe("semantic-text-index"))
     (listed,) = list(pc.indexes.list())
     _assert_reports_1024(listed)
     (legacy,) = pc.list_indexes()
@@ -116,7 +116,7 @@ async def test_async_describe_and_list_report_the_captured_dimension(
 ) -> None:
     _stub(CAPTURED)
 
-    _assert_reports_1024(await apc.indexes.describe("bb-py-cp-cfm"))
+    _assert_reports_1024(await apc.indexes.describe("semantic-text-index"))
     listed = [index async for index in apc.indexes.list()]
     assert len(listed) == 1
     _assert_reports_1024(listed[0])
@@ -143,7 +143,7 @@ def test_zero_null_or_absent_reads_as_no_dimension(wire: Any) -> None:
 async def test_async_describe_reads_a_sparse_model_zero_as_none(apc: AsyncPinecone) -> None:
     _stub(_with_dimension(0))
 
-    index = await apc.indexes.describe("bb-py-cp-cfm")
+    index = await apc.indexes.describe("semantic-text-index")
 
     assert index.embed is not None and index.embed.dimension is None
 
