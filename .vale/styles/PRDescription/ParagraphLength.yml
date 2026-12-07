@@ -1,0 +1,6 @@
+extends: occurrence
+message: "This paragraph has more than 4 sentences. Turn it into a bulleted list, one point per bullet."
+level: error
+scope: paragraph
+max: 4
+token: '[^\s.!?][^.!?]*?(?<!\b(?:e\.g|i\.e|etc|vs|approx|cf))[.!?]+(?=\s|$)'

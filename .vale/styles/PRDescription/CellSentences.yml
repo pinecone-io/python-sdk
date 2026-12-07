@@ -1,0 +1,6 @@
+extends: occurrence
+message: "This table cell has more than 2 sentences. Keep cells to a short phrase, and put the explanation in a bullet under the table."
+level: error
+scope: table.cell
+max: 2
+token: '[^\s.!?][^.!?]*?(?<!\b(?:e\.g|i\.e|etc|vs|approx|cf))[.!?]+(?=\s|$)'

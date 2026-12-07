@@ -1,0 +1,6 @@
+extends: occurrence
+message: "This table cell is over 30 words. Keep cells to a short phrase, and put the explanation in a bullet under the table."
+level: warning
+scope: table.cell
+max: 30
+token: '\b[\w'']+\b'

@@ -1,0 +1,7 @@
+extends: existence
+message: "Drop the '%s' at the end of this heading. A heading names a section; it isn't a sentence."
+level: error
+scope: heading
+nonword: true
+tokens:
+  - '[.:;!,](?=\s*$)'

@@ -1,0 +1,67 @@
+name: PR description prose
+
+# Lints the pull request description with Vale so it stays skimmable: bullets,
+# not walls of text. Rules: .vale/styles/PRDescription/README.md. Only
+# error-level alerts fail the check; warnings show in the log.
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+concurrency:
+  group: pr-prose-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pr-prose:
+    name: PR description prose (Vale)
+    # Dependabot writes its own descriptions.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      VALE_VERSION: "3.30.0"
+      VALE_SHA256: "7405d6da97dc2484650a96fefad003f844ff968def2d7a816e6953f001ab4819"
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+
+      - name: Install Vale
+        run: |
+          set -euo pipefail
+          tarball="vale_${VALE_VERSION}_Linux_64-bit.tar.gz"
+          curl -fsSL -o "${RUNNER_TEMP}/${tarball}" \
+            "https://github.com/vale-cli/vale/releases/download/v${VALE_VERSION}/${tarball}"
+          echo "${VALE_SHA256}  ${RUNNER_TEMP}/${tarball}" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/vale"
+          tar -xzf "${RUNNER_TEMP}/${tarball}" -C "${RUNNER_TEMP}/vale" vale
+          echo "${RUNNER_TEMP}/vale" >> "$GITHUB_PATH"
+
+      # A config that loads no rules would pass every description, so first
+      # prove the rules fire on a known wall of text.
+      - name: Check the rules still catch a wall of text
+        run: |
+          set -euo pipefail
+          status=0
+          vale --config .vale/pr-description.ini --minAlertLevel=error \
+            tests/unit/tooling/pr_descriptions/wall_of_text.md > /dev/null || status=$?
+          if [ "$status" -ne 1 ]; then
+            echo "::error::Vale exited $status on the wall-of-text fixture; expected 1 (alerts found)."
+            exit 1
+          fi
+
+      - name: Vale on the PR description
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          body="${RUNNER_TEMP}/pr-description.md"
+          printf '%s\n' "$PR_BODY" > "$body"
+          status=0
+          vale --config .vale/pr-description.ini --minAlertLevel=warning "$body" || status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::error::The PR description failed the prose check. Line numbers count from the top of the description. Fix each error, then edit the description; the check reruns on edit."
+          fi
+          exit "$status"
