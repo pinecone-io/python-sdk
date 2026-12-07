@@ -22,6 +22,7 @@ from pinecone._internal.http_client import (
     _RetryTransport,
 )
 from pinecone._internal.user_agent import build_user_agent
+from pinecone._internal.validation import RequestTimeout
 from pinecone.errors.exceptions import (
     ApiError,
     ResponseParsingError,
@@ -135,37 +136,27 @@ class _TokenRefreshingHTTPClient(HTTPClient):
                 raise
             return call()
 
-    def get(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
+    def get(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
         """Like :meth:`HTTPClient.get`, refreshing the token first if needed."""
         bound = super().get
         return self._with_refresh(lambda: bound(path, timeout=timeout, **kwargs))
 
-    def post(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
+    def post(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
         """Like :meth:`HTTPClient.post`, refreshing the token first if needed."""
         bound = super().post
         return self._with_refresh(lambda: bound(path, timeout=timeout, **kwargs))
 
-    def put(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
+    def put(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
         """Like :meth:`HTTPClient.put`, refreshing the token first if needed."""
         bound = super().put
         return self._with_refresh(lambda: bound(path, timeout=timeout, **kwargs))
 
-    def patch(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
+    def patch(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
         """Like :meth:`HTTPClient.patch`, refreshing the token first if needed."""
         bound = super().patch
         return self._with_refresh(lambda: bound(path, timeout=timeout, **kwargs))
 
-    def delete(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
+    def delete(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
         """Like :meth:`HTTPClient.delete`, refreshing the token first if needed."""
         bound = super().delete
         return self._with_refresh(lambda: bound(path, timeout=timeout, **kwargs))

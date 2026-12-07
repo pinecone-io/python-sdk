@@ -507,6 +507,32 @@ does. A dict that contains itself raises `PineconeValueError`, also as `upsert`
 does. `10.x` raised a bare `TypeError` naming neither the field nor the value, or
 a `RecursionError`. Both are still raised before anything is sent.
 
+**Per-call `timeout=` on REST.** A REST call now checks its `timeout=` before
+sending anything. A string or another value that isn't a real number raises
+`PineconeTypeError`. Zero, `False`, a negative number, or NaN raises
+`PineconeValueError`. `10.x` passed these to the HTTP library, which raised a plain
+`TypeError` or `ValueError`, or for zero or a negative number
+`PineconeConnectionError` or `PineconeTimeoutError`, which look retryable but can
+never succeed. An infinite timeout means no deadline, as an infinite client
+`timeout` does; in `10.x` a sync call given one raised `OverflowError`. Pass
+`None` to use the client's `timeout`. Everything else that worked in `10.x` still
+works: an `httpx.Timeout`, a `(connect, read, write, pool)` tuple, `True` (one
+second), and an `int` or `float`. Any other real number, such
+as a `Fraction`, is sent as a `float`; the sync client in `10.x` raised a plain
+`TypeError` for it.
+
+`GrpcIndex`'s gRPC methods check their per-call `timeout=` differently. A negative
+number, NaN, or infinity raises `PineconeValueError`. Zero is accepted, so the call
+fails with `PineconeTimeoutError`. A string or a tuple raises a plain `TypeError`.
+Its REST-backed methods (`upsert_records`, `search`, `search_records`) follow the
+REST rule above.
+
+```python
+index.documents.fetch(namespace="products", ids=["sku-1"], timeout="5")
+# PineconeTypeError: timeout must be a number of seconds, got str
+index.documents.fetch(namespace="products", ids=["sku-1"], timeout=5.0)
+```
+
 **NaN and infinity.** A NaN or infinite float anywhere in a REST request body raises
 `PineconeValueError` naming the field. `10.x` sent it as `null`, and the server
 dropped the field without an error.

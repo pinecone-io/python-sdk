@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import math
+import numbers
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any
+
+import httpx
 
 from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError, ValidationError
 from pinecone.models.enums import VectorType
@@ -503,3 +507,28 @@ def validate_timeout(name: str, value: float | None) -> None:
         return
     if not value > 0:
         raise PineconeValueError(f"{name} must be a positive number of seconds, got {value!r}")
+
+
+RequestTimeout = float | tuple[Any, ...] | httpx.Timeout | None
+
+
+def validate_request_timeout(value: object) -> RequestTimeout:
+    """Check a per-call REST ``timeout=`` and return the value to hand to httpx.
+
+    Unlike :func:`validate_timeout`, this refuses a non-number, which httpx would
+    otherwise meet with a builtin exception. An httpx-style tuple passes through
+    untouched, and any other real number is returned as a ``float``, so ``True``
+    is one second, ``False`` is refused like zero, and an integer too large for a
+    ``float`` keeps its sign as infinity.
+    """
+    if value is None or isinstance(value, (tuple, httpx.Timeout)):
+        return value
+    if not isinstance(value, numbers.Real):
+        raise PineconeTypeError(f"timeout must be a number of seconds, got {type(value).__name__}")
+    try:
+        seconds = float(value)
+    except OverflowError:
+        seconds = -math.inf if value < 0 else math.inf
+    if not seconds > 0:
+        raise PineconeValueError(f"timeout must be a positive number of seconds, got {value!r}")
+    return seconds

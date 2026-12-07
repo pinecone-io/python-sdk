@@ -28,6 +28,7 @@ from pinecone import __version__
 from pinecone._internal.config import PineconeConfig, RetryConfig
 from pinecone._internal.constants import API_VERSION_HEADER, DEFAULT_BASE_URL
 from pinecone._internal.user_agent import build_user_agent
+from pinecone._internal.validation import RequestTimeout, validate_request_timeout
 from pinecone.errors.exceptions import (
     ApiError,
     ConflictError,
@@ -1241,15 +1242,16 @@ class HTTPClient:
     def _build_url(self, path: str) -> str:
         return f"{self._client.base_url}{path}"
 
-    def get(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
+    def get(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
+        timeout = validate_request_timeout(timeout)
         if self._closed:
             raise _closed_client_error()
         path = _prepare_path(path)
         kwargs = _prepare_params(kwargs)
         _log_curl("GET", self._build_url(path), dict(self._headers), params=kwargs.get("params"))
-        effective_timeout = timeout if timeout is not None else self._default_timeout
+        effective_timeout = (
+            _no_deadline_if_infinite(timeout) if timeout is not None else self._default_timeout
+        )
         try:
             response = self._client.get(path, timeout=effective_timeout, **kwargs)
         except httpx.TransportError as exc:
@@ -1258,9 +1260,8 @@ class HTTPClient:
         _release_response_refs(response)
         return response
 
-    def post(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
+    def post(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
+        timeout = validate_request_timeout(timeout)
         if self._closed:
             raise _closed_client_error()
         path = _prepare_path(path)
@@ -1282,7 +1283,7 @@ class HTTPClient:
             if timeout is None:
                 extensions = self._default_timeout_extensions
             else:
-                extensions = {"timeout": httpx.Timeout(timeout).as_dict()}
+                extensions = {"timeout": httpx.Timeout(_no_deadline_if_infinite(timeout)).as_dict()}
             try:
                 url = self._url_cache.get(path)
                 if url is None:
@@ -1329,7 +1330,9 @@ class HTTPClient:
         _log_curl(
             "POST", self._build_url(path), merged_headers, body=body, params=kwargs.get("params")
         )
-        effective_timeout = timeout if timeout is not None else self._default_timeout
+        effective_timeout = (
+            _no_deadline_if_infinite(timeout) if timeout is not None else self._default_timeout
+        )
         try:
             request = self._client.build_request("POST", path, timeout=effective_timeout, **kwargs)
             response = self._client._transport.handle_request(request)
@@ -1345,9 +1348,8 @@ class HTTPClient:
         _release_response_refs(response)
         return response
 
-    def put(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
+    def put(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
+        timeout = validate_request_timeout(timeout)
         if self._closed:
             raise _closed_client_error()
         path = _prepare_path(path)
@@ -1357,7 +1359,9 @@ class HTTPClient:
         _log_curl(
             "PUT", self._build_url(path), merged_headers, body=body, params=kwargs.get("params")
         )
-        effective_timeout = timeout if timeout is not None else self._default_timeout
+        effective_timeout = (
+            _no_deadline_if_infinite(timeout) if timeout is not None else self._default_timeout
+        )
         try:
             response = self._client.put(path, timeout=effective_timeout, **kwargs)
         except httpx.TransportError as exc:
@@ -1366,9 +1370,8 @@ class HTTPClient:
         _release_response_refs(response)
         return response
 
-    def patch(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
+    def patch(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
+        timeout = validate_request_timeout(timeout)
         if self._closed:
             raise _closed_client_error()
         path = _prepare_path(path)
@@ -1378,7 +1381,9 @@ class HTTPClient:
         _log_curl(
             "PATCH", self._build_url(path), merged_headers, body=body, params=kwargs.get("params")
         )
-        effective_timeout = timeout if timeout is not None else self._default_timeout
+        effective_timeout = (
+            _no_deadline_if_infinite(timeout) if timeout is not None else self._default_timeout
+        )
         try:
             response = self._client.patch(path, timeout=effective_timeout, **kwargs)
         except httpx.TransportError as exc:
@@ -1387,15 +1392,16 @@ class HTTPClient:
         _release_response_refs(response)
         return response
 
-    def delete(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
+    def delete(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
+        timeout = validate_request_timeout(timeout)
         if self._closed:
             raise _closed_client_error()
         path = _prepare_path(path)
         kwargs = _prepare_params(kwargs)
         _log_curl("DELETE", self._build_url(path), dict(self._headers), params=kwargs.get("params"))
-        effective_timeout = timeout if timeout is not None else self._default_timeout
+        effective_timeout = (
+            _no_deadline_if_infinite(timeout) if timeout is not None else self._default_timeout
+        )
         try:
             response = self._client.delete(path, timeout=effective_timeout, **kwargs)
         except httpx.TransportError as exc:
@@ -1412,7 +1418,7 @@ class HTTPClient:
         *,
         content: bytes | None = None,
         headers: dict[str, str] | None = None,
-        timeout: float | None = None,
+        timeout: RequestTimeout = None,
     ) -> Generator[httpx.Response, None, None]:
         """Stream an HTTP response, wrapping transport errors as Pinecone exceptions.
 
@@ -1526,11 +1532,12 @@ class AsyncHTTPClient:
             self._loop = loop
         return self._client
 
-    async def get(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
+    async def get(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
+        timeout = validate_request_timeout(timeout)
         path = _prepare_path(path)
-        effective_timeout = timeout if timeout is not None else self._default_timeout
+        effective_timeout = (
+            _no_deadline_if_infinite(timeout) if timeout is not None else self._default_timeout
+        )
         try:
             response = await self._ensure_client().get(
                 path, timeout=effective_timeout, **_prepare_params(kwargs)
@@ -1542,10 +1549,13 @@ class AsyncHTTPClient:
         return response
 
     async def post(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
+        self, path: str, timeout: RequestTimeout = None, **kwargs: Any
     ) -> httpx.Response:
+        timeout = validate_request_timeout(timeout)
         path = _prepare_path(path)
-        effective_timeout = timeout if timeout is not None else self._default_timeout
+        effective_timeout = (
+            _no_deadline_if_infinite(timeout) if timeout is not None else self._default_timeout
+        )
         try:
             response = await self._ensure_client().post(
                 path, timeout=effective_timeout, **_prepare_params(_prepare_json_kwargs(kwargs))
@@ -1556,11 +1566,12 @@ class AsyncHTTPClient:
         _release_response_refs(response)
         return response
 
-    async def put(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
+    async def put(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
+        timeout = validate_request_timeout(timeout)
         path = _prepare_path(path)
-        effective_timeout = timeout if timeout is not None else self._default_timeout
+        effective_timeout = (
+            _no_deadline_if_infinite(timeout) if timeout is not None else self._default_timeout
+        )
         try:
             response = await self._ensure_client().put(
                 path, timeout=effective_timeout, **_prepare_params(_prepare_json_kwargs(kwargs))
@@ -1572,10 +1583,13 @@ class AsyncHTTPClient:
         return response
 
     async def patch(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
+        self, path: str, timeout: RequestTimeout = None, **kwargs: Any
     ) -> httpx.Response:
+        timeout = validate_request_timeout(timeout)
         path = _prepare_path(path)
-        effective_timeout = timeout if timeout is not None else self._default_timeout
+        effective_timeout = (
+            _no_deadline_if_infinite(timeout) if timeout is not None else self._default_timeout
+        )
         try:
             response = await self._ensure_client().patch(
                 path, timeout=effective_timeout, **_prepare_params(_prepare_json_kwargs(kwargs))
@@ -1587,10 +1601,13 @@ class AsyncHTTPClient:
         return response
 
     async def delete(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
+        self, path: str, timeout: RequestTimeout = None, **kwargs: Any
     ) -> httpx.Response:
+        timeout = validate_request_timeout(timeout)
         path = _prepare_path(path)
-        effective_timeout = timeout if timeout is not None else self._default_timeout
+        effective_timeout = (
+            _no_deadline_if_infinite(timeout) if timeout is not None else self._default_timeout
+        )
         try:
             response = await self._ensure_client().delete(
                 path, timeout=effective_timeout, **_prepare_params(kwargs)
@@ -1609,7 +1626,7 @@ class AsyncHTTPClient:
         *,
         content: bytes | None = None,
         headers: dict[str, str] | None = None,
-        timeout: float | None = None,
+        timeout: RequestTimeout = None,
     ) -> AsyncGenerator[httpx.Response, None]:
         """Stream an async HTTP response, wrapping transport errors as Pinecone exceptions.
 
