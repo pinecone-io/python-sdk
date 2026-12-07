@@ -15,7 +15,7 @@ clean:
 	rm -rf $(BUILDDIR)
 
 doctest:
-	$(SPHINXBUILD) -M doctest $(SOURCEDIR) $(BUILDDIR)
+	$(SPHINXBUILD) -M doctest $(SOURCEDIR) $(BUILDDIR) $(SPHINXOPTS)
 
 coverage:
 	$(SPHINXBUILD) -M coverage $(SOURCEDIR) $(BUILDDIR)
