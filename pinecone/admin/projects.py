@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import logging
 import time
 import warnings
@@ -310,10 +311,8 @@ class Projects:
                 project = admin.projects.describe_by_name(name="product-search")
                 print(project.id)
         """
-        require_non_empty("name", name)
         logger.info("Describing project by name %r", name)
-        projects = self.list()
-        matches = [p for p in projects if p.name == name]
+        matches = self._named(name)
         if len(matches) == 0:
             raise NotFoundError(message=f"No project found with name {name!r}")
         if len(matches) > 1:
@@ -323,6 +322,10 @@ class Projects:
         logger.debug("Found project %r by name %r", matches[0].id, name)
         return matches[0]
 
+    def _named(self, name: str) -> builtins.list[ProjectModel]:
+        require_non_empty("name", name)
+        return [p for p in self.list() if p.name == name]
+
     def exists(
         self,
         *,
@@ -331,12 +334,11 @@ class Projects:
     ) -> bool:
         """Check whether a project exists.
 
-        Pass exactly one of *project_id* or *name*. Only a definite "no such project"
-        gives ``False``; every other failure the lookup hits (no permission to read the
-        project, a connection problem, a server error) is currently reported as ``True``
-        as well, so treat a ``True`` as "not known to be absent" and do not use this as an
-        authorization check. Several projects sharing *name* also give ``True``, since
-        they all exist.
+        Pass exactly one of *project_id* or *name*. Several projects sharing *name*
+        give ``True``, since they all exist. A lookup that fails for any other
+        reason (no permission to read the project, a connection problem, a server
+        error) raises instead of answering, so ``True`` and ``False`` are both
+        definite.
 
         Args:
             project_id (str | None): The project's identifier, e.g. ``"proj-abc123"``.
@@ -348,7 +350,14 @@ class Projects:
 
         Raises:
             :exc:`~pinecone.errors.exceptions.PineconeValueError`: If both arguments are
-                given, or neither.
+                given, or neither, or the given one is empty or whitespace-only.
+            :exc:`~pinecone.errors.exceptions.ApiError`: If the lookup fails with any
+                HTTP error other than 404, such as
+                :exc:`~pinecone.errors.exceptions.ForbiddenError`.
+            :exc:`~pinecone.errors.exceptions.PineconeConnectionError`: If the request
+                could not reach the API.
+            :exc:`~pinecone.errors.exceptions.PineconeTimeoutError`: If the request
+                timed out.
 
         Examples:
             >>> admin.projects.exists(project_id="proj-abc123")
@@ -356,19 +365,15 @@ class Projects:
             >>> admin.projects.exists(name="archived-catalog")
             False
         """
-        if (project_id is None) == (name is None):
-            raise ValidationError("Exactly one of 'project_id' or 'name' must be provided")
-        try:
-            if project_id is not None:
+        if project_id is not None and name is None:
+            try:
                 self.describe(project_id=project_id)
-            elif name is not None:
-                self.describe_by_name(name=name)
-        except NotFoundError:
-            return False
-        except PineconeError:
-            # Multiple projects with same name — they exist
+            except NotFoundError:
+                return False
             return True
-        return True
+        if name is not None and project_id is None:
+            return bool(self._named(name))
+        raise ValidationError("Exactly one of 'project_id' or 'name' must be provided")
 
     def update(
         self,

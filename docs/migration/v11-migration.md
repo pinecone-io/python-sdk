@@ -875,6 +875,15 @@ failed.
 print(pc.index(host="HTTP://localhost:5081").host)  # http://localhost:5081
 ```
 
+(v11-projects-exists)=
+### `admin.projects.exists()` raises instead of guessing
+
+`10.x` returned `True` when the lookup failed for any reason other than a 404, so a
+403, a server error or a connection failure read as "the project exists". `11.0.0`
+raises that error. `True` and `False` now both mean what they say. An empty or
+whitespace-only `project_id` or `name`, which `10.x` also answered with `True`, now
+raises `PineconeValueError`.
+
 (v11-last-page-token)=
 ### The last page of a list has a `None` token
 
