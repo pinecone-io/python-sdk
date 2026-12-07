@@ -167,6 +167,12 @@ force-exclude = true
 select = ["E", "F", "I", "W", "UP", "B", "ASYNC", "S", "T20", "N", "C4", "SIM", "PERF", "RUF", "PT", "TID", "RET", "FURB"]
 ignore = ["ASYNC109", "SIM108", "PERF203", "RUF002"]
 
+[tool.ruff.lint.flake8-tidy-imports]
+# TID253: these load only when a caller opts in (optional extras, the Rust
+# extension, process pools), so `import pinecone` stays cheap and works without
+# them. Import inside the function that needs it, or under `if TYPE_CHECKING:`.
+banned-module-level-imports = ["pandas", "numpy", "pinecone._grpc", "tqdm", "multiprocessing"]
+
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "requests".msg = "Use httpx instead of requests"
 "pydantic".msg = "Use msgspec instead of pydantic"
@@ -196,6 +202,7 @@ required-imports = ["from __future__ import annotations"]
     "SIM105",   # try/except/pass — fine in test cleanup paths
     "PERF401",  # list-comprehension perf doesn't matter in tests
     "ASYNC240", # os.path in async functions — fine in tests; not real async I/O
+    "TID253",   # module-level import budget is for the library, not its tests
 ]
 "docs/**" = ["E501"]
 "scripts/**" = [
@@ -223,6 +230,7 @@ markers = [
     "smoke: end-to-end smoke tests that hit a real Pinecone backend (see tests/smoke/README.md)",
     "integration: real-API integration tests against a live Pinecone backend",
     "api_op(op_id): conformance claim for a 2026-10 API operation (see tests/unit/conformance/README.md)",
+    "allow_network(reason): lift the unit-suite network guard for one test (see tests/unit/conftest.py)",
     "tracked_gap(field): a conformance claim expected to fail until the model carries a field the 2026-10 response requires (see tests/unit/conformance/README.md)",
 ]
 

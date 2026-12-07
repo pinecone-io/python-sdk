@@ -14,7 +14,13 @@ import orjson
 from pinecone import __version__
 from pinecone._internal.adapters._decode import decode_response
 from pinecone._internal.config import PineconeConfig, normalize_host, validate_proxy_url
-from pinecone._internal.constants import ADMIN_API_VERSION, API_VERSION_HEADER, DEFAULT_BASE_URL
+from pinecone._internal.constants import (
+    ADMIN_API_VERSION,
+    ADMIN_OAUTH_AUDIENCE,
+    ADMIN_OAUTH_URL,
+    API_VERSION_HEADER,
+    DEFAULT_BASE_URL,
+)
 from pinecone._internal.http_client import (
     HTTPClient,
     _build_socket_options,
@@ -42,8 +48,8 @@ if TYPE_CHECKING:
     from pinecone.admin.service_accounts import ServiceAccounts
     from pinecone.admin.users import Users
 
-_OAUTH_URL: str = "https://login.pinecone.io/oauth/token"
-_OAUTH_AUDIENCE: str = "https://api.pinecone.io/"
+_OAUTH_URL: str = ADMIN_OAUTH_URL
+_OAUTH_AUDIENCE: str = ADMIN_OAUTH_AUDIENCE
 _TOKEN_REFRESH_MARGIN_SECONDS: float = 300.0
 
 

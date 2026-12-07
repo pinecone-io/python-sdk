@@ -42,12 +42,12 @@ uv run --no-sync ruff format --check        # add file paths to scope; drop --ch
 uv run --no-sync mypy --strict pinecone/ tests/
 uv lock --check
 uv run --no-sync python scripts/generate_init_stub.py --check   # prints nothing when in sync
-./scripts/check_scheme_prepend.sh
+uv run --no-sync pytest tests/unit/tooling/test_hosts_and_schemes.py -q
 ```
 
 - To iterate, run mypy on just the touched files. Run the full command before you claim success; it takes seconds with a warm cache.
 - If the stub check fails, run `uv run --no-sync python scripts/generate_init_stub.py` and commit `pinecone/__init__.pyi`. Fix lock drift with `uv lock`.
-- CI does not run `check_scheme_prepend.sh`, but it guards host handling: only `normalize_host()` may build an `https://` URL.
+- The `url-scheme` and `pinecone-host` rules run in the unit suite: only `normalize_host()` may add a URL scheme, and only `pinecone/_internal/constants.py` may name a `*.pinecone.io` host.
 
 ## 2. Targeted unit tests
 

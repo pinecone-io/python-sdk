@@ -15,11 +15,12 @@ import os
 from typing import Any
 
 from pinecone._internal.config import _parse_additional_headers_env
+from pinecone._internal.constants import DEFAULT_BASE_URL
 from pinecone.config.config import Config
 
 __all__ = ["PineconeConfig"]
 
-_DEFAULT_HOST = "https://api.pinecone.io"
+_DEFAULT_HOST = DEFAULT_BASE_URL
 
 _VALID_CONFIG_FIELDS = frozenset(Config._fields)
 
