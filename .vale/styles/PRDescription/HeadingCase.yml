@@ -1,8 +1,0 @@
-extends: capitalization
-message: "Use sentence case in this heading: '%s'. Capitalize only the first word and proper nouns."
-level: warning
-scope: heading
-match: $sentence
-# "Testing / Evidence" is a required section name in the PR format check.
-exceptions:
-  - Evidence

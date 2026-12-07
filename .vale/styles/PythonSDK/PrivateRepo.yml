@@ -1,0 +1,6 @@
+extends: existence
+message: "'%s' is a private Pinecone repository. Describe what the SDK does instead."
+level: warning
+ignorecase: true
+tokens:
+  - 'pinecone-db'

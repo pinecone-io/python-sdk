@@ -1,6 +1,0 @@
-extends: occurrence
-message: "This sentence is over 50 words. Split it, or turn its parts into a bulleted list."
-level: error
-scope: sentence
-max: 50
-token: '\b[\w'']+\b'

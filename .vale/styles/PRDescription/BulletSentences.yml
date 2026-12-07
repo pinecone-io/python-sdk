@@ -1,6 +1,0 @@
-extends: occurrence
-message: "This bullet has more than 3 sentences. Split it into several bullets, or nest the details under it."
-level: warning
-scope: list
-max: 3
-token: '[^\s.!?][^.!?]*?(?<!\b(?:e\.g|i\.e|etc|vs|approx|cf))[.!?]+(?=\s|$)'

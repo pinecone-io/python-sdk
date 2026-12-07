@@ -1,6 +1,0 @@
-extends: occurrence
-message: "This table cell is over 40 words. Keep cells to a short phrase, and put the explanation in a bullet under the table."
-level: error
-scope: table.cell
-max: 40
-token: '\b[\w'']+\b'

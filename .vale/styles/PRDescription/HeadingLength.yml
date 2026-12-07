@@ -1,6 +1,0 @@
-extends: occurrence
-message: "This heading is over 8 words. Shorten it to a few words that name the section."
-level: error
-scope: heading
-max: 8
-token: '\b[\w'']+\b'

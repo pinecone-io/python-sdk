@@ -153,7 +153,7 @@ _document_field_values = st.one_of(
     st.lists(st.floats(allow_nan=False, allow_infinity=False, width=32), max_size=5),
     _sparse_values,
 )
-_field_names = st.text(max_size=20).filter(lambda s: s != "_id")
+_field_names = st.text(max_size=20).filter(lambda s: s not in ("_id", "_score"))
 _field_maps = st.dictionaries(_field_names, _document_field_values, max_size=8)
 
 

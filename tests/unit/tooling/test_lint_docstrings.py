@@ -20,6 +20,12 @@ sys.modules["lint_docstrings"] = mod
 _spec.loader.exec_module(mod)
 
 
+needs_vale = pytest.mark.skipif(
+    shutil.which("vale") is None or not (mod.REPO_ROOT / ".vale" / "styles" / "SDKDocs").is_dir(),
+    reason="needs vale and the shared styles: run `vale sync`",
+)
+
+
 def _write(root: Path, rel: str, body: str) -> Path:
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -138,7 +144,7 @@ def test_allow_comment_names_rules(tmp_path: Path) -> None:
         tmp_path,
         "pinecone/m.py",
         '''
-        # docs-lint: allow ServerLimits, Pinecone.Backend
+        # docs-lint: allow ServerLimits, SDKDocs.Backend
         @staticmethod
         def f():
             """Doc."""
@@ -152,8 +158,8 @@ def test_allow_comment_names_rules(tmp_path: Path) -> None:
     )
     assert extracted is not None
     f, g, h = extracted.segments
-    assert f.allowed == {"Pinecone.ServerLimits", "Pinecone.Backend"}
-    assert g.allowed == {"Pinecone.StatusNumber"}
+    assert f.allowed == {"ServerLimits", "SDKDocs.Backend"}
+    assert g.allowed == {"StatusNumber"}
     assert h.allowed == frozenset()
 
 
@@ -181,14 +187,14 @@ def test_map_alerts_reports_source_position_and_honors_allow(tmp_path: Path) -> 
             {
                 "Line": f_seg.out_line + 2,
                 "Span": [1, 20],
-                "Check": "Pinecone.ServerLimits",
+                "Check": "SDKDocs.ServerLimits",
                 "Severity": "error",
                 "Message": "m",
             },
             {
                 "Line": g_seg.out_line,
                 "Span": [1, 20],
-                "Check": "Pinecone.ServerLimits",
+                "Check": "SDKDocs.ServerLimits",
                 "Severity": "error",
                 "Message": "m",
             },
@@ -208,7 +214,7 @@ def test_generated_code_is_skipped() -> None:
     assert not any("core/openapi" in str(p) for p in files)
 
 
-@pytest.mark.skipif(shutil.which("vale") is None, reason="vale not installed")
+@needs_vale
 def test_end_to_end_flags_a_server_limit(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -231,7 +237,7 @@ def test_end_to_end_flags_a_server_limit(
     target.write_text(extracted.text, encoding="utf-8")
     alerts = mod.map_alerts(mod.run_vale(out_dir, "error"), {str(target.resolve()): extracted})
     found = {(a.line, a.check) for a in alerts}
-    assert (4, "Pinecone.ServerLimits") in found
+    assert (4, "SDKDocs.ServerLimits") in found
 
 
 @pytest.mark.parametrize(
@@ -261,7 +267,7 @@ def test_vale_failure_exits_2(
     assert "vale stderr" in capsys.readouterr().err
 
 
-@pytest.mark.skipif(shutil.which("vale") is None, reason="vale not installed")
+@needs_vale
 def test_real_vale_runtime_error_exits_2(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -317,7 +323,7 @@ def test_shape_alert_falls_back_to_docstring_start(tmp_path: Path) -> None:
     sentence_file = next(p for p in files if "/sentence/" in p)
     base = {
         "Span": [1, 4],
-        "Check": "Pinecone.SentenceLength",
+        "Check": "SDKProse.SentenceLength",
         "Severity": "warning",
         "Message": "m",
     }
@@ -331,7 +337,7 @@ def test_shape_alert_falls_back_to_docstring_start(tmp_path: Path) -> None:
     assert [a.line for a in masked] == [2]
 
 
-@pytest.mark.skipif(shutil.which("vale") is None, reason="vale not installed")
+@needs_vale
 def test_end_to_end_paragraph_length_skips_field_sections(tmp_path: Path) -> None:
     src = _write(
         tmp_path,
@@ -352,8 +358,8 @@ def test_end_to_end_paragraph_length_skips_field_sections(tmp_path: Path) -> Non
     files = mod.write_segments({str(src): extracted}, tmp_path / "out")
     alerts = mod.map_shape_alerts(
         mod.run_vale(
-            tmp_path / "out" / "paragraph", "warning", '.Name == "Pinecone.ParagraphLength"'
+            tmp_path / "out" / "paragraph", "warning", '.Name == "SDKProse.ParagraphLength"'
         ),
         files,
     )
-    assert [(a.line, a.check) for a in alerts] == [(4, "Pinecone.ParagraphLength")]
+    assert [(a.line, a.check) for a in alerts] == [(4, "SDKProse.ParagraphLength")]

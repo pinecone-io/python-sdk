@@ -57,8 +57,10 @@ jobs:
   # ---------------------------------------------------------------------------
   # Prose lint (Vale)
   #
-  # Rules and why each exists: .vale/styles/Pinecone/README.md. Only
-  # error-level alerts fail the job; warnings are printed for the reviewer.
+  # The shared SDKProse and SDKDocs styles come from pinecone-io/sdk-styleguide,
+  # pinned by commit in .vale.ini and synced below; repo-only rules are in
+  # .vale/styles/PythonSDK/README.md. Only error-level alerts fail the job;
+  # warnings are printed for the reviewer.
   # Vale is a single Go binary, pinned by version and SHA-256 (the value in the
   # release's vale_<version>_checksums.txt). To bump it, change both.
   # ---------------------------------------------------------------------------
@@ -82,6 +84,9 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/vale"
           tar -xzf "${RUNNER_TEMP}/${tarball}" -C "${RUNNER_TEMP}/vale" vale
           echo "${RUNNER_TEMP}/vale" >> "$GITHUB_PATH"
+
+      - name: Download the pinned Vale styles
+        run: vale sync
 
       - name: Vale on docs/ and README.md
         run: vale --minAlertLevel=warning README.md docs

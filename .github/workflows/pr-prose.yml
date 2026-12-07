@@ -1,8 +1,9 @@
 name: PR description prose
 
 # Lints the pull request description with Vale so it stays skimmable: bullets,
-# not walls of text. Rules: .vale/styles/PRDescription/README.md. Only
-# error-level alerts fail the check; warnings show in the log.
+# not walls of text. The SDKProse and SDKPullRequest styles come from
+# pinecone-io/sdk-styleguide, pinned by commit in .vale/pr-description.ini.
+# Only error-level alerts fail the check; warnings show in the log.
 
 on:
   pull_request:
@@ -38,6 +39,9 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/vale"
           tar -xzf "${RUNNER_TEMP}/${tarball}" -C "${RUNNER_TEMP}/vale" vale
           echo "${RUNNER_TEMP}/vale" >> "$GITHUB_PATH"
+
+      - name: Download the pinned Vale styles
+        run: vale --config .vale/pr-description.ini sync
 
       # A config that loads no rules would pass every description, so first
       # prove the rules fire on a known wall of text.

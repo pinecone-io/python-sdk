@@ -2,8 +2,8 @@
 """Run Vale over the public docstrings in ``pinecone/``.
 
 Vale lints prose files, not Python, so this extracts each public docstring into
-one reStructuredText file per module, runs Vale over those files with the repo's
-``.vale.ini``, and reports every alert at its ``file:line:col`` in the source.
+one reStructuredText file per module, runs Vale over those files with
+``.vale/doc-comments.ini``, and reports every alert at its ``file:line:col`` in the source.
 
 Public means a module, class, function or method whose own name has no leading
 underscore (``__init__`` counts as public), reached only through public
@@ -13,11 +13,12 @@ from it through ``_LAZY_IMPORTS`` count. ``pinecone/core/openapi/`` is generated
 and skipped.
 
 To silence a rule for one docstring, put ``# docs-lint: allow ServerLimits`` (a
-comma-separated list of rule names, with or without the ``Pinecone.`` prefix) on
+comma-separated list of rule names, with or without a style prefix such as ``SDKDocs.``) on
 the ``def`` or ``class`` line, a decorator line, or the line directly above them.
 
-Needs ``vale`` on PATH and nothing outside the standard library. Exits 1 if any error-level
-alert remains, 2 if Vale could not run.
+Needs ``vale`` on PATH, the shared styles downloaded by ``vale sync``, and nothing
+outside the standard library. Exits 1 if any error-level alert remains, 2 if Vale
+could not run.
 """
 
 from __future__ import annotations
@@ -38,7 +39,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = REPO_ROOT / "pinecone"
 GENERATED = (PACKAGE / "core" / "openapi",)
-DEFAULT_STYLE = "Pinecone"
+CONFIG = REPO_ROOT / ".vale" / "doc-comments.ini"
 
 # Lines under these headers are field descriptions or examples, not prose paragraphs.
 _SECTION = re.compile(
@@ -49,8 +50,8 @@ _SECTION = re.compile(
 # Vale can't place these alerts precisely in a multi-docstring .rst file: a
 # match that contains inline code is masked and falls back to line 1. They run
 # on one file per docstring instead, so each alert lands in the right docstring.
-PARAGRAPH_RULE = "Pinecone.ParagraphLength"
-SENTENCE_RULE = "Pinecone.SentenceLength"
+PARAGRAPH_RULE = "SDKProse.ParagraphLength"
+SENTENCE_RULE = "SDKProse.SentenceLength"
 SHAPE_RULES = (PARAGRAPH_RULE, SENTENCE_RULE)
 
 _ALLOW = re.compile(r"#\s*docs-lint:\s*allow\s+([\w.,\s]+)")
@@ -117,8 +118,13 @@ def _allowed_rules(src_lines: list[str], first: int, last: int) -> frozenset[str
         if match:
             for name in re.split(r"[,\s]+", match.group(1).strip()):
                 if name:
-                    rules.add(name if "." in name else f"{DEFAULT_STYLE}.{name}")
+                    rules.add(name)
     return frozenset(rules)
+
+
+def _is_allowed(check: str, allowed: frozenset[str]) -> bool:
+    """Whether an allow comment names ``check``, as ``Style.Rule`` or as ``Rule``."""
+    return check in allowed or check.rsplit(".", 1)[-1] in allowed
 
 
 def _docstring_node(body: list[ast.stmt]) -> ast.Constant | None:
@@ -284,7 +290,7 @@ def map_alerts(
                 continue
             check = str(item["Check"])
             offset = line - seg.out_line
-            if check in seg.allowed:
+            if _is_allowed(check, seg.allowed):
                 continue
             src_col = col + (seg.first_col if offset == 0 else seg.indent)
             alerts.append(
@@ -365,7 +371,7 @@ def map_shape_alerts(
         lines = _segment_lines(extracted, seg)
         for item in items:
             check = str(item["Check"])
-            if check in seg.allowed:
+            if _is_allowed(check, seg.allowed):
                 continue
             offset = int(item["Line"]) - 1  # type: ignore[call-overload]
             span = item.get("Span") or [1, 1]
@@ -392,7 +398,7 @@ def run_vale(
 ) -> dict[str, list[dict[str, object]]]:
     cmd = [
         "vale",
-        f"--config={REPO_ROOT / '.vale.ini'}",
+        f"--config={CONFIG}",
         "--output=JSON",
         f"--minAlertLevel={min_level}",
     ]

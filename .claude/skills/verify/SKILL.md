@@ -64,6 +64,7 @@ Test file names often don't say what they cover, so search by symbol. Some `docs
 Run these when you changed docstrings, `docs/`, `README.md`, or public API names.
 
 ```bash
+vale sync                                       # once: download the pinned shared styles
 vale --minAlertLevel=warning README.md docs     # scope: list the changed .md/.rst files
 python3 scripts/lint_docstrings.py              # scope: list the changed pinecone/*.py files
 make -C docs doctest SPHINXBUILD="uv run --no-sync sphinx-build"

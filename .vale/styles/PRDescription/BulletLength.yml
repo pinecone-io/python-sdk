@@ -1,6 +1,0 @@
-extends: occurrence
-message: "This bullet is over 100 words. Split it into several bullets, or nest the details under it."
-level: error
-scope: list
-max: 100
-token: '\b[\w'']+\b'

@@ -1,6 +1,0 @@
-extends: existence
-message: "Don't name an API version date ('%s') in prose. Callers pick an SDK version; put API dates in the migration guide."
-level: warning
-ignorecase: false
-tokens:
-  - '20\d\d-(01|04|07|10)'

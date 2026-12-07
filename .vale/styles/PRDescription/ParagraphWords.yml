@@ -1,6 +1,0 @@
-extends: occurrence
-message: "This paragraph is over 100 words. Turn it into a bulleted list, one point per bullet."
-level: error
-scope: paragraph
-max: 100
-token: '\b[\w'']+\b'
