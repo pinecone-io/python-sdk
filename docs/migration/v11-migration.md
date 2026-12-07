@@ -1143,6 +1143,13 @@ retryable, because resending the same batch doesn't fix them. Over REST, a
 data-plane `ABORTED` (409) or `CANCELLED` (499) batch is now retryable, as it is
 over gRPC.
 
+### A gRPC error status on a 2xx response raises
+
+A 2xx response that carries a non-zero `grpc-status` header now raises. `10.x`
+returned normally, so a call that ignores the response body, such as `delete`,
+reported nothing. `11.0.0` raises the class REST raises for the matching HTTP
+status, such as `ServiceError` with `status_code` 501 and `code` `"UNIMPLEMENTED"`.
+
 (v11-deprecated)=
 ## Deprecated in V11
 

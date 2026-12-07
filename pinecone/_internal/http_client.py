@@ -19,7 +19,7 @@ from collections import OrderedDict
 from collections.abc import AsyncGenerator, Generator, Mapping, Sequence
 from enum import Enum
 from typing import Any, NoReturn, TypeVar
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import httpx
 import orjson
@@ -869,6 +869,46 @@ def _rpc_status_code_name(code: Any, status: Any) -> str | None:
     return "UNKNOWN"
 
 
+# The HTTP status a gateway gives each gRPC code when it transcodes a gRPC
+# error to HTTP (Envoy's mapping), indexed by the numeric code.
+_GRPC_CODE_HTTP_STATUS = (
+    200,
+    499,
+    500,
+    400,
+    504,
+    404,
+    409,
+    403,
+    429,
+    400,
+    409,
+    400,
+    501,
+    500,
+    503,
+    500,
+    401,
+)
+
+
+def _grpc_error_code(headers: httpx.Headers) -> int | None:
+    """The non-zero ``grpc-status`` header of an HTTP response, or ``None``.
+
+    The data plane answers a request it cannot transcode (an unknown path, or a
+    method the route does not take) with HTTP 200, an empty body and the gRPC
+    error in this header. Read as HTTP alone, that is a success.
+    """
+    raw = headers.get("grpc-status")
+    if not isinstance(raw, str):
+        return None
+    try:
+        code = int(raw.strip())
+    except ValueError:
+        return None
+    return code if code != 0 else None
+
+
 def _extract_message_and_error_code(body: Any, response: httpx.Response) -> tuple[str, str | None]:
     try:
         error_code: str | None = None
@@ -946,7 +986,8 @@ def _extract_request_id(headers: httpx.Headers | dict[str, str]) -> str | None:
 
 
 def _raise_for_status(response: httpx.Response) -> None:
-    if response.is_success:
+    grpc_code = _grpc_error_code(response.headers) if response.is_success else None
+    if response.is_success and grpc_code is None:
         return
 
     body: Any = None
@@ -966,6 +1007,18 @@ def _raise_for_status(response: httpx.Response) -> None:
         if isinstance(body, dict) and "error" not in body
         else None
     )
+    if grpc_code is not None:
+        code = rpc_code = _rpc_status_code_name(grpc_code, status=None)
+        status = (
+            _GRPC_CODE_HTTP_STATUS[grpc_code]
+            if 0 < grpc_code < len(_GRPC_CODE_HTTP_STATUS)
+            else 500
+        )
+        grpc_message = unquote(response.headers.get("grpc-message", ""))
+        message = grpc_message or (
+            f"The server answered HTTP {response.status_code} with gRPC status "
+            f"{code or grpc_code} and no body"
+        )
     if status == 401:
         raise UnauthorizedError(
             message=message,
