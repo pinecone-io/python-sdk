@@ -9,6 +9,8 @@ an operation while asserting a different endpoint.
 
 from __future__ import annotations
 
+import functools
+import inspect
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -166,19 +168,55 @@ def api_op(op_id: str) -> Callable[[F], F]:
 def tracked_gap(field: str) -> Callable[[F], F]:
     """Mark a claim that must fail until the model carries ``field``.
 
-    The test is a strict xfail, so it fails the suite the moment it starts
-    passing, and every operation it claims must be listed in
-    ``TRACKED_GAPS`` in ``scripts/api_coverage.py``.
+    The fixture carries ``field``, as the spec requires, so the only failure
+    accepted is the round-trip losing it: any other ``ConformanceError`` is
+    re-raised as an ``AssertionError``, which a strict xfail limited to
+    ``ConformanceError`` reports as a failure. Once the model carries the
+    field the test passes, which fails the suite, and every operation it
+    claims must be listed in ``TRACKED_GAPS`` in ``scripts/api_coverage.py``.
     """
+    model, _, leaf = field.rpartition(".")
+    lost = re.compile(
+        rf"(?<![\w.]){re.escape(model)}(?:\(reduced\))?\.{re.escape(leaf)}: "
+        "lost in schema round-trip"
+    )
+
+    def check(exc: ConformanceError) -> None:
+        if not lost.search(str(exc)):
+            raise AssertionError(
+                f"tracked gap {field}: expected the round-trip to lose it, got: {exc}"
+            ) from exc
 
     def mark(fn: F) -> F:
+        if inspect.iscoroutinefunction(fn):
+
+            @functools.wraps(fn)
+            async def run_async(*args: Any, **kwargs: Any) -> Any:
+                try:
+                    return await fn(*args, **kwargs)
+                except ConformanceError as exc:
+                    check(exc)
+                    raise
+
+            wrapped: Callable[..., Any] = run_async
+        else:
+
+            @functools.wraps(fn)
+            def run(*args: Any, **kwargs: Any) -> Any:
+                try:
+                    return fn(*args, **kwargs)
+                except ConformanceError as exc:
+                    check(exc)
+                    raise
+
+            wrapped = run
         xfail = pytest.mark.xfail(
             strict=True,
             raises=ConformanceError,
             reason=f"the {EXPECTED_API_VERSION} response requires {field}, which the model "
             "does not carry yet",
         )
-        marked: F = xfail(pytest.mark.tracked_gap(field)(fn))
+        marked: F = xfail(pytest.mark.tracked_gap(field)(wrapped))
         return marked
 
     return mark

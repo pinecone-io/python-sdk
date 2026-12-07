@@ -30,10 +30,12 @@ denominator altogether (`EXCLUDED_SURFACES`): Nexus has no client in this SDK.
 
 An operation whose 2026-10 response requires a field the SDK model does not
 carry yet is listed in `TRACKED_GAPS`, which `COVERAGE_EXEMPTIONS` includes.
-Its claiming tests keep their fixtures at the 2026-10 shape and carry
-`@tracked_gap("<field>")`, a strict xfail: the fixture fails schema
-validation or the round-trip today, and the test fails the suite the moment it
-starts passing. The change that adds the field deletes the marker and the
+Its claiming tests carry `@tracked_gap("<Model>.<field>")`, and their
+fixtures carry that field, as the spec requires. The marker is a strict xfail
+that accepts one failure only: the round-trip losing the named field. Any
+other failure, such as a fixture missing the field, fails the test. Once the
+model carries the field the round-trip keeps it, and the test fails the suite.
+The change that adds the field deletes the marker and the
 `TRACKED_GAPS` entry together, and the stale-exemption check fails the gate if
 only the marker goes. `--verify` accepts an xfailed claim only when it is
 marked `tracked_gap` and every operation it claims is in `TRACKED_GAPS`, and it

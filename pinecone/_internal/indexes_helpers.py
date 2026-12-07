@@ -8,7 +8,9 @@ encapsulate the describe-until-ready loop.
 from __future__ import annotations
 
 import asyncio
+import os
 import re
+import sys
 import time
 import warnings
 from collections.abc import Awaitable, Callable, Mapping
@@ -21,6 +23,8 @@ if TYPE_CHECKING:
 from pinecone.errors.exceptions import PineconeValueError, ValidationError
 from pinecone.models.enums import DeletionProtection
 from pinecone.models.indexes.specs import ByocSpec, IntegratedSpec
+
+_PACKAGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + os.sep
 
 
 def _validate_deletion_protection(deletion_protection: DeletionProtection | str) -> None:
@@ -104,8 +108,23 @@ def _legacy_manual_shards_warning(legacy: Any, current: Any) -> str:
     )
 
 
+def _first_frame_outside_the_sdk() -> int:
+    """The ``stacklevel`` naming the caller's frame, for a warning raised by our caller.
+
+    Counted, not fixed: the shards shim runs behind the flat legacy methods and
+    the keyword-only wrappers as well as ``Indexes``, and a warning attributed to
+    an SDK frame is hidden by Python's default filters.
+    """
+    frame = sys._getframe(1)
+    level = 1
+    while frame.f_back is not None and frame.f_code.co_filename.startswith(_PACKAGE_DIR):
+        frame = frame.f_back
+        level += 1
+    return level
+
+
 def hoist_legacy_manual_shards(
-    read_capacity: Mapping[str, Any] | None, *, patch: bool, stacklevel: int = 3
+    read_capacity: Mapping[str, Any] | None, *, patch: bool
 ) -> dict[str, Any] | None:
     """Send a 2026-07 ``dedicated.manual.shards`` as the 2026-10 ``dedicated.shards``.
 
@@ -144,7 +163,7 @@ def hoist_legacy_manual_shards(
     warnings.warn(
         _legacy_manual_shards_warning(manual["shards"], new_dedicated.get("shards")),
         DeprecationWarning,
-        stacklevel=stacklevel,
+        stacklevel=_first_frame_outside_the_sdk(),
     )
     remaining = {key: value for key, value in manual.items() if key != "shards"}
     if new_dedicated.get("shards") is None and manual["shards"] is not None:
