@@ -8,10 +8,15 @@ values with ``PineconeTypeError``; update, search, fetch and delete now do too,
 for any value the encoder can't write (an ``object()`` or ``complex``) as well,
 and a dict that contains itself raises the same ``PineconeValueError``. They
 send ``datetime``/``date``/``time``/``UUID`` exactly as upsert sends them.
+
+``to_builtins`` also turns a ``set`` into a list, whatever ``builtin_types``
+says. Update refuses a set in the values it writes, as upsert does, but a set
+in a filter is still sent as a list.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import decimal
 import uuid
@@ -19,6 +24,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from typing import Any
 
 import httpx
+import msgspec
 import orjson
 import pytest
 import respx
@@ -40,6 +46,9 @@ REFUSED: list[Any] = [
     object(),
     complex(1, 2),
 ]
+
+SETS: list[Any] = [{"a"}, frozenset({"a"})]
+UPDATE_VALUE_OPS = ["update-documents", "update-set-fields"]
 
 ENCODED: list[Any] = [
     datetime.datetime(2026, 1, 2, 3, 4, 5),
@@ -226,6 +235,119 @@ async def test_async_decimal_delete_filter_is_not_sent_as_a_string(
         )
     assert excinfo.value.path == "filter.dec.$eq"
     assert not route.called
+
+
+@dataclasses.dataclass
+class _Tags:
+    tags: Any
+
+
+class _TagsStruct(msgspec.Struct):
+    tags: Any
+
+
+NESTED_SETS: list[Any] = [
+    _Tags(tags={"a"}),
+    _TagsStruct(tags=frozenset({"a"})),
+    [_Tags(tags=[{"a"}])],
+]
+UPDATE_NESTED_SETS = [NESTED_SETS[0], NESTED_SETS[2]]
+UPDATE_NESTED_PATHS = ["tags", "[0].tags[0]"]
+
+
+@pytest.mark.parametrize(
+    ("value", "suffix"),
+    list(zip(UPDATE_NESTED_SETS, UPDATE_NESTED_PATHS)),
+    ids=["dataclass", "list"],
+)
+@respx.mock
+def test_refuses_set_nested_in_a_struct_or_dataclass(index: Index, value: Any, suffix: str) -> None:
+    route = _mock_all()
+    with pytest.raises(PineconeTypeError) as excinfo:
+        index.documents.update(namespace=NS, documents=[{"_id": "d", "meta": value}])
+    expected = f"documents[0].meta.{suffix}" if suffix[0] != "[" else f"documents[0].meta{suffix}"
+    assert excinfo.value.path == expected
+    assert "is not JSON-serializable" in str(excinfo.value)
+    assert not route.called
+
+
+@pytest.mark.parametrize("value", UPDATE_NESTED_SETS, ids=["dataclass", "list"])
+@respx.mock
+async def test_async_refuses_set_nested_in_a_struct_or_dataclass(
+    async_index: AsyncIndex, value: Any
+) -> None:
+    route = _mock_all()
+    with pytest.raises(PineconeTypeError):
+        await async_index.documents.update(namespace=NS, documents=[{"_id": "d", "meta": value}])
+    assert not route.called
+
+
+@pytest.mark.parametrize("op", UPDATE_VALUE_OPS)
+@pytest.mark.parametrize("value", SETS, ids=lambda v: type(v).__name__)
+@respx.mock
+def test_update_refuses_a_set_value_as_upsert_does(index: Index, op: str, value: Any) -> None:
+    call, path, _ = SYNC_OPS[op]
+    route = _mock_all()
+    with pytest.raises(PineconeTypeError) as excinfo:
+        call(index, value)
+    assert excinfo.value.path == path
+    assert f"value of type {type(value).__name__} is not JSON-serializable" in str(excinfo.value)
+    assert not route.called
+
+
+@pytest.mark.parametrize("op", UPDATE_VALUE_OPS)
+@pytest.mark.parametrize("value", SETS, ids=lambda v: type(v).__name__)
+@respx.mock
+async def test_async_update_refuses_a_set_value_as_upsert_does(
+    async_index: AsyncIndex, op: str, value: Any
+) -> None:
+    _, path, _ = SYNC_OPS[op]
+    route = _mock_all()
+    with pytest.raises(PineconeTypeError) as excinfo:
+        await ASYNC_OPS[op](async_index, value)
+    assert excinfo.value.path == path
+    assert not route.called
+
+
+SYNC_FILTER_OPS: dict[str, SyncCall] = {
+    "update": lambda ix, f: ix.documents.update(namespace=NS, filter=f, set_fields={"seen": True}),
+    "search": lambda ix, f: ix.documents.search(
+        namespace=NS, score_by=_SCORE_BY, top_k=1, filter=f
+    ),
+    "fetch": lambda ix, f: ix.documents.fetch(namespace=NS, filter=f),
+    "delete": lambda ix, f: ix.documents.delete(namespace=NS, filter=f),
+}
+
+ASYNC_FILTER_OPS: dict[str, AsyncCall] = {
+    "update": lambda ix, f: ix.documents.update(namespace=NS, filter=f, set_fields={"seen": True}),
+    "search": lambda ix, f: ix.documents.search(
+        namespace=NS, score_by=_SCORE_BY, top_k=1, filter=f
+    ),
+    "fetch": lambda ix, f: ix.documents.fetch(namespace=NS, filter=f),
+    "delete": lambda ix, f: ix.documents.delete(namespace=NS, filter=f),
+}
+
+
+@pytest.mark.parametrize("op", list(SYNC_FILTER_OPS))
+@pytest.mark.parametrize("value", SETS, ids=lambda v: type(v).__name__)
+@respx.mock
+def test_set_in_a_filter_is_sent_as_a_list(index: Index, op: str, value: Any) -> None:
+    route = _mock_all()
+    SYNC_FILTER_OPS[op](index, {"genre": {"$in": type(value)(["drama"])}})
+    body = orjson.loads(route.calls.last.request.content)
+    assert body["filter"] == {"genre": {"$in": ["drama"]}}
+
+
+@pytest.mark.parametrize("op", list(ASYNC_FILTER_OPS))
+@pytest.mark.parametrize("value", SETS, ids=lambda v: type(v).__name__)
+@respx.mock
+async def test_async_set_in_a_filter_is_sent_as_a_list(
+    async_index: AsyncIndex, op: str, value: Any
+) -> None:
+    route = _mock_all()
+    await ASYNC_FILTER_OPS[op](async_index, {"genre": {"$in": type(value)(["drama"])}})
+    body = orjson.loads(route.calls.last.request.content)
+    assert body["filter"] == {"genre": {"$in": ["drama"]}}
 
 
 def _circular() -> dict[str, Any]:

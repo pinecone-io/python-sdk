@@ -13,6 +13,7 @@ context) the models cannot see.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import decimal
 import uuid
@@ -51,6 +52,9 @@ _PASSTHROUGH_TYPES = (
     bytearray,
     memoryview,
 )
+
+_UPDATE_VALUE_FIELDS = ("documents", "set_fields")
+_SCALAR_TYPES = frozenset({str, int, float, bool, type(None)})
 
 _EXACT_FLOAT_INT_LIMIT = 2**53
 _PRECISION_WALK_MAX_DEPTH = 256
@@ -141,7 +145,15 @@ def _to_builtins(request: msgspec.Struct) -> dict[str, Any]:
     through untouched lets the request encoder handle them exactly as it does
     on ``upsert``: refuse ``Decimal`` and ``bytes`` with the field's path, and
     encode ``datetime``/``date``/``time``/``UUID`` the same way.
+
+    ``to_builtins`` also turns a ``set`` into a list whatever ``builtin_types``
+    says, so a set in an update's ``documents`` or ``set_fields`` is refused here
+    first, as the encoder refuses it on ``upsert``. A set in a ``filter`` is sent
+    as a list.
     """
+    for name in _UPDATE_VALUE_FIELDS:
+        if name in request.__struct_fields__:
+            _refuse_sets(getattr(request, name), name)
     try:
         body: dict[str, Any] = msgspec.to_builtins(request, builtin_types=_PASSTHROUGH_TYPES)
     except (TypeError, RecursionError) as exc:
@@ -203,6 +215,49 @@ def _structs_as_dicts(value: Any) -> Any:
         else:
             target.extend(copy_of(item) for item in source)
     return root
+
+
+def _refuse_sets(value: Any, path: str) -> None:
+    """Walk what ``to_builtins`` walks: dicts, lists, tuples, structs, dataclasses, attrs.
+
+    A list holding only scalars, such as a dense vector, is skipped in C.
+    """
+    stack: list[tuple[Any, str, int]] = [(value, path, 0)]
+    while stack:
+        item, where, depth = stack.pop()
+        if isinstance(item, (set, frozenset)):
+            raise PineconeTypeError(
+                f"Request body cannot be JSON-encoded: value of type {type(item).__name__} "
+                "is not JSON-serializable. Convert it to a str, int, float, bool, list, "
+                "dict, or None first",
+                where,
+            )
+        if depth >= _PRECISION_WALK_MAX_DEPTH:
+            continue
+        if isinstance(item, dict):
+            stack.extend(
+                (child, f"{where}.{key}", depth + 1) for key, child in reversed(item.items())
+            )
+        elif isinstance(item, (list, tuple)) and not set(map(type, item)) <= _SCALAR_TYPES:
+            stack.extend(
+                (item[index], f"{where}[{index}]", depth + 1)
+                for index in reversed(range(len(item)))
+            )
+        elif isinstance(item, msgspec.Struct):
+            stack.extend(
+                (getattr(item, name), f"{where}.{name}", depth + 1)
+                for name in reversed(item.__struct_fields__)
+            )
+        elif dataclasses.is_dataclass(item) and not isinstance(item, type):
+            stack.extend(
+                (getattr(item, field.name), f"{where}.{field.name}", depth + 1)
+                for field in reversed(dataclasses.fields(item))
+            )
+        elif hasattr(type(item), "__attrs_attrs__"):
+            stack.extend(
+                (getattr(item, attribute.name), f"{where}.{attribute.name}", depth + 1)
+                for attribute in reversed(type(item).__attrs_attrs__)
+            )
 
 
 def _encode_document_namespace(namespace: str) -> str:

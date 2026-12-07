@@ -486,7 +486,10 @@ Convert the value first. `datetime`, `date`, `time`, and `UUID` values are still
 sent as strings, written the way `documents.upsert` writes them. For a UTC
 `datetime` that is `"2024-01-01T00:00:00+00:00"` where `10.x` sent
 `"2024-01-01T00:00:00Z"`, so an `$eq` filter on a `datetime` no longer matches a
-string a `10.x` update stored.
+string a `10.x` update stored. A `set` or `frozenset` among the values
+`documents.update` writes (in `documents` or `set_fields`) also raises
+`PineconeTypeError`; `10.x` stored it as a list in no fixed order, so pass a `list`
+instead. A set in a filter, such as `{"$in": {"a", "b"}}`, is still sent as a list.
 
 ```python
 from decimal import Decimal
