@@ -277,7 +277,10 @@ class FieldEmbedConfig(Struct, kw_only=True):
             ``"us"``. Supported values depend on the model and your plan. See
             the `processing locations guide
             <https://docs.pinecone.io/guides/index-data/processing-locations>`_.
-            ``None`` on create takes the model's default.
+            ``None`` on create takes the model's default. If you set it,
+            upgrade any tooling that copies or recreates indexes from
+            ``describe()`` to 10.3.0 first: 10.2.0's describe drops the key,
+            so a clone created from its schema silently gets ``"global"``.
         write_parameters: Model parameters used when embedding document text,
             e.g. ``{"truncate": "NONE"}``. Set the embedding width with
             ``dimension``, not here; the server rejects ``dimension`` in
