@@ -102,7 +102,7 @@ and 412 over gRPC).
 
 In 10.x, several gRPC statuses raised a bare `PineconeError` with no status code
 or error code, and `RESOURCE_EXHAUSTED` raised a plain `ApiError`. From 11.0 each
-gRPC status raises the class the REST client raises for the same error, with
+status below raises the class the REST client raises for the same error, with
 `code` set to the status name and, when the server attaches them, `reason` and
 `details`:
 
@@ -118,7 +118,9 @@ gRPC status raises the class the REST client raises for the same error, with
 
 Deleting a namespace that an alias still points at is one `FAILED_PRECONDITION`
 case: its `reason` is `"NAMESPACE_TARGETED_BY_ALIAS"`. A `CANCELLED` status from
-the client's own timeout still raises `PineconeTimeoutError`.
+the client's own timeout still raises `PineconeTimeoutError`. See
+{doc}`/guides/error-handling` for the gRPC and REST exceptions for
+`UNAVAILABLE` and `DEADLINE_EXCEEDED`.
 
 Every new class subclasses `ApiError`, which subclasses `PineconeError`, so
 `except PineconeError` and `except ApiError` still catch them. Code that checks

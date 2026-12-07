@@ -828,11 +828,15 @@ class IndexTerminatedError(PineconeError):
 class PineconeTimeoutError(PineconeError, TimeoutError):
     """An operation exceeded its timeout.
 
-    Two deadlines produce this: a single HTTP request that outran the
-    client's request timeout, and a readiness wait — creating or deleting an
-    index, say — that outran the ``timeout`` you passed. The first is worth
-    retrying; the second usually means the resource is still working, so
-    describe it rather than re-issuing the call.
+    Common causes include:
+
+    - A request exceeded the client's request timeout.
+    - A gRPC server sent ``DEADLINE_EXCEEDED``. REST reports this as a 504
+      :exc:`ServiceError`.
+    - A readiness wait exceeded the ``timeout`` you passed.
+
+    For a timed-out readiness wait, describe the resource to check its status.
+    For gRPC ``DEADLINE_EXCEEDED``, set a longer request timeout if you retry.
 
     Multiply inherits from Python's built-in :class:`TimeoutError` so that
     ``except TimeoutError`` blocks in caller code catch SDK timeouts without
@@ -854,13 +858,13 @@ class PineconeTimeoutError(PineconeError, TimeoutError):
 
 
 class PineconeConnectionError(PineconeError):
-    """The connection failed before any response arrived.
+    """The connection failed, or over gRPC the server reported itself unavailable.
 
-    Covers DNS resolution failures, connection refused, read/write errors,
-    and other transport-level problems. The SDK retries transport failures,
-    so one reaching your code means the retry budget was spent — look at DNS,
-    egress rules, and any proxy between you and Pinecone rather than at the
-    request.
+    Covers DNS failures, refused connections, and read or write errors.
+    Check DNS, egress rules, and proxy settings when diagnosing a network failure.
+
+    Over gRPC this error can also mean the server sent ``UNAVAILABLE``.
+    REST reports this as a 503 :exc:`ServiceError`. You can retry later.
 
     ``__cause__`` holds the underlying failure: the ``httpx`` transport error
     over REST, or over gRPC a builtin :exc:`ConnectionError` naming the

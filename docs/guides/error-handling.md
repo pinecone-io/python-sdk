@@ -41,7 +41,7 @@ PineconeError
 ├── PineconeValueError            # also a built-in ValueError
 ├── PineconeTypeError             # also a built-in TypeError
 ├── PineconeRuntimeError          # also a built-in RuntimeError
-├── PineconeConnectionError       # the request never got an answer
+├── PineconeConnectionError       # no answer, or gRPC UNAVAILABLE
 ├── PineconeTimeoutError          # also a built-in TimeoutError
 ├── ResponseParsingError          # the answer arrived and could not be decoded
 ├── IndexInitFailedError          # a polled index entered InitializationFailed
@@ -76,8 +76,8 @@ validates everything else and reports a rejection as an `ApiError`:
 |-----------|-------|-------|
 | The SDK, before the request | `PineconeValueError` | An argument's value is unusable, such as an empty name, two mutually exclusive arguments passed together, a NaN or infinite float in a request body, or a request body nested too deep to encode |
 | The SDK, before the request | `PineconeTypeError` | An argument has the wrong type, such as non-dict metadata or a request body value of a type that cannot be JSON-encoded |
-| The transport | `PineconeConnectionError` | DNS failure, connection refused, TLS failure, or a reset mid-stream: the request never got an answer |
-| The transport or a readiness wait | `PineconeTimeoutError` | A request deadline elapsed, or a call that waits for an index or assistant to become ready or be deleted ran past its `timeout` |
+| The transport | `PineconeConnectionError` | DNS failure, connection refused, TLS failure, or a reset mid-stream: the request never got an answer. Over gRPC, also an `UNAVAILABLE` status the server sent |
+| The transport or a readiness wait | `PineconeTimeoutError` | A request deadline elapsed, a gRPC server sent `DEADLINE_EXCEEDED`, or a call that waits for an index or assistant to become ready or be deleted ran past its `timeout` |
 | The server | `ApiError` and its subclasses | The request reached Pinecone and came back with an error status |
 | The SDK, after the response | `ResponseParsingError` | The response arrived but did not decode into the expected shape |
 
@@ -203,23 +203,33 @@ except FailedPreconditionError as exc:
 is absent or not of the documented type. The integer attributes also read a string of
 decimal digits, as a gRPC `ErrorInfo` sends them. Read `details` for any other key.
 
-Over gRPC, `code` is the gRPC status name. `reason` and `details` come
-from a `google.rpc.ErrorInfo` the server attaches to the status, such as
-`NAME_IN_USE_BY_ALIAS` on a namespace create that collides with an alias; its metadata
-values are always strings. A gRPC status without one leaves both `None`. Index
-data-plane errors over REST arrive as a `google.rpc.Status` body; `code` is the gRPC
-name of its integer code (`"UNKNOWN"` for a number gRPC doesn't define; `code` is an
-open set, so new values may appear: treat one you don't recognize like `"UNKNOWN"` and
-don't match exhaustively), and `reason`
-and `details` come from its first `ErrorInfo`, so both transports report the same
-values. Each gRPC status raises the class REST raises for the same error:
-`FAILED_PRECONDITION` raises `FailedPreconditionError` (deleting a namespace that an
-alias still points at raises it with `reason` `NAMESPACE_TARGETED_BY_ALIAS`), `ABORTED`
-raises `ConflictError`, `RESOURCE_EXHAUSTED` raises `RateLimitError`, and
-{doc}`/migration/v11-error-fields` lists the rest. Only
-`status_code` can differ: the gateway sends `FAILED_PRECONDITION` from REST endpoints
-other than the documents API as 400, so their `FailedPreconditionError` carries 400
-where gRPC's and the documents API's carry 412.
+For gRPC and REST index data errors, `code` is the gRPC status name. An
+undefined numeric code appears as `"UNKNOWN"`. Treat unfamiliar codes as
+`"UNKNOWN"` in your application.
+
+The first `google.rpc.ErrorInfo` supplies `reason` and `details` on both
+transports. For example, creating a namespace with an alias's name sets
+`reason` to `NAME_IN_USE_BY_ALIAS`. Error metadata values are strings.
+
+Without an `ErrorInfo` entry, both fields are `None`.
+
+Most gRPC statuses raise the same class as REST. For example,
+`FAILED_PRECONDITION` raises `FailedPreconditionError`, `ABORTED` raises
+`ConflictError`, and `RESOURCE_EXHAUSTED` raises `RateLimitError`. See
+{doc}`/migration/v11-error-fields` for the full table.
+
+| gRPC status | gRPC exception | REST equivalent |
+|---|---|---|
+| `UNAVAILABLE` | `PineconeConnectionError` | `ServiceError` (503) |
+| `DEADLINE_EXCEEDED` | `PineconeTimeoutError` | `ServiceError` (504) |
+
+The SDK skips automatic retry for gRPC `DEADLINE_EXCEEDED`. For REST, it
+retries 504 responses under the default retry policy.
+
+Deleting a namespace that an alias still points at raises
+`FailedPreconditionError` with `reason` set to `NAMESPACE_TARGETED_BY_ALIAS`.
+Its `status_code` is 412 over gRPC and the REST documents API, and 400 on
+other REST endpoints.
 
 `RateLimitError` adds one attribute of its own: `retry_after`, the response's
 `Retry-After` header as a number of seconds. It is `None` when the header was
