@@ -1054,6 +1054,48 @@ class TestServerErrorsSurfaceIntact:
 
 
 class TestPaginators:
+    @pytest.mark.parametrize("by_page", [False, True], ids=["items", "pages"])
+    @respx.mock
+    async def test_limited_history_stops_fetching_at_a_page_boundary(
+        self, schedules: AsyncBackupSchedules, by_page: bool
+    ) -> None:
+        fake_pages = {
+            None: {
+                "data": [{**SPEC_HISTORY_READY, "backup_id": "b-1"}],
+                "pagination": {"next": "tok-2"},
+            },
+            "tok-2": {
+                "data": [{**SPEC_HISTORY_READY, "backup_id": "b-2"}],
+                "pagination": {"next": "tok-3"},
+            },
+            "tok-3": {
+                "data": [{**SPEC_HISTORY_READY, "backup_id": "b-3"}],
+            },
+        }
+
+        def history_page(request: httpx.Request) -> httpx.Response:
+            token = request.url.params.get("paginationToken")
+            return httpx.Response(200, json=fake_pages[token])
+
+        route = respx.get(f"{BASE_URL}/backup-schedules/{SCHEDULE_ID}/history").mock(
+            side_effect=history_page
+        )
+        first = schedules.iter_history(schedule_id=SCHEDULE_ID, limit=1)
+        if by_page:
+            first_ids = [row.backup_id async for page in first.pages() for row in page.items]
+        else:
+            first_ids = [row.backup_id async for row in first]
+        assert first_ids == ["b-1"]
+        first_call_count = route.call_count
+
+        rest = schedules.iter_history(
+            schedule_id=SCHEDULE_ID, pagination_token=first.pagination_token
+        )
+        assert [row.backup_id async for row in rest] == ["b-2", "b-3"]
+        assert first.pagination_token == "tok-2"
+        assert first_call_count == 1
+        assert route.call_count == 3
+
     @respx.mock
     async def test_iter_schedules_walks_every_page(self, schedules: AsyncBackupSchedules) -> None:
         first = {
