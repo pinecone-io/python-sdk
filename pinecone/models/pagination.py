@@ -125,7 +125,7 @@ class Paginator(Generic[T]):
     def __iter__(self) -> Generator[T, None, None]:
         count = 0
         token: str | None = self._initial_token
-        while True:
+        while self._limit is None or count < self._limit:
             page = self._fetch_page(token)
             self._pagination_token = page.pagination_token
             self._fetched = True
@@ -160,14 +160,12 @@ class Paginator(Generic[T]):
         """
         count = 0
         token: str | None = self._initial_token
-        while True:
+        while self._limit is None or count < self._limit:
             page = self._fetch_page(token)
             self._pagination_token = page.pagination_token
             self._fetched = True
             if self._limit is not None:
                 remaining = self._limit - count
-                if remaining <= 0:
-                    return
                 if len(page.items) > remaining:
                     yield Page(items=page.items[:remaining], pagination_token=None)
                     return
@@ -269,7 +267,7 @@ class AsyncPaginator(Generic[T]):
     async def __aiter__(self) -> AsyncGenerator[T, None]:
         count = 0
         token: str | None = self._initial_token
-        while True:
+        while self._limit is None or count < self._limit:
             page = await self._fetch_page(token)
             self._pagination_token = page.pagination_token
             self._fetched = True
@@ -305,14 +303,12 @@ class AsyncPaginator(Generic[T]):
         """
         count = 0
         token: str | None = self._initial_token
-        while True:
+        while self._limit is None or count < self._limit:
             page = await self._fetch_page(token)
             self._pagination_token = page.pagination_token
             self._fetched = True
             if self._limit is not None:
                 remaining = self._limit - count
-                if remaining <= 0:
-                    return
                 if len(page.items) > remaining:
                     yield Page(items=page.items[:remaining], pagination_token=None)
                     return
