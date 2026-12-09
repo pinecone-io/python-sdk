@@ -6,6 +6,8 @@ Requires Python 3.10+.
 
 Upgrading from 9.x? `create` and `configure` moved from `spec=`/`dimension=` to `schema=`/`deployment=`; see the [v10 migration guide](https://sdk.pinecone.io/python/migration/v10-migration.html) for the field-by-field mapping.
 
+Upgrading from 10.x? See the [v11 migration guide](https://sdk.pinecone.io/python/migration/v11-migration.html) for what changes with API version 2026-10.
+
 ## Installation
 
 ```bash

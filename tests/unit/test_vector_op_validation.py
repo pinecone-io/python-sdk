@@ -369,7 +369,7 @@ VECTOR_OP_VALIDATION_CASES: list[tuple[str, Invoke, str]] = [
         "update_empty_filter",
         lambda idx: idx.update(filter={}, set_metadata={"year": 2020}),
         "filter must contain at least one condition, got {}. "
-        "Update with empty metadata filter is not allowed",
+        "The metadata filter matches every record, so the update was rejected.",
     ),
     (
         "update_id_and_filter",
@@ -526,7 +526,7 @@ def test_update_by_filter_messages_say_metadata_only() -> None:
         ),
         pytest.param(
             lambda idx: idx.update(filter={}, set_metadata={"a": 1}),
-            "Update with empty metadata filter is not allowed",
+            "The metadata filter matches every record, so the update was rejected.",
             id="update",
         ),
         pytest.param(
@@ -892,7 +892,7 @@ def test_api_version_header_on_every_vector_op(
     invoke(index)
 
     assert route.calls.last.request.headers["X-Pinecone-Api-Version"] == DATA_PLANE_API_VERSION
-    assert DATA_PLANE_API_VERSION == "2026-07"
+    assert DATA_PLANE_API_VERSION == "2026-10"  # api-version-literal: ok - pinned on purpose
 
 
 # ---------------------------------------------------------------------------

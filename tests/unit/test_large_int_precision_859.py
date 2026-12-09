@@ -64,7 +64,7 @@ def test_documents_upsert_warns_and_still_sends(index: Index, value: int) -> Non
     route = _mock_all()
     with pytest.warns(
         UserWarning,
-        match=r"documents\[1\]\.snowflake .*round to the same float.*store it as a string in a field",
+        match=r"documents\[1\]\.snowflake .*round to the same float\. To keep it exact, store it as a string\.$",
     ):
         index.documents.upsert(namespace=NS, documents=_docs(value))
     assert route.called
@@ -79,7 +79,7 @@ async def test_async_documents_upsert_warns_and_still_sends(
     route = _mock_all()
     with pytest.warns(
         UserWarning,
-        match=r"documents\[1\]\.snowflake .*round to the same float.*store it as a string in a field",
+        match=r"documents\[1\]\.snowflake .*round to the same float\. To keep it exact, store it as a string\.$",
     ):
         await async_index.documents.upsert(namespace=NS, documents=_docs(value))
     assert route.called

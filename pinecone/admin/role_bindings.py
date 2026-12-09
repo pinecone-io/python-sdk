@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 from pinecone._internal.adapters.admin_adapter import AdminAdapter
 from pinecone._internal.role_bindings import binding_to_payload
-from pinecone._internal.validation import require_non_empty, require_one_of
+from pinecone._internal.validation import require_non_empty
 from pinecone.errors.exceptions import ValidationError
 from pinecone.models.admin.role_binding import (
     PrincipalType,
@@ -26,7 +26,6 @@ logger = logging.getLogger(__name__)
 
 _VALID_PRINCIPAL_TYPES = [p.value for p in PrincipalType]
 _VALID_RESOURCE_TYPES = [r.value for r in ResourceType]
-_VALID_ROLE_NAMES = [r.value for r in RoleName]
 
 
 class RoleBindings:
@@ -138,11 +137,14 @@ class RoleBindings:
             objects, each carrying the ``id`` that :meth:`delete` needs.
 
         Raises:
+            :exc:`~pinecone.errors.exceptions.PineconeTypeError`: If
+                *principal_type*, *resource_type*, or *role* is not a ``str``.
             :exc:`~pinecone.errors.exceptions.PineconeValueError`:
                 If *principal_id* is given without *principal_type*, or
                 *resource_id* without *resource_type*; or if *principal_type*,
-                *resource_type*, or *role* names a value this SDK release does
-                not know. Raised before any network call.
+                *resource_type*, or *role* is blank. Raised before any network
+                call. A value this SDK does not list is sent as given, and the
+                server decides.
 
         Examples:
             >>> from pinecone import Admin
@@ -189,11 +191,11 @@ class RoleBindings:
             )
 
         if principal_type is not None:
-            require_one_of("principal_type", principal_type, _VALID_PRINCIPAL_TYPES)
+            require_non_empty("principal_type", principal_type)
         if resource_type is not None:
-            require_one_of("resource_type", resource_type, _VALID_RESOURCE_TYPES)
+            require_non_empty("resource_type", resource_type)
         if role is not None:
-            require_one_of("role", role, _VALID_ROLE_NAMES)
+            require_non_empty("role", role)
 
         filters: dict[str, str] = {}
         if principal_type is not None:
@@ -272,13 +274,13 @@ class RoleBindings:
             even though the request omitted it.
 
         Raises:
-            :exc:`~pinecone.errors.exceptions.PineconeTypeError`: If *principal_id* is not a
-                ``str``.
+            :exc:`~pinecone.errors.exceptions.PineconeTypeError`: If *principal_id*,
+                *principal_type*, *resource_type*, or *role* is not a ``str``.
             :exc:`~pinecone.errors.exceptions.PineconeValueError`:
                 If *principal_id* is empty; if *principal_type*, *resource_type*,
-                or *role* names a value this SDK release does not know; or if
-                *resource_type* is ``"project"`` and *resource_id* is missing.
-                Raised before any network call.
+                or *role* is blank; or if *resource_type* is ``"project"`` and
+                *resource_id* is missing. Raised before any network call. A value
+                this SDK does not list is sent as given, and the server decides.
             :exc:`~pinecone.errors.exceptions.NotFoundError`:
                 If the principal or the resource does not exist in the caller's
                 organization, including a user who is not yet a member.
@@ -340,7 +342,7 @@ class RoleBindings:
            - :meth:`delete`: the second half of a role change, which must run
              after this call rather than before it.
         """
-        require_one_of("principal_type", principal_type, _VALID_PRINCIPAL_TYPES)
+        require_non_empty("principal_type", principal_type)
         require_non_empty("principal_id", principal_id)
 
         scope = RoleBindingInput(resource_type=resource_type, role=role, resource_id=resource_id)

@@ -10,6 +10,7 @@ import pytest
 
 from pinecone import AsyncPinecone, Pinecone, PineconeConnectionError, PineconeValueError
 from pinecone._internal.config import PineconeConfig
+from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import AsyncHTTPClient, HTTPClient
 
 FAKE_KEY = "fake-key-do-not-use"
@@ -80,7 +81,9 @@ def test_sync_local_protocol_error_is_not_retried_and_hides_value(
         raise _local_protocol_error()
 
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", fail)
-    client = HTTPClient(PineconeConfig(api_key=FAKE_KEY, host="http://127.0.0.1:1"), "2026-07")
+    client = HTTPClient(
+        PineconeConfig(api_key=FAKE_KEY, host="http://127.0.0.1:1"), CONTROL_PLANE_API_VERSION
+    )
     with caplog.at_level(logging.DEBUG):
         with pytest.raises(PineconeConnectionError) as info:
             client.get("/indexes")
@@ -100,7 +103,9 @@ async def test_async_local_protocol_error_is_not_retried_and_hides_value(
         raise _local_protocol_error()
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", fail)
-    client = AsyncHTTPClient(PineconeConfig(api_key=FAKE_KEY, host="http://127.0.0.1:1"), "2026-07")
+    client = AsyncHTTPClient(
+        PineconeConfig(api_key=FAKE_KEY, host="http://127.0.0.1:1"), CONTROL_PLANE_API_VERSION
+    )
     with caplog.at_level(logging.DEBUG):
         with pytest.raises(PineconeConnectionError) as info:
             await client.get("/indexes")

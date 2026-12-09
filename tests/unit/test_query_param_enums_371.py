@@ -2,7 +2,7 @@
 
 ``VectorType`` is a ``(str, Enum)`` mixin and httpx encodes every query value
 with ``str()``, which for that kind of enum returns ``"VectorType.DENSE"``
-rather than ``"dense"``. ``require_one_of`` validates the argument without
+rather than ``"dense"``. The SDK validated the argument without
 normalizing it, so a member passed to ``list_models(vector_type=...)`` survived
 validation and went on the wire mangled.
 
@@ -28,6 +28,7 @@ import respx
 
 from pinecone import AsyncPinecone, Pinecone, VectorType
 from pinecone._internal.config import PineconeConfig
+from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import AsyncHTTPClient, HTTPClient
 from pinecone.errors.exceptions import PineconeValueError
 from pinecone.models.enums import Metric
@@ -37,11 +38,15 @@ MODEL_LIST: dict[str, Any] = {"models": []}
 
 
 def _sync_http() -> HTTPClient:
-    return HTTPClient(PineconeConfig(api_key="key", host=BASE_URL), api_version="2026-07")
+    return HTTPClient(
+        PineconeConfig(api_key="key", host=BASE_URL), api_version=CONTROL_PLANE_API_VERSION
+    )
 
 
 def _async_http() -> AsyncHTTPClient:
-    return AsyncHTTPClient(PineconeConfig(api_key="key", host=BASE_URL), api_version="2026-07")
+    return AsyncHTTPClient(
+        PineconeConfig(api_key="key", host=BASE_URL), api_version=CONTROL_PLANE_API_VERSION
+    )
 
 
 class TestTheStringEnumPremise:
@@ -253,7 +258,8 @@ class TestTheOldShapeStillFails:
             pc.inference.list_models(vector_type="VectorType.DENSE")
 
         assert str(excinfo.value) == (
-            "vector_type must be one of 'dense', 'sparse', got 'VectorType.DENSE'"
+            "vector_type got 'VectorType.DENSE', the str() of a VectorType member. "
+            "Pass VectorType.DENSE or its value 'dense'."
         )
         assert not route.calls
 

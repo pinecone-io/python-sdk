@@ -3,7 +3,7 @@
 The db_data_grpc conformance claims need three assertions no channel mock can
 make honestly: the rpc method actually invoked, the ``x-pinecone-api-version``
 metadata actually carried, and a request/response schema round-trip per the
-vendored ``rust/proto/db_data_2026-07.proto``. This harness makes them
+vendored ``rust/proto/db_data_2026-10.proto``. This harness makes them
 observable by running a genuine ``grpc.server`` on a loopback ephemeral port
 and pointing the SDK's real transport at it — the Rust tonic client, its
 ``MetadataInterceptor``, and its prost codecs are all on the wire, and the
@@ -33,11 +33,13 @@ from typing import Any
 import grpc
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-VENDORED_PROTO = REPO_ROOT / "rust" / "proto" / "db_data_2026-07.proto"
+VENDORED_PROTO = REPO_ROOT / "rust" / "proto" / "db_data_2026-10.proto"
 SERVICE_NAME = "VectorService"
+ALIAS_SERVICE_NAME = "NamespaceAliasService"
+SERVICE_NAMES = (SERVICE_NAME, ALIAS_SERVICE_NAME)
 
 _GOOGLE_API_STUBS = ("google/api/annotations.proto", "google/api/field_behavior.proto")
-_MODULE_BASENAME = "db_data_2026_07_conformance"
+_MODULE_BASENAME = "db_data_2026_10_conformance"
 
 _generate_lock = threading.Lock()
 _generated: tuple[ModuleType, ModuleType, Path] | None = None
@@ -96,6 +98,44 @@ def generated_modules() -> tuple[ModuleType, ModuleType, Path]:
         return _generated
 
 
+def _proto_varint(value: int) -> bytes:
+    out = bytearray()
+    while True:
+        byte = value & 0x7F
+        value >>= 7
+        if value:
+            out.append(byte | 0x80)
+        else:
+            out.append(byte)
+            return bytes(out)
+
+
+def _proto_bytes(field: int, payload: bytes) -> bytes:
+    return _proto_varint(field << 3 | 2) + _proto_varint(len(payload)) + payload
+
+
+def status_details_bin(
+    code: grpc.StatusCode, message: str, reason: str, metadata: dict[str, str]
+) -> bytes:
+    """Encode a ``google.rpc.Status`` carrying one ``ErrorInfo``, the value of the
+    ``grpc-status-details-bin`` trailer a Pinecone server attaches to an error.
+    """
+    error_info = _proto_bytes(1, reason.encode()) + _proto_bytes(2, b"pinecone.io")
+    for key, value in metadata.items():
+        error_info += _proto_bytes(
+            3, _proto_bytes(1, key.encode()) + _proto_bytes(2, value.encode())
+        )
+    any_info = _proto_bytes(1, b"type.googleapis.com/google.rpc.ErrorInfo") + _proto_bytes(
+        2, error_info
+    )
+    return (
+        _proto_varint(1 << 3)
+        + _proto_varint(code.value[0])
+        + _proto_bytes(2, message.encode())
+        + _proto_bytes(3, any_info)
+    )
+
+
 @dataclass(frozen=True)
 class GrpcAbort:
     """A queued failure: the handler aborts the rpc with this status instead of answering.
@@ -106,7 +146,7 @@ class GrpcAbort:
 
     code: grpc.StatusCode
     details: str
-    trailing_metadata: tuple[tuple[str, str], ...] = ()
+    trailing_metadata: tuple[tuple[str, str | bytes], ...] = ()
 
 
 @dataclass
@@ -139,7 +179,10 @@ class _CaptureInterceptor(grpc.ServerInterceptor):
 
 
 class VectorServiceHarness:
-    """A real ``VectorService`` on ``127.0.0.1:<ephemeral>`` with queued responses.
+    """A real ``VectorService`` and ``NamespaceAliasService`` on ``127.0.0.1:<ephemeral>``.
+
+    Both services the vendored proto declares share one server, as they share one
+    connection in the SDK, so a claim on either goes through the same channel.
 
     Tests queue protoc-built response messages with :meth:`respond`, drive the
     SDK, then read :meth:`single_call` for the captured method, metadata, and
@@ -157,7 +200,9 @@ class VectorServiceHarness:
             ThreadPoolExecutor(max_workers=4, thread_name_prefix="conformance-grpc"),
             interceptors=[_CaptureInterceptor(self)],
         )
-        self.pb2_grpc.add_VectorServiceServicer_to_server(self._build_servicer(), self._server)
+        for service in SERVICE_NAMES:
+            add_servicer = getattr(self.pb2_grpc, f"add_{service}Servicer_to_server")
+            add_servicer(self._build_servicer(service), self._server)
         self.port: int = self._server.add_insecure_port("127.0.0.1:0")
 
     @property
@@ -184,7 +229,7 @@ class VectorServiceHarness:
         rpc: str,
         code: grpc.StatusCode,
         details: str,
-        trailing_metadata: tuple[tuple[str, str], ...] = (),
+        trailing_metadata: tuple[tuple[str, str | bytes], ...] = (),
     ) -> None:
         """Queue a failure for ``rpc``: its next call ends with ``code`` and ``details``."""
         self.respond(rpc, GrpcAbort(code, details, trailing_metadata))
@@ -197,8 +242,8 @@ class VectorServiceHarness:
                 )
             return self.calls[0]
 
-    def rpc_names(self) -> list[str]:
-        service = self.pb2.DESCRIPTOR.services_by_name[SERVICE_NAME]
+    def rpc_names(self, service_name: str = SERVICE_NAME) -> list[str]:
+        service = self.pb2.DESCRIPTOR.services_by_name[service_name]
         return [method.name for method in service.methods]
 
     def _record(self, call: CapturedCall) -> None:
@@ -214,7 +259,7 @@ class VectorServiceHarness:
                 raise AssertionError(f"no response queued for rpc {rpc!r}")
             return queue.pop(0)
 
-    def _build_servicer(self) -> Any:
+    def _build_servicer(self, service: str) -> Any:
         harness = self
 
         def make_handler(rpc: str) -> Any:
@@ -228,10 +273,10 @@ class VectorServiceHarness:
 
             return handler
 
-        methods = {rpc: make_handler(rpc) for rpc in self.rpc_names()}
+        methods = {rpc: make_handler(rpc) for rpc in self.rpc_names(service)}
         servicer_cls = type(
-            "_RecordingVectorService",
-            (self.pb2_grpc.VectorServiceServicer,),
+            f"_Recording{service}",
+            (getattr(self.pb2_grpc, f"{service}Servicer"),),
             methods,
         )
         return servicer_cls()

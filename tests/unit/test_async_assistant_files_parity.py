@@ -39,7 +39,7 @@ import pytest
 import respx
 
 from pinecone._internal.config import PineconeConfig
-from pinecone._internal.constants import API_VERSION_HEADER
+from pinecone._internal.constants import API_VERSION_HEADER, ASSISTANT_API_VERSION
 from pinecone.async_client.assistants import AsyncAssistants
 from pinecone.client.assistants import Assistants
 from pinecone.errors.exceptions import PineconeError, PineconeTimeoutError, PineconeValueError
@@ -150,15 +150,6 @@ CALLS: dict[str, dict[str, Any]] = {
 }
 
 WRITE_METHOD = {"upload_file": "upload_file", "upsert_file": "upload_file"}
-
-BAD_FILTERS: list[dict[str, str]] = [
-    {"operation_type": "uploadfile"},
-    {"operation_type": "UPLOAD_FILE"},
-    {"operation_type": ""},
-    {"status": "processing"},
-    {"status": "Succeeded"},
-    {"status": ""},
-]
 
 FAILURE_MESSAGE = "Uploaded file can only currently be either a pdf or txt file"
 
@@ -343,7 +334,7 @@ async def test_request_snapshot_parity(
     async_snapshot = _snapshot(route.calls[1].request)
 
     assert async_snapshot == sync_snapshot
-    assert async_snapshot["api_version"] == "2026-07"
+    assert async_snapshot["api_version"] == ASSISTANT_API_VERSION
     assert async_snapshot["raw_path"].startswith("/assistant/")
 
 
@@ -413,22 +404,6 @@ async def test_stream_without_a_typeable_file_name_fails_identically(
     )
     async_result = await _raised_async(
         lambda: async_assistants.upload_file(file_stream=io.BytesIO(b"data"), **kwargs)
-    )
-
-    assert async_result == sync_result
-    assert async_result[0] is PineconeValueError
-
-
-@pytest.mark.parametrize("bad", BAD_FILTERS)
-async def test_operation_filter_rejection_parity(
-    bad: dict[str, Any], sync_assistants: Assistants, async_assistants: AsyncAssistants
-) -> None:
-    """The client-side x-enum check must fail identically before any request."""
-    sync_result = _raised(
-        lambda: sync_assistants.list_operations_page(assistant_name=ASSISTANT_NAME, **bad)
-    )
-    async_result = await _raised_async(
-        lambda: async_assistants.list_operations_page(assistant_name=ASSISTANT_NAME, **bad)
     )
 
     assert async_result == sync_result

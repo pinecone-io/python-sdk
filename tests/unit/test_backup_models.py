@@ -228,12 +228,22 @@ class TestBackupModelSchema:
         with pytest.raises(ResponseParsingError):
             BackupsAdapter.to_backup_list(b"not json")
 
-    def test_unrecognised_schema_field_type_still_raises(self) -> None:
-        payload = {**SPEC_DESCRIBE_BACKUP, "schema": {"fields": {"f": {"type": "from_the_future"}}}}
-        from pinecone.errors.exceptions import ResponseParsingError
+    def test_unrecognised_schema_field_type_is_skipped(self) -> None:
+        payload = {
+            **SPEC_DESCRIBE_BACKUP,
+            "schema": {
+                "fields": {
+                    "f": {"type": "from_the_future"},
+                    "genre": {"filterable": True},
+                }
+            },
+        }
 
-        with pytest.raises(ResponseParsingError):
-            BackupsAdapter.to_backup(orjson.dumps(payload))
+        backup = BackupsAdapter.to_backup(orjson.dumps(payload))
+
+        assert backup.schema is not None
+        assert set(backup.schema.fields) == {"genre"}
+        assert isinstance(backup.schema.fields["genre"], LegacyMetadataField)
 
     def test_legacy_metadata_schema_decodes_in_lists(self) -> None:
         item = {**SPEC_DESCRIBE_BACKUP, "schema": {"fields": {"genre": {"filterable": False}}}}

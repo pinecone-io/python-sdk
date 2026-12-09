@@ -92,7 +92,7 @@ Use `query()` for raw vector search on standard indexes. Use `search()` for text
 |--------|----------|----------|
 | `index.documents.upsert(namespace=, documents=[...])` | Your index declares a `schema=` (document index) | Manual — all documents in one request |
 | `index.upsert(vectors=[...])` | You have pre-computed vectors (<1000 per call) | Manual — all vectors in one request |
-| `index.upsert_from_dataframe(df)` | You have a pandas DataFrame of vectors | Automatic — batches of 500 (configurable) |
+| `index.upsert_from_dataframe(df)` | You have a pandas DataFrame of vectors | Automatic — batches of 100 (configurable) |
 | `index.upsert_records(records=[...])` | Your index is a legacy integrated index (created with `create_for_model`) | Manual — all records in one request |
 | `index.start_import(uri="s3://...")` | Millions of vectors in cloud storage (Parquet) | Server-side — fully async |
 
@@ -310,10 +310,11 @@ PineconeError
 │   └── ServiceError      # 5xx
 ├── PineconeValueError    # Invalid argument (also a ValueError)
 ├── PineconeTypeError     # Wrong type (also a TypeError)
+├── PineconeRuntimeError  # Invalid state or missing optional dependency (also a RuntimeError)
 ├── PineconeTimeoutError  # Request timed out
 ├── PineconeConnectionError # Network connectivity failure
 ├── IndexInitFailedError  # Index entered InitializationFailed while waiting for readiness
-├── IndexTerminatedError  # Index entered Terminating/Disabled while waiting for readiness
+├── IndexTerminatedError  # Index entered Failed/Terminating/Disabled while waiting for readiness
 └── ResponseParsingError  # Unexpected response format
 ```
 
@@ -332,9 +333,9 @@ except PineconeError as e:
     print(e)  # Validation, timeout, or connection error
 ```
 
-**Retry behavior (HTTP):** All HTTP methods (GET, HEAD, POST, PUT, PATCH, DELETE) are automatically retried on transient failures: connection errors (`httpx.TransportError`), 408 Request Timeout, 429 Too Many Requests, and 5xx (500, 502, 503, 504). Pinecone's data-plane writes are idempotent at the server (upsert overwrites by ID, delete-by-ID is idempotent, update-by-ID is idempotent), so retrying upsert/query/fetch/delete/update on transient errors is safe. Backoff is decorrelated jitter: `uniform(backoff_factor, min(max_wait, prev_delay * 3))`, seeded with `prev_delay = backoff_factor`. `RetryConfig` passed to `Pinecone`/`AsyncPinecone` configures the control plane, and, when set explicitly, `GrpcIndex` including its REST-backed methods; it does not reach `Index`/`AsyncIndex` data-plane REST calls, which keep fixed defaults (`max_retries=3`, `backoff_factor=0.25`) and accept no `retry_config` at all. See `docs/guides/retries.md`.
+**Retry behavior (HTTP):** All HTTP methods (GET, HEAD, POST, PUT, PATCH, DELETE) are automatically retried on transient failures: connection errors (`httpx.TransportError`), 408 Request Timeout, 429 Too Many Requests (except a 429 whose reason is `MONTHLY_LIMIT_EXCEEDED`, raised at once), and 5xx (500, 502, 503, 504). The exception is `start_import`, which does not automatically retry a request that may already have reached the server. Pinecone's data-plane writes are idempotent at the server (upsert overwrites by ID, delete-by-ID is idempotent, update-by-ID is idempotent), so retrying upsert/query/fetch/delete/update on transient errors is safe. Backoff is decorrelated jitter: `uniform(backoff_factor, min(max_wait, prev_delay * 3))`, seeded with `prev_delay = backoff_factor`. `RetryConfig` passed to `Pinecone`/`AsyncPinecone` configures the control plane, and, when set explicitly, `GrpcIndex` including its REST-backed methods; it does not reach `Index`/`AsyncIndex` data-plane REST calls, which keep fixed defaults (`max_retries=3`, `backoff_factor=0.25`) and accept no `retry_config` at all. See `docs/guides/retries.md`.
 
-**Retry behavior (gRPC):** gRPC retries exactly three codes — UNAVAILABLE, RESOURCE_EXHAUSTED (rate limit), and ABORTED (concurrency conflict) — and this set is fixed, not configurable. DEADLINE_EXCEEDED is not retried — set a longer client timeout instead. All three default retryable codes are safe for Pinecone data-plane operations (upsert, query, fetch, delete-by-id, update), which are idempotent. gRPC's defaults differ from REST's: `max_retries=5`, `backoff_factor=0.1`, `max_wait=60.0`. Backoff uses the same decorrelated jitter as HTTP, except the first retry draws from a wider window (`10 * backoff_factor`). `RetryConfig.retryable_status_codes` carries HTTP statuses and is ignored on the gRPC channel, but applies to `GrpcIndex`'s REST-backed methods (`upsert_records`, `search`, the import methods).
+**Retry behavior (gRPC):** gRPC retries exactly three codes — UNAVAILABLE, RESOURCE_EXHAUSTED (rate limit; not when its reason is `MONTHLY_LIMIT_EXCEEDED`), and ABORTED (concurrency conflict) — and this set is fixed, not configurable. DEADLINE_EXCEEDED is not retried — set a longer client timeout instead. All three default retryable codes are safe for Pinecone data-plane operations (upsert, query, fetch, delete-by-id, update), which are idempotent. gRPC's defaults differ from REST's: `max_retries=5`, `backoff_factor=0.1`, `max_wait=60.0`. Backoff uses the same decorrelated jitter as HTTP, except the first retry draws from a wider window (`10 * backoff_factor`). `RetryConfig.retryable_status_codes` carries HTTP statuses and is ignored on the gRPC channel, but applies to `GrpcIndex`'s REST-backed methods (`upsert_records`, `search`, the import methods).
 
 ## Response Objects
 

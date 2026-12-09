@@ -12,6 +12,7 @@ import pytest
 import respx
 
 from pinecone._internal.config import PineconeConfig
+from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import AsyncHTTPClient, HTTPClient, _raise_for_status
 from pinecone.errors.exceptions import (
     ApiError,
@@ -31,11 +32,15 @@ PRECONDITION_MESSAGE = (
 
 
 def _make_sync_client() -> HTTPClient:
-    return HTTPClient(PineconeConfig(api_key="test-key", host=BASE_URL), api_version="2025-10")
+    return HTTPClient(
+        PineconeConfig(api_key="test-key", host=BASE_URL), api_version=CONTROL_PLANE_API_VERSION
+    )
 
 
 def _make_async_client() -> AsyncHTTPClient:
-    return AsyncHTTPClient(PineconeConfig(api_key="test-key", host=BASE_URL), api_version="2025-10")
+    return AsyncHTTPClient(
+        PineconeConfig(api_key="test-key", host=BASE_URL), api_version=CONTROL_PLANE_API_VERSION
+    )
 
 
 def _error_body(code: str, message: str, status: int) -> dict[str, object]:
@@ -111,7 +116,7 @@ class TestRaiseForStatusMapping:
         assert err.message == PAYMENT_MESSAGE
         assert err.error_code == "PAYMENT_REQUIRED"
         assert err.request_id == "req-402"
-        assert err.reason == "Payment Required"
+        assert err.reason is None
 
     def test_412_maps_to_failed_precondition(self) -> None:
         response = httpx.Response(
@@ -126,7 +131,7 @@ class TestRaiseForStatusMapping:
         assert err.message == PRECONDITION_MESSAGE
         assert err.error_code == "FAILED_PRECONDITION"
         assert err.request_id == "req-412"
-        assert err.reason == "Precondition Failed"
+        assert err.reason is None
 
     @pytest.mark.parametrize(
         ("status", "expected"),

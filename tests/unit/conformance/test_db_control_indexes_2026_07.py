@@ -73,7 +73,14 @@ INDEX_FOR_MODEL: dict[str, Any] = {
     },
 }
 
-INDEX_LIST: dict[str, Any] = {"indexes": [INDEX]}
+INCOMPATIBLE_INDEX: dict[str, Any] = {
+    "name": "docs-v2",
+    "minimum_api_version": "2027-04",
+    "preview_api_version": None,
+    "message": "Index 'docs-v2' uses features that API version 2026-10 can't represent.",
+}
+
+INDEX_LIST: dict[str, Any] = {"indexes": [INDEX], "incompatible_indexes": [INCOMPATIBLE_INDEX]}
 
 INDEX_OPTIONALS = ["tags"]
 
@@ -545,6 +552,27 @@ async def test_async_list_indexes(
         return_value=httpx.Response(200, json=INDEX_LIST)
     )
     assert [idx.name async for idx in async_pc.indexes.list()] == [INDEX_NAME]
+    _conforms(claim, route, _IndexListEnvelope, INDEX_LIST, ["indexes"])
+
+
+@api_op("db_control:list_indexes")
+def test_list_incompatible_indexes(claim: Any, pc: Pinecone, respx_mock: respx.MockRouter) -> None:
+    route = respx_mock.get(f"{BASE_URL}/indexes").mock(
+        return_value=httpx.Response(200, json=INDEX_LIST)
+    )
+    assert [entry.to_dict() for entry in pc.indexes.list_incompatible()] == [INCOMPATIBLE_INDEX]
+    _conforms(claim, route, _IndexListEnvelope, INDEX_LIST, ["indexes"])
+
+
+@api_op("db_control:list_indexes")
+async def test_async_list_incompatible_indexes(
+    claim: Any, async_pc: AsyncPinecone, respx_mock: respx.MockRouter
+) -> None:
+    route = respx_mock.get(f"{BASE_URL}/indexes").mock(
+        return_value=httpx.Response(200, json=INDEX_LIST)
+    )
+    result = await async_pc.indexes.list_incompatible()
+    assert [entry.to_dict() for entry in result] == [INCOMPATIBLE_INDEX]
     _conforms(claim, route, _IndexListEnvelope, INDEX_LIST, ["indexes"])
 
 

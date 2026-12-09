@@ -16,8 +16,11 @@ P = ParamSpec("P")
 
 __all__ = [
     "HtmlBuilder",
+    "IncompatibleDisplay",
     "abbreviate_dict",
     "abbreviate_list",
+    "incompatible_lines",
+    "incompatible_suffix",
     "render_table",
     "safe_display",
     "truncate_text",
@@ -247,3 +250,93 @@ def safe_display(method: Callable[..., Any]) -> Callable[..., Any]:
             return fallback
 
     return wrapper
+
+
+_INCOMPATIBLE_SHOWN = 10
+_INCOMPATIBLE_NAME_CHARS = 60
+
+
+def incompatible_suffix(incompatible: Any) -> str:
+    """``", +2 incompatible"`` for a non-empty list, ``""`` otherwise. Never raises."""
+    try:
+        count = len(incompatible)
+    except Exception:
+        return ""
+    return f", +{count} incompatible" if count else ""
+
+
+def _describe_entry(entry: Any) -> tuple[str, str]:
+    try:
+        name = truncate_text(str(entry.resource_id), _INCOMPATIBLE_NAME_CHARS)
+    except Exception:
+        name = "<unknown>"
+    try:
+        version = entry.minimum_api_version or entry.preview_api_version
+    except Exception:
+        version = None
+    needs = f"needs API version {version}" if version else "no public API version yet"
+    return name or "<unknown>", needs
+
+
+def incompatible_lines(incompatible: Any) -> list[tuple[str, str]]:
+    """``(name, needs)`` rows for the first entries, plus one ``...and N more`` row.
+
+    Names are cut to a fixed width so a long one cannot swamp the display.
+    Never raises: an entry that cannot be read shows as ``<unknown>``.
+    """
+    try:
+        entries = list(incompatible)
+    except Exception:
+        return []
+    rows = [_describe_entry(entry) for entry in entries[:_INCOMPATIBLE_SHOWN]]
+    if len(entries) > _INCOMPATIBLE_SHOWN:
+        rows.append((f"...and {len(entries) - _INCOMPATIBLE_SHOWN} more", ""))
+    return rows
+
+
+class IncompatibleDisplay:
+    """``repr`` and notebook forms for a list result that skips incompatible resources.
+
+    The class supplies ``incompatible`` and ``_items_repr()``, the bracketed
+    items part of its repr. ``repr`` appends the incompatible count; the
+    IPython and HTML forms also name the skipped resources. None of them
+    raises, whatever the entries hold.
+    """
+
+    incompatible: Any
+
+    def _items_repr(self) -> str:
+        raise NotImplementedError  # raise-builtin: subclass hook; every subclass overrides it
+
+    def _items_count(self) -> int | None:
+        return len(self)  # type: ignore[arg-type]
+
+    def __repr__(self) -> str:
+        try:
+            body = self._items_repr()
+        except Exception:
+            body = "[...]"
+        return f"{type(self).__name__}({body}{incompatible_suffix(self.incompatible)})"
+
+    @safe_display
+    def _repr_pretty_(self, p: Any, cycle: bool) -> None:
+        p.text(repr(self))
+        if cycle:
+            return
+        for name, needs in incompatible_lines(self.incompatible):
+            p.break_()
+            p.text(f"  incompatible: {name}" + (f" ({needs})" if needs else ""))
+
+    @safe_display
+    def _repr_html_(self) -> str:
+        builder = HtmlBuilder(type(self).__name__)
+        count = self._items_count()
+        if count is not None:
+            builder.row("Listed:", count)
+        rows = incompatible_lines(self.incompatible)
+        builder.row("Incompatible:", len(self.incompatible))
+        if rows:
+            builder.section(
+                "Not listed: this API version can't describe them", rows, theme="warning"
+            )
+        return builder.build()

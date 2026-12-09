@@ -132,7 +132,7 @@ interval is already generous.
 {meth}`~pinecone.index.Index.list_imports` yields one
 {class}`~pinecone.models.imports.model.ImportModel` per import operation, following the
 pagination tokens itself. Note that it yields **individual operations**, not pages —
-unlike {meth}`~pinecone.index.Index.list_namespaces`, which yields a page at a time. Both
+unlike {meth}`index.namespaces.list() <pinecone.client.namespaces.Namespaces.list>`, which yields a page at a time. Both
 are plain generators, so nothing is requested until you iterate:
 
 ```python

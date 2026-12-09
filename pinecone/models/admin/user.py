@@ -11,6 +11,28 @@ from pinecone.models._mixin import StructDictMixin, _struct_to_dict_recursive
 from pinecone.models.admin.pagination import PaginationResponse
 
 
+class UserAccount(StructDictMixin, Struct, kw_only=True):
+    """One account a user can log in with.
+
+    Attributes:
+        type (str): The kind of account: ``"personal"`` for any login not tied to
+            an SSO connection (email/code, Google, GitHub), or ``"sso"`` for an
+            account on the organization's SSO connection. Other values may be
+            added, so compare rather than assume the set is closed.
+        name_id (str | None): The SAML NameID the identity provider sends for
+            this account. Present only when ``type`` is ``"sso"``.
+
+    Examples:
+        >>> from pinecone.models.admin.user import UserAccount
+        >>> account = UserAccount(type="sso", name_id="alice@example.com")
+        >>> account.type, account.name_id
+        ('sso', 'alice@example.com')
+    """
+
+    type: str
+    name_id: str | None = None
+
+
 class UserModel(StructDictMixin, Struct, kw_only=True):
     """Response model for a user who is a member of the organization.
 
@@ -26,14 +48,33 @@ class UserModel(StructDictMixin, Struct, kw_only=True):
         email (str): The user's email address.
         name (str | None): The user's display name, or ``None`` when the user
             has not set one. The server omits the field entirely in that case.
+        accounts (list[UserAccount] | None): The accounts the user can log in
+            with: one ``"sso"`` :class:`UserAccount` per account on the
+            organization's SSO connection, and one ``"personal"`` entry if the
+            user has a personal account. ``None`` when the organization has no
+            SSO connection, because the server then omits the field.
 
     Examples:
-        >>> from pinecone.models.admin.user import UserModel
+        >>> from pinecone.models.admin.user import UserAccount, UserModel
         >>> user = UserModel(id="e2e92523-85dc-4142-b8c2-e681be8b78df", email="alice@example.com")
         >>> user.email
         'alice@example.com'
         >>> user.name is None
         True
+
+        In an organization with an SSO connection, ``accounts`` lists how the
+        user can log in:
+
+        >>> sso_user = UserModel(
+        ...     id="e2e92523-85dc-4142-b8c2-e681be8b78df",
+        ...     email="alice@example.com",
+        ...     accounts=[
+        ...         UserAccount(type="sso", name_id="alice@example.com"),
+        ...         UserAccount(type="personal"),
+        ...     ],
+        ... )
+        >>> [account.type for account in sso_user.accounts]
+        ['sso', 'personal']
 
     .. seealso::
        - :class:`~pinecone.models.admin.invite.InviteModel`: the same person
@@ -43,6 +84,7 @@ class UserModel(StructDictMixin, Struct, kw_only=True):
     id: str
     email: str
     name: str | None = None
+    accounts: list[UserAccount] | None = None
 
 
 class UserList(Struct, kw_only=True):

@@ -169,6 +169,56 @@ class GrpcChannelProtocol(Protocol):
         """Delete a namespace."""
         ...
 
+    def create_namespace_alias(
+        self,
+        name: str,
+        target_namespace: str,
+        *,
+        timeout_s: float | None = None,
+    ) -> dict[str, Any]:
+        """Create a namespace alias."""
+        ...
+
+    def describe_namespace_alias(
+        self,
+        alias_name: str,
+        *,
+        timeout_s: float | None = None,
+    ) -> dict[str, Any]:
+        """Describe a namespace alias."""
+        ...
+
+    def repoint_namespace_alias(
+        self,
+        alias_name: str,
+        target_namespace: str,
+        *,
+        timeout_s: float | None = None,
+    ) -> dict[str, Any]:
+        """Repoint a namespace alias at a different namespace."""
+        ...
+
+    def delete_namespace_alias(
+        self,
+        alias_name: str,
+        *,
+        timeout_s: float | None = None,
+    ) -> None:
+        """Delete a namespace alias."""
+        ...
+
+    def list_namespace_aliases(
+        self,
+        *,
+        pagination_token: str | None = None,
+        limit: int | None = None,
+        prefix: str | None = None,
+        target_namespace: str | None = None,
+        timeout_s: float | None = None,
+    ) -> dict[str, Any]:
+        """List namespace aliases (single page)."""
+        ...
+
     def close(self) -> None:
         """Close the channel and release resources."""
         ...

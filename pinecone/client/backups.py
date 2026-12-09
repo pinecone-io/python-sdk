@@ -145,6 +145,11 @@ class Backups:
     ) -> BackupList:
         """List one page of backups.
 
+        Backups this API version can't describe are left out and listed in
+        the returned page's ``incompatible`` attribute; the first response that
+        includes any emits a one-time
+        :class:`~pinecone.errors.IncompatibleResourceWarning`.
+
         When *index_name* is given, lists backups of that index only;
         otherwise lists every backup in the project. One call returns one
         page, and iterating the result does not fetch the next one. Follow

@@ -449,10 +449,10 @@ _SEMANTIC_INDEX_RESPONSE = {
 _ORG_RESPONSE = {
     "id": "org-abc123",
     "name": "Acme Corp",
-    "plan": "Standard",
-    "payment_status": "Active",
+    "plan": "standard",
+    "payment_status": "active",
     "created_at": "2024-01-01T00:00:00Z",
-    "support_tier": "Standard",
+    "support_tier": "developer",
 }
 
 _PROJECT_RESPONSE = {
@@ -470,6 +470,7 @@ _API_KEY_MODEL = {
     "project_id": "proj-abc123",
     "roles": ["DataPlaneEditor"],
     "description": "Used by the search service",
+    "created_at": "2026-04-10T15:23:00Z",
 }
 
 _API_KEY_WITH_SECRET = {
@@ -597,6 +598,21 @@ _MODEL_INFO_RESPONSE = {
     ],
     "vector_type": "dense",
     "default_dimension": 1024,
+    "modalities": ["text"],
+    "supported_on": ["standalone_inference", "integrated_index", "document_index"],
+    "supported_dimensions": [1024],
+}
+
+_RANGE_MODEL_INFO_RESPONSE = {
+    "model": "text-embedding-3-small",
+    "short_description": "An embedding model with a configurable output dimension",
+    "type": "embed",
+    "supported_parameters": [
+        {"parameter": "dimension", "type": "numeric_range", "value_type": "integer",
+         "required": False, "min": 1, "max": 1536, "default": 1536},
+    ],
+    "vector_type": "dense",
+    "default_dimension": 1536,
 }
 
 _COLLECTION_RESPONSE = {
@@ -611,11 +627,12 @@ _COLLECTION_RESPONSE = {
 _MODELS = [
     {"model": "multilingual-e5-large", "short_description": "A multilingual embedding model",
      "type": "embed", "supported_parameters": [], "vector_type": "dense",
-     "default_dimension": 1024},
+     "default_dimension": 1024, "modalities": ["text"]},
     {"model": "pinecone-sparse-english-v0", "short_description": "A sparse embedding model",
-     "type": "embed", "supported_parameters": [], "vector_type": "sparse"},
+     "type": "embed", "supported_parameters": [], "vector_type": "sparse",
+     "modalities": ["text"]},
     {"model": "bge-reranker-v2-m3", "short_description": "A reranking model",
-     "type": "rerank", "supported_parameters": []},
+     "type": "rerank", "supported_parameters": [], "modalities": ["text"]},
 ]
 
 
@@ -733,7 +750,7 @@ def _documents_response(request):
                 if _m["_id"].startswith(_prefix)
             ],
             "namespace": "published",
-            "usage": {"read_units": 1},
+            "usage": {"read_units": 1, "egress_bytes": 64},
         }
     return {} if _body.get("filter") is None else {"matched_records": 2}
 
@@ -781,6 +798,7 @@ _SEARCH_HITS = [
 
 
 def _records_search_response(request):
+    _namespace = request.url.path.split("/records/namespaces/", 1)[1].rsplit("/search", 1)[0]
     _body = json.loads(request.content or b"{}")
     _query = _body.get("query") or {}
     _rerank = _body.get("rerank") or {}
@@ -790,7 +808,7 @@ def _records_search_response(request):
         _usage["embed_total_tokens"] = 8
     if _rerank:
         _usage["rerank_units"] = 1
-    return {"result": {"hits": _SEARCH_HITS[:_limit]}, "usage": _usage}
+    return {"result": {"hits": _SEARCH_HITS[:_limit]}, "usage": _usage, "namespace": _namespace}
 
 
 def _vectors_query_response(request):
@@ -805,6 +823,48 @@ def _vectors_query_response(request):
             _match.pop("metadata")
     return {"matches": _matches, "namespace": _body.get("namespace", ""),
             "usage": {"readUnits": 1}}
+
+
+_ALIAS_TIMESTAMP = "2026-09-01T12:00:00Z"
+_ALIASES = {"movies": "movies-2026-09", "movies-staging": "movies-2026-10",
+            "shows": "shows-2026-08"}
+
+
+def _alias(name, target, updated=_ALIAS_TIMESTAMP):
+    return {"name": name, "target_namespace": target,
+            "created_at": _ALIAS_TIMESTAMP, "updated_at": updated}
+
+
+def _namespace_alias_response(request):
+    path = request.url.path
+    method = request.method
+    if path.endswith("/namespace-aliases"):
+        if method == "POST":
+            body = json.loads(request.content or b"{}")
+            return _alias(body["name"], body["target_namespace"])
+        params = request.url.params
+        aliases = [
+            _alias(name, target) for name, target in sorted(_ALIASES.items())
+            if name.startswith(params.get("prefix", ""))
+            and params.get("target_namespace") in (None, target)
+        ]
+        return {"namespace_aliases": aliases, "total_count": len(aliases)}
+    name = path.rsplit("/", 1)[-1]
+    if method == "PATCH":
+        body = json.loads(request.content or b"{}")
+        return _alias(name, body["target_namespace"], "2026-10-01T09:30:00Z")
+    if method == "DELETE":
+        return {}
+    return _alias(name, _ALIASES[name])
+
+
+def _incompatible(id_field, value, kind):
+    return {
+        id_field: value,
+        "minimum_api_version": "2027-04",
+        "preview_api_version": None,
+        "message": f"{kind} {value!r} uses features that API version 2026-10 can't represent.",
+    }
 
 
 def _route_request(request):
@@ -935,12 +995,16 @@ def _route_request(request):
                 _page = {"data": [_BACKUP_SCHEDULE_HISTORY_DONE], "pagination": None}
             else:
                 _page = {"data": [_BACKUP_SCHEDULE_HISTORY_SCHEDULED],
-                         "pagination": {"next": "history-page-2"}}
+                         "pagination": {"next": "history-page-2"},
+                         "incompatible_data": [
+                             _incompatible("backup_id", "bk-2027", "Backup")]}
             return httpx.Response(200, content=json.dumps(_page).encode(),
                                   headers={"content-type": "application/json"})
         if method == "GET" and path.endswith("/backup-schedules"):
             return httpx.Response(200, content=json.dumps(
-                {"data": [_BACKUP_SCHEDULE_RESPONSE], "pagination": None}).encode(),
+                {"data": [_BACKUP_SCHEDULE_RESPONSE], "pagination": None,
+                 "incompatible_data": [
+                     _incompatible("schedule_id", "sched-2027", "Backup schedule")]}).encode(),
                                   headers={"content-type": "application/json"})
         if method == "POST":
             return httpx.Response(201,
@@ -966,7 +1030,8 @@ def _route_request(request):
                 else:
                     _rows = [_BACKUP_RESPONSE]
                 return httpx.Response(200, content=json.dumps(
-                    {"data": _rows, "pagination": None}).encode(),
+                    {"data": _rows, "pagination": None, "incompatible_data": [
+                        _incompatible("backup_id", "bk-2027", "Backup")]}).encode(),
                                       headers={"content-type": "application/json"})
             # POST create-backup returns a BackupModel
             return httpx.Response(202, content=json.dumps(_BACKUP_RESPONSE).encode(),
@@ -976,11 +1041,22 @@ def _route_request(request):
                 "restore_job_id": "rj-123", "index_id": "idx-123"}).encode(),
                                   headers={"content-type": "application/json"})
         if method in ("GET", "HEAD") and not path.split("/indexes")[-1].lstrip("/"):
-            return httpx.Response(200, content=json.dumps({"indexes": []}).encode(),
-                                  headers={"content-type": "application/json"})
+            return httpx.Response(200, content=json.dumps({
+                "indexes": [],
+                "incompatible_indexes": [_incompatible("name", "docs-v2", "Index")],
+            }).encode(), headers={"content-type": "application/json"})
         if method == "DELETE":
             return httpx.Response(204, content=b"",
                                   headers={"content-type": "application/json"})
+        if method == "PATCH":
+            _rc = json.loads(request.read() or b"{}").get("read_capacity") or {}
+            if _rc.get("mode") == "Dedicated":
+                _dedicated = {"node_type": "b1", "shards": 1, **_rc.get("dedicated", {})}
+                return httpx.Response(200, content=json.dumps({
+                    **_INDEX_RESPONSE,
+                    "read_capacity": {"mode": "Dedicated", "dedicated": _dedicated,
+                                      "status": {"state": "Ready"}},
+                }).encode(), headers={"content-type": "application/json"})
         return httpx.Response(200, content=json.dumps(_INDEX_RESPONSE).encode(),
                               headers={"content-type": "application/json"})
 
@@ -1007,7 +1083,9 @@ def _route_request(request):
         if method == "GET" and path.endswith("/restore-jobs"):
             if request.url.params.get("paginationToken") is None:
                 _body = {"data": [_RESTORE_JOB_RESPONSE],
-                         "pagination": {"next": "rj-page-2"}}
+                         "pagination": {"next": "rj-page-2"},
+                         "incompatible_data": [
+                             _incompatible("restore_job_id", "rj-2027", "Restore job")]}
             else:
                 _body = {"data": [_RESTORE_JOB_RESPONSE_2], "pagination": None}
             return httpx.Response(200, content=json.dumps(_body).encode(),
@@ -1020,7 +1098,9 @@ def _route_request(request):
             return httpx.Response(200, content=json.dumps({"collections": [
                 _COLLECTION_RESPONSE,
                 {"name": "product-catalog-snapshot", "status": "Initializing",
-                 "environment": "us-east1-gcp"}]}).encode(),
+                 "environment": "us-east1-gcp"}],
+                "incompatible_collections": [
+                    _incompatible("name", "archive-2025", "Collection")]}).encode(),
                                   headers={"content-type": "application/json"})
         if method == "DELETE":
             return httpx.Response(204, content=b"",
@@ -1101,15 +1181,19 @@ def _route_request(request):
         if path.endswith("/models"):
             wanted_type = request.url.params.get("type")
             wanted_vector_type = request.url.params.get("vector_type")
+            wanted_modality = request.url.params.get("modality")
             models = [
                 m for m in _MODELS
                 if (wanted_type is None or m["type"] == wanted_type)
                 and (wanted_vector_type is None or m.get("vector_type") == wanted_vector_type)
+                and (wanted_modality is None or wanted_modality in m["modalities"])
             ]
             return httpx.Response(200, content=json.dumps({"models": models}).encode(),
                                   headers={"content-type": "application/json"})
         # Single model describe
-        return httpx.Response(200, content=json.dumps(_MODEL_INFO_RESPONSE).encode(),
+        _info = (_RANGE_MODEL_INFO_RESPONSE if path.endswith("/text-embedding-3-small")
+                 else _MODEL_INFO_RESPONSE)
+        return httpx.Response(200, content=json.dumps(_info).encode(),
                               headers={"content-type": "application/json"})
 
     if "/bulk/imports" in path:
@@ -1123,8 +1207,14 @@ def _route_request(request):
             "id": "1", "status": "InProgress",
             "uri": "s3://acme-exports/articles/",
             "createdAt": "2026-01-15T00:00:00Z",
-            "percentComplete": 50.0, "recordsImported": 12000}).encode(),
+            "percentComplete": 50.0, "recordsImported": 12000,
+            "validationResult": {"importSuccesses": 12000, "importErrors": 0}}).encode(),
                               headers={"content-type": "application/json"})
+
+    if "/namespace-aliases" in path:
+        return httpx.Response(
+            200, content=json.dumps(_namespace_alias_response(request)).encode(),
+            headers={"content-type": "application/json"})
 
     # Above the generic data-plane branch: its "/upsert" and "/fetch" substring
     # tests would otherwise shadow /namespaces/{ns}/documents/upsert and .../fetch.

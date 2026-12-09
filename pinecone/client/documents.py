@@ -19,7 +19,7 @@ from pinecone._internal.documents_helpers import (
     _validate_documents,
 )
 from pinecone._internal.keyword_only import keyword_only_methods
-from pinecone._internal.validation import require_in_range, validate_timeout
+from pinecone._internal.validation import require_in_range, validate_request_timeout
 from pinecone.models.batch import BatchResult
 from pinecone.models.documents.document import DocumentRecord, UpdateDocumentRecord
 from pinecone.models.documents.responses import (
@@ -128,10 +128,13 @@ class Documents:
         exactly only up to 2**53 in magnitude. A larger integer, such as a
         snowflake ID or a nanosecond timestamp, is stored and returned rounded,
         and a filter on it may also match documents whose values round to the
-        same float. To keep it exact, store it as a string in a field the index
-        schema does not declare as ``integer`` or ``float``; a declared numeric
-        field rejects a string with a 400. A field declared ``integer`` also
-        rejects a value above 2**63 - 1 with a 400 instead of rounding it.
+        same float. To keep it exact, store it as a string.
+
+        New index schemas have no numeric field types. On an older index, a
+        field declared as ``integer`` or ``float`` rejects a string with a 400.
+        An ``integer`` field also rejects a value above 2**63 - 1 with a 400
+        instead of rounding it.
+
         :meth:`fetch` and :meth:`search` return every number as a float, so
         ``5`` comes back as ``5.0``.
 
@@ -161,7 +164,10 @@ class Documents:
                 is empty or longer than one request accepts, or any document has
                 a missing, empty, non-string, non-ASCII, overlong, or duplicate
                 ``_id``; the message names the offending document's position.
-                Also raised if ``timeout`` is zero or negative.
+                Also raised if ``timeout`` is zero, negative or NaN.
+            :exc:`PineconeTypeError`: If ``timeout`` is not a number or
+                ``documents`` is not a list, such as a lone
+                :class:`~pinecone.models.documents.document.DocumentRecord`.
             :exc:`ApiError`: If a document lacks a field its schema requires
                 (400).
             :exc:`~pinecone.errors.exceptions.PayloadTooLargeError`: If one
@@ -199,7 +205,7 @@ class Documents:
            - :meth:`~pinecone.index.Index.upsert`: for indexes where you
              provide your own vectors.
         """
-        validate_timeout("timeout", timeout)
+        validate_request_timeout(timeout)
         segment = _encode_document_namespace(namespace)
         normalized = _validate_documents(documents)
         logger.info("Upserting %d documents into namespace %r", len(normalized), namespace)
@@ -297,7 +303,12 @@ class Documents:
                 is empty or contains an invalid or duplicate ``_id``, or
                 ``batch_size`` or ``max_concurrency`` is outside its accepted
                 range.
-                Also raised if ``timeout`` or ``total_timeout`` is zero or negative.
+                Also raised if ``timeout`` is zero, negative or NaN, or
+                ``total_timeout`` is zero or negative. A bad ``timeout`` raises
+                before any batch is sent.
+            :exc:`PineconeTypeError`: If ``timeout`` is not a number or
+                ``documents`` is not a list, such as a lone
+                :class:`~pinecone.models.documents.document.DocumentRecord`.
 
         Examples:
             On an index whose schema declares ``embedding`` as a
@@ -341,7 +352,7 @@ class Documents:
              choosing a batch size and concurrency, and reading the gate
              counters on the result.
         """
-        validate_timeout("timeout", timeout)
+        validate_request_timeout(timeout)
         effective_max_concurrency = (
             DEFAULT_MAX_CONCURRENCY if max_concurrency is None else max_concurrency
         )
@@ -408,11 +419,11 @@ class Documents:
                 that matches any clause is returned, and one that matches
                 several scores the sum of the scores from each clause it
                 matches. A ``text`` clause naming several ``fields`` works the
-                same way across those fields. Repeating a clause, naming a
-                field twice, or writing one query as both a ``text`` and a
-                ``query_string`` clause scores it once, so repeating a clause
-                does not up-weight it. To
-                weight a term, give it a ``^N`` boost in a
+                same way across those fields. Repeating a clause or naming a
+                field twice scores it once, so repeating a clause does not
+                up-weight it. Writing one query as both a ``text`` and a
+                ``query_string`` clause is not a repeat: a document matching
+                both scores the sum of the two. To weight a term, give it a ``^N`` boost in a
                 :class:`~pinecone.models.documents.score_by.QueryStringQuery`,
                 such as ``title:entropy^5``; a ``text`` clause has no boost. To
                 require several terms together, use ``AND`` inside one
@@ -466,7 +477,7 @@ class Documents:
                 is empty, has more clauses than one request accepts, or
                 combines a vector, ``embed`` or ``sparse_embed`` clause with any
                 other clause, or ``top_k`` is outside its accepted range.
-                Also raised if ``timeout`` is zero or negative.
+                Also raised if ``timeout`` is zero, negative or NaN.
             :exc:`PineconeTypeError`: If ``top_k`` is not an integer (a bool is
                 not accepted), ``score_by`` is not a list of clauses (wrap a
                 single clause as ``[clause]``), holds an item that is neither a
@@ -475,6 +486,7 @@ class Documents:
                 ``filter`` is not a dict (call ``.to_dict()`` on a
                 filter-builder :class:`~pinecone.utils.filter_builder.Condition`),
                 or ``include_fields`` is a bare ``str`` rather than a list.
+                Also raised if ``timeout`` is not a number.
 
         Examples:
             >>> from pinecone import Pinecone, TextQuery
@@ -512,7 +524,7 @@ class Documents:
            - :meth:`~pinecone.index.Index.query`: nearest-neighbor search
              over vectors you provide.
         """
-        validate_timeout("timeout", timeout)
+        validate_request_timeout(timeout)
         segment = _encode_document_namespace(namespace)
         body = _build_search_documents_body(
             score_by=score_by,
@@ -603,13 +615,14 @@ class Documents:
                 an empty dict, ``ids`` holds more IDs than one request
                 accepts, ``pagination_token`` is passed without ``filter``, or
                 ``limit`` is outside its accepted range.
-                Also raised if ``timeout`` is zero or negative.
+                Also raised if ``timeout`` is zero, negative or NaN.
             :exc:`PineconeTypeError`: If ``limit`` is not an integer (a bool is
                 not accepted), ``filter`` is not a dict (call
                 ``.to_dict()`` on a filter-builder
                 :class:`~pinecone.utils.filter_builder.Condition`), or
                 ``ids`` or ``include_fields`` is a bare ``str`` rather than
                 a list.
+                Also raised if ``timeout`` is not a number.
 
         Examples:
             Fetch specific documents by ID. IDs that do not exist are absent
@@ -667,7 +680,7 @@ class Documents:
            - `Pagination <https://sdk.pinecone.io/python/guides/pagination.html>`__:
              the pagination shapes the SDK uses and when each applies.
         """
-        validate_timeout("timeout", timeout)
+        validate_request_timeout(timeout)
         segment = _encode_document_namespace(namespace)
         body = _build_fetch_documents_body(
             ids=ids,
@@ -731,11 +744,14 @@ class Documents:
                 than one of ``ids``/``filter``/``delete_all`` is provided,
                 ``filter`` is an empty dict, or ``ids`` holds more IDs than one
                 request accepts.
-                Also raised if ``timeout`` is zero or negative.
+                Also raised if ``timeout`` is zero, negative or NaN.
             :exc:`PineconeTypeError`: If ``filter`` is not a dict (call
                 ``.to_dict()`` on a filter-builder
                 :class:`~pinecone.utils.filter_builder.Condition`), or
                 ``ids`` is a bare ``str`` rather than a list.
+                Also raised if ``timeout`` is not a number or ``documents`` is
+                not a list, such as a lone
+                :class:`~pinecone.models.documents.document.UpdateDocumentRecord`.
             :exc:`NotFoundError`: If ``namespace`` does not exist in the index.
 
         Examples:
@@ -773,12 +789,13 @@ class Documents:
                     pass
 
         .. seealso::
-           - :meth:`~pinecone.index.Index.delete_namespace`: to remove the
+           - :meth:`Index.namespaces.delete()
+             <pinecone.client.namespaces.Namespaces.delete>`: to remove the
              namespace itself, rather than emptying it with ``delete_all``.
            - :meth:`~pinecone.index.Index.delete`: for indexes where you
              provide your own vectors.
         """
-        validate_timeout("timeout", timeout)
+        validate_request_timeout(timeout)
         segment = _encode_document_namespace(namespace)
         body = _build_delete_documents_body(ids=ids, filter=filter, delete_all=delete_all)
         logger.info("Deleting documents from namespace %r", namespace)
@@ -854,7 +871,7 @@ class Documents:
                 an empty dict or carries no patch, ``documents`` is empty or
                 longer than one request accepts, or a patch is malformed; the
                 message names the offending position.
-                Also raised if ``timeout`` is zero or negative.
+                Also raised if ``timeout`` is zero, negative or NaN.
             :exc:`ApiError`: If a field value is ``None``, which the server
                 rejects; use ``_remove_fields`` (per-ID) or ``remove_fields``
                 (by-filter) to remove a field instead.
@@ -862,6 +879,7 @@ class Documents:
                 ``.to_dict()`` on a filter-builder
                 :class:`~pinecone.utils.filter_builder.Condition`), or
                 ``remove_fields`` is a bare ``str`` rather than a list.
+                Also raised if ``timeout`` is not a number.
             :exc:`NotFoundError`: If ``namespace`` does not exist in the index.
 
         Warns:
@@ -911,7 +929,7 @@ class Documents:
            - :meth:`~pinecone.index.Index.update`: for indexes where you
              provide your own vectors.
         """
-        validate_timeout("timeout", timeout)
+        validate_request_timeout(timeout)
         segment = _encode_document_namespace(namespace)
         body = _build_update_documents_body(
             documents=documents,
@@ -963,16 +981,20 @@ class Documents:
             :class:`~pinecone.models.pagination.Paginator` over
             :class:`ListedDocumentRecord` objects. Supports ``for`` loops,
             :meth:`~pinecone.models.pagination.Paginator.to_list`, and
-            :meth:`~pinecone.models.pagination.Paginator.pages`.
+            :meth:`~pinecone.models.pagination.Paginator.pages`. Each page from
+            :meth:`~pinecone.models.pagination.Paginator.pages` carries what its
+            request cost as ``page.usage``, a
+            :class:`~pinecone.models.documents.responses.DocumentListUsage`.
 
         Raises:
             :exc:`PineconeTypeError`: If ``limit`` is not an integer (a bool is
                 not accepted).
+                Also raised if ``timeout`` is not a number.
             :exc:`PineconeValueError`: If ``namespace`` is empty, ``prefix``
                 is too long or not ASCII, or ``limit`` is outside its accepted
                 range.
                 Raised by this call, before the paginator is returned.
-                Also raised if ``timeout`` is zero or negative.
+                Also raised if ``timeout`` is zero, negative or NaN.
 
         Examples:
             Iterate every document ID in the namespace, letting the paginator
@@ -993,6 +1015,16 @@ class Documents:
             ...     print(len(page.items), page.pagination_token)
             2 None
 
+            Each page also reports what its request cost:
+
+            >>> for page in idx.documents.list(namespace="published").pages():
+            ...     print(page.usage.read_units, page.usage.egress_bytes)
+            1 64
+
+        .. versionchanged:: 11.0
+           Pages from :meth:`~pinecone.models.pagination.Paginator.pages`
+           carry ``usage``.
+
         .. seealso::
            - :meth:`fetch`: to read the fields of the documents, not just
              their IDs.
@@ -1001,7 +1033,7 @@ class Documents:
            - `Pagination <https://sdk.pinecone.io/python/guides/pagination.html>`__:
              the pagination shapes the SDK uses and when each applies.
         """
-        validate_timeout("timeout", timeout)
+        validate_request_timeout(timeout)
         segment = _encode_document_namespace(namespace)
         base = _build_list_documents_body(prefix=prefix, limit=limit, pagination_token=None)
 
@@ -1017,6 +1049,6 @@ class Documents:
             )
             result = DocumentsAdapter.to_list_response(response)
             next_token = result.pagination.next if result.pagination is not None else None
-            return Page(items=result.documents, pagination_token=next_token)
+            return Page(items=result.documents, pagination_token=next_token, usage=result.usage)
 
         return Paginator(fetch_page=fetch_page, initial_token=pagination_token)

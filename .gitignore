@@ -37,3 +37,6 @@ tasks/
 # design; see internal/sessions/README.md.
 internal/sessions/*
 !internal/sessions/README.md
+
+# Vale styles synced from pinecone-io/sdk-styleguide by `vale sync`.
+.vale/styles/SDK*/

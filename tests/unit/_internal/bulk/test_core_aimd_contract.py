@@ -15,6 +15,7 @@ from pinecone._internal.bulk.core import (
     STALL_CONSECUTIVE_FAILURES,
     GateCore,
 )
+from pinecone.errors.exceptions import PineconeRuntimeError
 
 
 def _drain_one(core: GateCore, now: float = 0.0) -> None:
@@ -188,7 +189,7 @@ class TestReleaseGuard:
         import pytest
 
         core = GateCore(initial_limit=1)
-        with pytest.raises(AssertionError, match="release without a matching grant"):
+        with pytest.raises(PineconeRuntimeError, match="release without a matching grant"):
             core.release(0.0)
 
 

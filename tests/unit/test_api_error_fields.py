@@ -62,7 +62,7 @@ class TestApiErrorFields:
 
 
 class TestRaiseForStatusPopulatesFields:
-    def test_raise_for_status_populates_reason_and_headers(self) -> None:
+    def test_raise_for_status_populates_headers(self) -> None:
         response = httpx.Response(
             status_code=404,
             json={"message": "Index not found"},
@@ -71,7 +71,7 @@ class TestRaiseForStatusPopulatesFields:
         with pytest.raises(NotFoundError) as exc_info:
             _raise_for_status(response)
         err = exc_info.value
-        assert err.reason == "Not Found"
+        assert err.reason is None
         assert err.headers is not None
         assert err.headers["x-request-id"] == "req-123"
 
@@ -83,7 +83,7 @@ class TestRaiseForStatusPopulatesFields:
         with pytest.raises(UnauthorizedError) as exc_info:
             _raise_for_status(response)
         err = exc_info.value
-        assert err.reason == "Unauthorized"
+        assert err.reason is None
         assert err.headers is not None
 
     def test_raise_for_status_500(self) -> None:
@@ -94,7 +94,7 @@ class TestRaiseForStatusPopulatesFields:
         with pytest.raises(ServiceError) as exc_info:
             _raise_for_status(response)
         err = exc_info.value
-        assert err.reason == "Internal Server Error"
+        assert err.reason is None
         assert err.headers is not None
 
     def test_raise_for_status_generic_error(self) -> None:
@@ -105,7 +105,7 @@ class TestRaiseForStatusPopulatesFields:
         with pytest.raises(ApiError) as exc_info:
             _raise_for_status(response)
         err = exc_info.value
-        assert err.reason == "Too Many Requests"
+        assert err.reason is None
         assert err.headers is not None
 
     def test_raise_for_status_success_no_raise(self) -> None:

@@ -2,15 +2,16 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use base64::prelude::{Engine as _, BASE64_STANDARD};
-use http::header::HeaderValue;
+use http::header::{HeaderMap, HeaderName, HeaderValue};
 use hyper_util::client::legacy::connect::{proxy::Tunnel, HttpConnector};
 use pyo3::exceptions::{PyConnectionError, PyRuntimeError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use tonic::service::interceptor::InterceptedService;
-use tonic::transport::{Channel, ClientTlsConfig};
+use tonic::transport::{Certificate, Channel, ClientTlsConfig};
 
 use crate::proto;
+use crate::proto::namespace_alias_service_client::NamespaceAliasServiceClient;
 use crate::proto::vector_service_client::VectorServiceClient;
 use crate::retry::{retry_on_transient_request, RetryConfig, ThrottleCallback};
 
@@ -95,12 +96,31 @@ fn parse_proxy_url(proxy_url: &str) -> Result<http::Uri, String> {
     Ok(proxy_dst)
 }
 
-/// CONNECT tunnel through `proxy_dst`, sending any credentials in its userinfo.
-fn proxy_tunnel(proxy_dst: http::Uri) -> Tunnel<HttpConnector> {
+/// Parse `proxy_headers` into the header map sent on the CONNECT request.
+fn proxy_header_map(proxy_headers: &[(String, String)]) -> Result<HeaderMap, String> {
+    let mut map = HeaderMap::with_capacity(proxy_headers.len());
+    for (name, value) in proxy_headers {
+        let key = HeaderName::from_bytes(name.as_bytes())
+            .map_err(|_| format!("proxy header name {name:?} is not a valid HTTP header name"))?;
+        let value = HeaderValue::from_str(value).map_err(|_| {
+            format!("the value of proxy header {name:?} is not a valid HTTP header value")
+        })?;
+        map.insert(key, value);
+    }
+    Ok(map)
+}
+
+/// CONNECT tunnel through `proxy_dst`, sending `headers` and any credentials in
+/// its userinfo. Credentials from the URL win over a `Proxy-Authorization` in
+/// `headers`, since they were given for this proxy specifically.
+fn proxy_tunnel(proxy_dst: http::Uri, headers: HeaderMap) -> Tunnel<HttpConnector> {
     let auth = proxy_basic_auth(&proxy_dst);
     let mut http_connector = HttpConnector::new();
     http_connector.enforce_http(false);
     let mut tunnel = Tunnel::new(proxy_dst, http_connector);
+    if !headers.is_empty() {
+        tunnel = tunnel.with_headers(headers);
+    }
     if let Some(auth) = auth {
         tunnel = tunnel.with_auth(auth);
     }
@@ -183,22 +203,56 @@ fn ensure_port(endpoint: &str) -> String {
     endpoint.to_string()
 }
 
+type AsciiKey = tonic::metadata::MetadataKey<tonic::metadata::Ascii>;
+type AsciiValue = tonic::metadata::MetadataValue<tonic::metadata::Ascii>;
+type BinaryKey = tonic::metadata::MetadataKey<tonic::metadata::Binary>;
+type BinaryValue = tonic::metadata::MetadataValue<tonic::metadata::Binary>;
+
+/// One caller-supplied header. gRPC reserves names ending in `-bin` for binary
+/// values, which go on the wire base64-encoded; every other name is ASCII.
+#[derive(Clone)]
+enum ExtraMetadata {
+    Ascii(AsciiKey, AsciiValue),
+    Binary(BinaryKey, BinaryValue),
+}
+
+impl ExtraMetadata {
+    fn parse(name: &str, value: &str) -> Result<Self, String> {
+        let bad_name = || format!("header name {name:?} is not valid gRPC metadata");
+        if name.to_ascii_lowercase().ends_with("-bin") {
+            let key = BinaryKey::from_bytes(name.as_bytes()).map_err(|_| bad_name())?;
+            return Ok(Self::Binary(key, BinaryValue::from_bytes(value.as_bytes())));
+        }
+        let key = AsciiKey::from_bytes(name.as_bytes()).map_err(|_| bad_name())?;
+        let value = value
+            .parse::<AsciiValue>()
+            .map_err(|_| format!("the value of header {name:?} is not valid gRPC metadata"))?;
+        Ok(Self::Ascii(key, value))
+    }
+}
+
 /// Interceptor that attaches API key, request ID (UUID v4), and API version
-/// metadata to every outgoing gRPC request.
+/// metadata to every outgoing gRPC request, then the caller's own headers.
 #[derive(Clone)]
 struct MetadataInterceptor {
-    api_key: tonic::metadata::MetadataValue<tonic::metadata::Ascii>,
-    api_version: tonic::metadata::MetadataValue<tonic::metadata::Ascii>,
+    api_key: AsciiValue,
+    api_version: AsciiValue,
+    /// Inserted last, so a caller's header replaces the SDK's of the same name,
+    /// as `additional_headers` does on REST.
+    extra: Vec<ExtraMetadata>,
 }
 
 impl MetadataInterceptor {
-    fn new(
-        api_key: &str,
-        api_version: &str,
-    ) -> Result<Self, tonic::metadata::errors::InvalidMetadataValue> {
+    fn new(api_key: &str, api_version: &str, extra: &[(String, String)]) -> Result<Self, String> {
+        let invalid = |e: tonic::metadata::errors::InvalidMetadataValue| format!("{e}");
+        let extra = extra
+            .iter()
+            .map(|(name, value)| ExtraMetadata::parse(name, value))
+            .collect::<Result<_, String>>()?;
         Ok(Self {
-            api_key: api_key.parse()?,
-            api_version: api_version.parse()?,
+            api_key: api_key.parse().map_err(invalid)?,
+            api_version: api_version.parse().map_err(invalid)?,
+            extra,
         })
     }
 }
@@ -218,45 +272,125 @@ impl tonic::service::Interceptor for MetadataInterceptor {
                 .map_err(|_| tonic::Status::internal("failed to create request ID"))?,
         );
         metadata.insert("x-pinecone-api-version", self.api_version.clone());
+        for entry in &self.extra {
+            match entry {
+                ExtraMetadata::Ascii(key, value) => {
+                    metadata.insert(key.clone(), value.clone());
+                }
+                ExtraMetadata::Binary(key, value) => {
+                    metadata.insert_bin(key.clone(), value.clone());
+                }
+            }
+        }
         Ok(request)
     }
 }
 
-/// Map a gRPC status code to the HTTP-ish status code used by ApiError subclasses.
+/// Map a gRPC status code to the HTTP status its ApiError subclass carries.
 ///
-/// Only codes whose corresponding Python exception is an ApiError subclass should
-/// appear here. Codes that map to PineconeError subclasses without status_code
-/// (PineconeTimeoutError, PineconeConnectionError) must return None.
+/// The statuses follow the gRPC-to-HTTP mapping a gateway such as Envoy applies, so
+/// a gRPC error and the same error over REST carry the same status_code. The one
+/// exception is FailedPrecondition, which keeps 412 to match FailedPreconditionError;
+/// the gateway sends it over REST as 400, and the REST client raises
+/// FailedPreconditionError with status_code 400 for it, so the class matches.
+/// Codes that map to PineconeError subclasses without status_code
+/// (PineconeTimeoutError, PineconeConnectionError) return None; so does a Cancelled
+/// status that is a client-side timeout, which `status_to_py_err` checks first.
 fn grpc_code_to_http_status(code: tonic::Code) -> Option<i32> {
     match code {
         tonic::Code::NotFound => Some(404),
-        tonic::Code::AlreadyExists => Some(409),
+        tonic::Code::AlreadyExists | tonic::Code::Aborted => Some(409),
         tonic::Code::Unauthenticated => Some(401),
         tonic::Code::PermissionDenied => Some(403),
-        tonic::Code::Internal | tonic::Code::Unknown => Some(500),
-        tonic::Code::InvalidArgument => Some(400),
+        tonic::Code::Internal | tonic::Code::Unknown | tonic::Code::DataLoss => Some(500),
+        tonic::Code::Unimplemented => Some(501),
+        tonic::Code::InvalidArgument | tonic::Code::OutOfRange => Some(400),
+        tonic::Code::FailedPrecondition => Some(412),
         tonic::Code::ResourceExhausted => Some(429),
+        tonic::Code::Cancelled => Some(499),
         _ => None,
     }
+}
+
+#[derive(Clone, PartialEq, prost::Message)]
+struct RpcStatus {
+    #[prost(int32, tag = "1")]
+    code: i32,
+    #[prost(string, tag = "2")]
+    message: String,
+    #[prost(message, repeated, tag = "3")]
+    details: Vec<prost_types::Any>,
+}
+
+#[derive(Clone, PartialEq, prost::Message)]
+struct RpcErrorInfo {
+    #[prost(string, tag = "1")]
+    reason: String,
+    #[prost(string, tag = "2")]
+    domain: String,
+    #[prost(map = "string, string", tag = "3")]
+    metadata: std::collections::HashMap<String, String>,
+}
+
+const ERROR_INFO_TYPE_URL: &str = "type.googleapis.com/google.rpc.ErrorInfo";
+
+/// The reason and metadata of the first `google.rpc.ErrorInfo` in the status's
+/// `grpc-status-details-bin`, each `None` when absent or empty.
+fn status_error_info(
+    status: &tonic::Status,
+) -> (
+    Option<String>,
+    Option<std::collections::HashMap<String, String>>,
+) {
+    use prost::Message as _;
+    let info = RpcStatus::decode(status.details())
+        .ok()
+        .and_then(|s| {
+            s.details
+                .into_iter()
+                .find(|any| any.type_url == ERROR_INFO_TYPE_URL)
+        })
+        .and_then(|any| RpcErrorInfo::decode(any.value.as_slice()).ok());
+    match info {
+        Some(info) => (
+            Some(info.reason).filter(|r| !r.is_empty()),
+            Some(info.metadata).filter(|m| !m.is_empty()),
+        ),
+        None => (None, None),
+    }
+}
+
+/// Whether the status is a monthly-quota refusal, which no retry can clear
+/// before the quota resets.
+pub(crate) fn is_monthly_limit_exceeded(status: &tonic::Status) -> bool {
+    status_error_info(status).0.as_deref() == Some("MONTHLY_LIMIT_EXCEEDED")
 }
 
 /// Convert a `tonic::Status` into the appropriate Python SDK exception.
 ///
 /// Maps tonic status codes to the Pinecone Python exception hierarchy:
 ///   - NotFound          → pinecone.errors.NotFoundError        (404)
-///   - AlreadyExists     → pinecone.errors.ConflictError        (409)
+///   - AlreadyExists/Aborted → pinecone.errors.ConflictError    (409)
 ///   - Unauthenticated   → pinecone.errors.UnauthorizedError    (401)
 ///   - PermissionDenied  → pinecone.errors.ForbiddenError       (403)
-///   - Internal/Unknown  → pinecone.errors.ServiceError         (500)
-///   - InvalidArgument   → pinecone.errors.ApiError             (400)
-///   - ResourceExhausted → pinecone.errors.ApiError             (429)
+///   - Internal/Unknown/DataLoss → pinecone.errors.ServiceError (500)
+///   - Unimplemented     → pinecone.errors.ServiceError         (501)
+///   - InvalidArgument/OutOfRange → pinecone.errors.ApiError    (400)
+///   - FailedPrecondition → pinecone.errors.FailedPreconditionError (412)
+///   - ResourceExhausted → pinecone.errors.RateLimitError       (429)
+///   - Cancelled         → pinecone.errors.ApiError             (499)
 ///   - DeadlineExceeded  → pinecone.errors.PineconeTimeoutError (no status_code)
 ///   - Cancelled("Timeout expired") → pinecone.errors.PineconeTimeoutError (no status_code)
 ///   - Unavailable       → pinecone.errors.PineconeConnectionError (no status_code)
-///   - All others        → pinecone.errors.PineconeError        (no status_code)
+///   - Ok (never an error) → pinecone.errors.PineconeError      (no status_code)
+///
+/// Each ApiError class is the one the REST client raises for the same HTTP status,
+/// so a caller sees the same class on either transport.
 ///
 /// For ApiError subclasses the exception is constructed with:
-///   (message,) positional + {status_code, body, error_code, request_id} kwargs.
+///   (message,) positional + {status_code, body, code, request_id} kwargs,
+///   plus reason and details when the status carries a
+///   `google.rpc.ErrorInfo` (left out otherwise, so they read as None).
 /// For non-ApiError subclasses only (message,) is passed. A PineconeConnectionError
 /// also gets `grpc_status = "UNAVAILABLE"` and, when the status wraps a transport
 /// error, a builtin `ConnectionError` naming that error as its `__cause__`.
@@ -266,10 +400,11 @@ fn grpc_code_to_http_status(code: tonic::Code) -> Option<i32> {
 /// those fields. The function never panics; every fallible step uses .ok() or match.
 fn status_to_py_err(status: tonic::Status) -> PyErr {
     let code = status.code();
-    // Use the raw status message as the user-facing text; the structured error_code
+    // Use the raw status message as the user-facing text; the structured code
     // field carries the gRPC code name so the "gRPC NOT_FOUND: " prefix is no longer needed.
     let msg = status.message().to_string();
     let error_code = grpc_code_name(code);
+    let (error_reason, error_details) = status_error_info(&status);
 
     // Extract request_id from gRPC trailers; try both header names for parity with REST.
     let request_id: Option<String> = status
@@ -293,21 +428,29 @@ fn status_to_py_err(status: tonic::Status) -> PyErr {
         };
 
         // Determine which exception class to raise.
-        // ApiError subclasses (those with an http_status) accept status_code/body/error_code/request_id.
+        // ApiError subclasses (those with an http_status) accept status_code/body/code/request_id.
         // Non-ApiError subclasses (PineconeTimeoutError, PineconeConnectionError, PineconeError)
         // accept only message.
+        // tonic converts per-request timeout expiry (req.set_timeout) via TimeoutExpired
+        // into Status::cancelled("Timeout expired") rather than DeadlineExceeded.
+        let is_client_timeout = code == tonic::Code::Cancelled && msg == "Timeout expired";
         let exc_class_name = match code {
             tonic::Code::NotFound => "NotFoundError",
-            tonic::Code::AlreadyExists => "ConflictError",
+            tonic::Code::AlreadyExists | tonic::Code::Aborted => "ConflictError",
             tonic::Code::Unauthenticated => "UnauthorizedError",
             tonic::Code::PermissionDenied => "ForbiddenError",
+            tonic::Code::FailedPrecondition => "FailedPreconditionError",
+            tonic::Code::ResourceExhausted => "RateLimitError",
             tonic::Code::DeadlineExceeded => "PineconeTimeoutError",
-            // tonic converts per-request timeout expiry (req.set_timeout) via TimeoutExpired
-            // into Status::cancelled("Timeout expired") rather than DeadlineExceeded.
-            tonic::Code::Cancelled if msg == "Timeout expired" => "PineconeTimeoutError",
+            tonic::Code::Cancelled if is_client_timeout => "PineconeTimeoutError",
             tonic::Code::Unavailable => "PineconeConnectionError",
-            tonic::Code::Internal | tonic::Code::Unknown => "ServiceError",
-            tonic::Code::InvalidArgument | tonic::Code::ResourceExhausted => "ApiError",
+            tonic::Code::Internal
+            | tonic::Code::Unknown
+            | tonic::Code::DataLoss
+            | tonic::Code::Unimplemented => "ServiceError",
+            tonic::Code::InvalidArgument | tonic::Code::OutOfRange | tonic::Code::Cancelled => {
+                "ApiError"
+            }
             _ => "PineconeError",
         };
 
@@ -316,7 +459,12 @@ fn status_to_py_err(status: tonic::Status) -> PyErr {
             Err(_) => return PyRuntimeError::new_err(msg),
         };
 
-        let exc_instance = if let Some(http_status) = grpc_code_to_http_status(code) {
+        let http_status = if is_client_timeout {
+            None
+        } else {
+            grpc_code_to_http_status(code)
+        };
+        let exc_instance = if let Some(http_status) = http_status {
             // ApiError subclass: synthesize body and pass structured kwargs.
             // Body construction is best-effort; if it fails we still raise the typed exception.
             let body_opt: Option<pyo3::Bound<'_, PyDict>> =
@@ -324,6 +472,12 @@ fn status_to_py_err(status: tonic::Status) -> PyErr {
                     let inner = PyDict::new(py);
                     inner.set_item("code", error_code)?;
                     inner.set_item("message", &msg)?;
+                    if let Some(ref reason) = error_reason {
+                        inner.set_item("reason", reason)?;
+                    }
+                    if let Some(ref details) = error_details {
+                        inner.set_item("details", details)?;
+                    }
                     let outer = PyDict::new(py);
                     outer.set_item("error", inner)?;
                     Ok(outer)
@@ -332,12 +486,18 @@ fn status_to_py_err(status: tonic::Status) -> PyErr {
 
             let kwargs = PyDict::new(py);
             let _ = kwargs.set_item("status_code", http_status);
-            let _ = kwargs.set_item("error_code", error_code);
+            let _ = kwargs.set_item("code", error_code);
             if let Some(ref body) = body_opt {
                 let _ = kwargs.set_item("body", body);
             }
             if let Some(ref rid) = request_id {
                 let _ = kwargs.set_item("request_id", rid.as_str());
+            }
+            if let Some(ref reason) = error_reason {
+                let _ = kwargs.set_item("reason", reason);
+            }
+            if let Some(ref details) = error_details {
+                let _ = kwargs.set_item("details", details);
             }
             // Fall back to positional-only construction if kwargs call fails.
             exc_class
@@ -508,27 +668,11 @@ fn prost_value_to_py(py: Python<'_>, value: &prost_types::Value) -> PyResult<Py<
     }
 }
 
-/// How Python `None` values inside dicts are converted to prost.
-///
-/// Mirrors the REST backend's `json_to_prost` (`pinecone-db`
-/// `pc-utils/src/prost_util.rs` @ f6fd0a40): the JSON path strips null-valued
-/// object entries from **write metadata** before validation ever sees them,
-/// but preserves them in **filters** so downstream validation rejects them.
-/// Building the `Struct` here without the same split made the same upsert
-/// succeed over REST and fail over gRPC (#203).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum NullHandling {
-    /// Drop dict entries whose value is `None` (write metadata).
-    Strip,
-    /// Keep `None` as a `NullValue` so the server can reject it (filters).
-    Preserve,
-}
-
 /// Convert a Python object to a `prost_types::Value`.
-fn py_to_prost_value(
-    obj: &Bound<'_, pyo3::PyAny>,
-    nulls: NullHandling,
-) -> PyResult<prost_types::Value> {
+///
+/// `None` becomes a `NullValue`, in metadata and filters alike, so the server
+/// rejects it the way it rejects a JSON `null` over REST.
+fn py_to_prost_value(obj: &Bound<'_, pyo3::PyAny>) -> PyResult<prost_types::Value> {
     use prost_types::value::Kind;
 
     if obj.is_none() {
@@ -553,16 +697,13 @@ fn py_to_prost_value(
     }
     if let Ok(dict) = obj.cast::<PyDict>() {
         return Ok(prost_types::Value {
-            kind: Some(Kind::StructValue(py_dict_to_struct(dict, nulls)?)),
+            kind: Some(Kind::StructValue(py_dict_to_struct(dict)?)),
         });
     }
     if let Ok(list) = obj.cast::<pyo3::types::PyList>() {
-        // `None` inside a list is deliberately NOT stripped, matching
-        // `json_to_prost`, which only drops null-valued *object entries*; a
-        // null list element survives to be rejected by server-side validation.
         let values: Vec<prost_types::Value> = list
             .iter()
-            .map(|item| py_to_prost_value(&item, nulls))
+            .map(|item| py_to_prost_value(&item))
             .collect::<PyResult<_>>()?;
         return Ok(prost_types::Value {
             kind: Some(Kind::ListValue(prost_types::ListValue { values })),
@@ -579,19 +720,11 @@ fn py_to_prost_value(
 }
 
 /// Convert a Python dict to a `prost_types::Struct`.
-fn py_dict_to_struct(
-    dict: &Bound<'_, PyDict>,
-    nulls: NullHandling,
-) -> PyResult<prost_types::Struct> {
-    use prost_types::value::Kind;
+fn py_dict_to_struct(dict: &Bound<'_, PyDict>) -> PyResult<prost_types::Struct> {
     let mut fields = std::collections::BTreeMap::new();
     for (key, value) in dict.iter() {
         let key_str: String = key.extract()?;
-        let converted = py_to_prost_value(&value, nulls)?;
-        if nulls == NullHandling::Strip && matches!(converted.kind, Some(Kind::NullValue(_))) {
-            continue;
-        }
-        fields.insert(key_str, converted);
+        fields.insert(key_str, py_to_prost_value(&value)?);
     }
     Ok(prost_types::Struct { fields })
 }
@@ -704,7 +837,33 @@ fn py_dict_to_metadata_schema(dict: &Bound<'_, PyDict>) -> PyResult<proto::Metad
     Ok(proto::MetadataSchema { fields })
 }
 
+/// Convert a proto `NamespaceAliasDescription` to a Python dict.
+///
+/// The timestamps become RFC 3339 strings, the form the REST API sends, so both
+/// transports decode into the same model. Both are required by the API; a
+/// response without one is a malformed response, not an alias without a time.
+fn namespace_alias_description_to_py_dict(
+    py: Python<'_>,
+    alias: &proto::NamespaceAliasDescription,
+) -> PyResult<Py<PyDict>> {
+    let timestamp = |ts: &Option<prost_types::Timestamp>, field: &str| -> PyResult<String> {
+        ts.as_ref().map(ToString::to_string).ok_or_else(|| {
+            response_parsing_error(
+                py,
+                &format!("NamespaceAliasDescription is missing required field '{field}'"),
+            )
+        })
+    };
+    let dict = PyDict::new(py);
+    dict.set_item("name", &alias.name)?;
+    dict.set_item("target_namespace", &alias.target_namespace)?;
+    dict.set_item("created_at", timestamp(&alias.created_at, "created_at")?)?;
+    dict.set_item("updated_at", timestamp(&alias.updated_at, "updated_at")?)?;
+    Ok(dict.unbind())
+}
+
 type VectorClient = VectorServiceClient<InterceptedService<Channel, MetadataInterceptor>>;
+type AliasClient = NamespaceAliasServiceClient<InterceptedService<Channel, MetadataInterceptor>>;
 
 /// A gRPC channel wrapper exposed to Python.
 #[pyclass]
@@ -712,20 +871,66 @@ pub struct GrpcChannel {
     /// `None` once `close()` has run; the channel's connection closes when the
     /// last clone of the client drops.
     client: RwLock<Option<VectorClient>>,
+    /// The `NamespaceAliasService` stub over the same connection as `client`;
+    /// `None` once `close()` has run.
+    alias_client: RwLock<Option<AliasClient>>,
     runtime: tokio::runtime::Runtime,
     retry_config: RetryConfig,
 }
 
+const CLOSED_CLIENT_MESSAGE: &str = "This client has been closed, so it cannot send requests. \
+     Create a new client instead of reusing one after close() or after its with block exits.";
+
 impl GrpcChannel {
     fn client(&self, py: Python<'_>) -> PyResult<VectorClient> {
         let guard = self.client.read().unwrap_or_else(|e| e.into_inner());
-        guard.clone().ok_or_else(|| {
-            pinecone_error(
-                py,
-                "This client has been closed, so it cannot send requests. Create a new \
-                 client instead of reusing one after close() or after its with block exits.",
-            )
-        })
+        guard
+            .clone()
+            .ok_or_else(|| pinecone_error(py, CLOSED_CLIENT_MESSAGE))
+    }
+
+    fn alias_client(&self, py: Python<'_>) -> PyResult<AliasClient> {
+        let guard = self.alias_client.read().unwrap_or_else(|e| e.into_inner());
+        guard
+            .clone()
+            .ok_or_else(|| pinecone_error(py, CLOSED_CLIENT_MESSAGE))
+    }
+
+    /// Send one `NamespaceAliasService` rpc with the channel's retry policy and an
+    /// optional per-call timeout, releasing the GIL while it is in flight.
+    fn call_alias_rpc<Req, Resp, F, Fut>(
+        &self,
+        py: Python<'_>,
+        request: Req,
+        timeout_s: Option<f64>,
+        rpc: F,
+    ) -> PyResult<Resp>
+    where
+        Req: Clone + Send,
+        Resp: Send,
+        F: Fn(AliasClient, tonic::Request<Req>) -> Fut + Send + Sync,
+        Fut: std::future::Future<Output = Result<tonic::Response<Resp>, tonic::Status>> + Send,
+    {
+        let timeout = timeout_s
+            .map(|secs| secs_to_duration(py, secs, "timeout_s"))
+            .transpose()?;
+        let client = self.alias_client(py)?;
+        let retry_config = self.retry_config.clone();
+        // result_large_err: same closure-return pattern as the first site in `upsert`.
+        #[allow(clippy::result_large_err)]
+        let response = py
+            .detach(|| {
+                self.runtime
+                    .block_on(retry_on_transient_request(&retry_config, request, |r| {
+                        let mut req = tonic::Request::new(r);
+                        if let Some(dur) = timeout {
+                            req.set_timeout(dur);
+                        }
+                        rpc(client.clone(), req)
+                    }))
+            })
+            .map_err(status_to_py_err)?;
+        Ok(response.into_inner())
     }
 }
 
@@ -756,8 +961,14 @@ impl GrpcChannel {
     ///                  retryable error. Signature: ``(host: str) -> None``. Used by the
     ///                  SDK's adaptive concurrency limiter to self-tune bulk-operation
     ///                  concurrency in response to throttling.
+    ///     additional_metadata: ``(name, value)`` pairs sent as metadata on every call,
+    ///                  after the SDK's own, so a name the SDK also sends is replaced.
+    ///     ca_certs_pem: PEM-encoded CA certificates. When given, the TLS handshake
+    ///                  trusts exactly these instead of the system roots, as REST does
+    ///                  with ``ssl_ca_certs``.
+    ///     proxy_headers: ``(name, value)`` pairs sent on the proxy's CONNECT request.
     #[new]
-    #[pyo3(signature = (endpoint, api_key, api_version, version, secure=true, timeout_s=None, connect_timeout_s=None, max_retries=None, backoff_factor_s=None, max_wait_s=None, source_tag=None, proxy_url=None, on_throttle=None))]
+    #[pyo3(signature = (endpoint, api_key, api_version, version, secure=true, timeout_s=None, connect_timeout_s=None, max_retries=None, backoff_factor_s=None, max_wait_s=None, source_tag=None, proxy_url=None, on_throttle=None, additional_metadata=None, ca_certs_pem=None, proxy_headers=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
@@ -774,6 +985,9 @@ impl GrpcChannel {
         source_tag: Option<&str>,
         proxy_url: Option<&str>,
         on_throttle: Option<Py<PyAny>>,
+        additional_metadata: Option<Vec<(String, String)>>,
+        ca_certs_pem: Option<Vec<u8>>,
+        proxy_headers: Option<Vec<(String, String)>>,
     ) -> PyResult<Self> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -796,8 +1010,12 @@ impl GrpcChannel {
             .connect_timeout(connection_timeout);
 
         if secure {
+            let tls = match ca_certs_pem {
+                Some(pem) => ClientTlsConfig::new().ca_certificate(Certificate::from_pem(pem)),
+                None => ClientTlsConfig::new().with_native_roots(),
+            };
             endpoint_builder = endpoint_builder
-                .tls_config(ClientTlsConfig::new().with_native_roots())
+                .tls_config(tls)
                 .map_err(|e| pinecone_value_error(py, &format!("Failed to configure TLS: {e}")))?;
         }
 
@@ -814,14 +1032,20 @@ impl GrpcChannel {
             if let Some(proxy_url_str) = proxy_url {
                 let proxy_dst =
                     parse_proxy_url(proxy_url_str).map_err(|msg| pinecone_value_error(py, &msg))?;
-                endpoint_builder.connect_with_connector_lazy(proxy_tunnel(proxy_dst))
+                let headers = proxy_header_map(proxy_headers.as_deref().unwrap_or_default())
+                    .map_err(|msg| pinecone_value_error(py, &msg))?;
+                endpoint_builder.connect_with_connector_lazy(proxy_tunnel(proxy_dst, headers))
             } else {
                 endpoint_builder.connect_lazy()
             }
         };
 
-        let interceptor = MetadataInterceptor::new(api_key, api_version)
-            .map_err(|e| pinecone_value_error(py, &format!("Invalid metadata value: {e}")))?;
+        let interceptor = MetadataInterceptor::new(
+            api_key,
+            api_version,
+            additional_metadata.as_deref().unwrap_or_default(),
+        )
+        .map_err(|e| pinecone_value_error(py, &format!("Invalid gRPC metadata: {e}")))?;
 
         let host = parse_host_from_endpoint(endpoint).unwrap_or_else(|| endpoint.to_string());
         let on_throttle_cb: Option<ThrottleCallback> = on_throttle.map(|py_cb| {
@@ -853,6 +1077,11 @@ impl GrpcChannel {
         };
 
         Ok(Self {
+            alias_client: RwLock::new(Some(
+                NamespaceAliasServiceClient::with_interceptor(channel.clone(), interceptor.clone())
+                    .max_decoding_message_size(MAX_MESSAGE_SIZE)
+                    .max_encoding_message_size(MAX_MESSAGE_SIZE),
+            )),
             client: RwLock::new(Some(
                 VectorServiceClient::with_interceptor(channel, interceptor)
                     .max_decoding_message_size(MAX_MESSAGE_SIZE)
@@ -869,6 +1098,10 @@ impl GrpcChannel {
     /// client, and the connection closes when the last clone drops.
     fn close(&self) {
         self.client
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        self.alias_client
             .write()
             .unwrap_or_else(|e| e.into_inner())
             .take();
@@ -905,10 +1138,7 @@ impl GrpcChannel {
                 None => None,
             };
             let metadata = match v.get_item("metadata")? {
-                Some(md) => Some(py_dict_to_struct(
-                    &md.cast_into::<PyDict>()?,
-                    NullHandling::Strip,
-                )?),
+                Some(md) => Some(py_dict_to_struct(&md.cast_into::<PyDict>()?)?),
                 None => None,
             };
             proto_vectors.push(proto::Vector {
@@ -998,9 +1228,7 @@ impl GrpcChannel {
         let request = proto::QueryRequest {
             namespace: namespace.unwrap_or("").to_string(),
             top_k,
-            filter: filter
-                .map(|f| py_dict_to_struct(&f, NullHandling::Preserve))
-                .transpose()?,
+            filter: filter.map(|f| py_dict_to_struct(&f)).transpose()?,
             include_values,
             include_metadata,
             queries: vec![],
@@ -1049,6 +1277,9 @@ impl GrpcChannel {
         if let Some(usage) = &inner.usage {
             let usage_dict = PyDict::new(py);
             usage_dict.set_item("read_units", usage.read_units)?;
+            if let Some(egress_bytes) = usage.egress_bytes {
+                usage_dict.set_item("egress_bytes", egress_bytes)?;
+            }
             dict.set_item("usage", usage_dict)?;
         }
         Ok(dict.unbind())
@@ -1110,6 +1341,9 @@ impl GrpcChannel {
         if let Some(usage) = &inner.usage {
             let usage_dict = PyDict::new(py);
             usage_dict.set_item("read_units", usage.read_units)?;
+            if let Some(egress_bytes) = usage.egress_bytes {
+                usage_dict.set_item("egress_bytes", egress_bytes)?;
+            }
             dict.set_item("usage", usage_dict)?;
         }
         Ok(dict.unbind())
@@ -1139,9 +1373,7 @@ impl GrpcChannel {
             ids: ids.unwrap_or_default(),
             delete_all,
             namespace: namespace.unwrap_or("").to_string(),
-            filter: filter
-                .map(|f| py_dict_to_struct(&f, NullHandling::Preserve))
-                .transpose()?,
+            filter: filter.map(|f| py_dict_to_struct(&f)).transpose()?,
         };
 
         let timeout = timeout_s
@@ -1203,13 +1435,9 @@ impl GrpcChannel {
             sparse_values: sparse_values
                 .map(|sv| py_dict_to_sparse_values(&sv))
                 .transpose()?,
-            set_metadata: set_metadata
-                .map(|md| py_dict_to_struct(&md, NullHandling::Strip))
-                .transpose()?,
+            set_metadata: set_metadata.map(|md| py_dict_to_struct(&md)).transpose()?,
             namespace: namespace.unwrap_or("").to_string(),
-            filter: filter
-                .map(|f| py_dict_to_struct(&f, NullHandling::Preserve))
-                .transpose()?,
+            filter: filter.map(|f| py_dict_to_struct(&f)).transpose()?,
             dry_run,
         };
 
@@ -1317,6 +1545,9 @@ impl GrpcChannel {
         if let Some(ref usage) = inner.usage {
             let usage_dict = PyDict::new(py);
             usage_dict.set_item("read_units", usage.read_units)?;
+            if let Some(egress_bytes) = usage.egress_bytes {
+                usage_dict.set_item("egress_bytes", egress_bytes)?;
+            }
             dict.set_item("usage", usage_dict)?;
         }
         Ok(dict.unbind())
@@ -1341,9 +1572,7 @@ impl GrpcChannel {
         timeout_s: Option<f64>,
     ) -> PyResult<Py<PyDict>> {
         let request = proto::DescribeIndexStatsRequest {
-            filter: filter
-                .map(|f| py_dict_to_struct(&f, NullHandling::Preserve))
-                .transpose()?,
+            filter: filter.map(|f| py_dict_to_struct(&f)).transpose()?,
         };
 
         let timeout = timeout_s
@@ -1409,7 +1638,7 @@ impl GrpcChannel {
     ///
     /// Returns:
     ///     Dict with "namespaces" (list of namespace description dicts),
-    ///     optional "pagination" dict, and "total_count".
+    ///     optional "pagination" dict, and "total_count" when the server sends it.
     #[pyo3(signature = (pagination_token=None, limit=None, prefix=None, timeout_s=None))]
     fn list_namespaces(
         &self,
@@ -1462,7 +1691,9 @@ impl GrpcChannel {
             pag_dict.set_item("next", &pag.next)?;
             dict.set_item("pagination", pag_dict)?;
         }
-        dict.set_item("total_count", inner.total_count)?;
+        if let Some(total_count) = inner.total_count {
+            dict.set_item("total_count", total_count)?;
+        }
         Ok(dict.unbind())
     }
 
@@ -1558,6 +1789,158 @@ impl GrpcChannel {
         Ok(dict.unbind())
     }
 
+    /// Create a namespace alias.
+    ///
+    /// Args:
+    ///     name: The name of the alias to create.
+    ///     target_namespace: The namespace the alias resolves to.
+    ///     timeout_s: Per-call timeout in seconds. None uses the client-level default.
+    ///
+    /// Returns:
+    ///     Dict with "name", "target_namespace", "created_at" and "updated_at".
+    #[pyo3(signature = (name, target_namespace, timeout_s=None))]
+    fn create_namespace_alias(
+        &self,
+        py: Python<'_>,
+        name: &str,
+        target_namespace: &str,
+        timeout_s: Option<f64>,
+    ) -> PyResult<Py<PyDict>> {
+        let request = proto::CreateNamespaceAliasRequest {
+            name: name.to_string(),
+            target_namespace: target_namespace.to_string(),
+        };
+        let inner = self.call_alias_rpc(py, request, timeout_s, |mut c, req| async move {
+            c.create_namespace_alias(req).await
+        })?;
+        namespace_alias_description_to_py_dict(py, &inner)
+    }
+
+    /// Describe a namespace alias.
+    ///
+    /// Args:
+    ///     alias_name: The name of the alias to describe.
+    ///     timeout_s: Per-call timeout in seconds. None uses the client-level default.
+    ///
+    /// Returns:
+    ///     Dict with "name", "target_namespace", "created_at" and "updated_at".
+    #[pyo3(signature = (alias_name, timeout_s=None))]
+    fn describe_namespace_alias(
+        &self,
+        py: Python<'_>,
+        alias_name: &str,
+        timeout_s: Option<f64>,
+    ) -> PyResult<Py<PyDict>> {
+        let request = proto::DescribeNamespaceAliasRequest {
+            alias_name: alias_name.to_string(),
+        };
+        let inner = self.call_alias_rpc(py, request, timeout_s, |mut c, req| async move {
+            c.describe_namespace_alias(req).await
+        })?;
+        namespace_alias_description_to_py_dict(py, &inner)
+    }
+
+    /// Repoint a namespace alias at a different namespace.
+    ///
+    /// Args:
+    ///     alias_name: The name of the alias to repoint.
+    ///     target_namespace: The namespace the alias resolves to after the repoint.
+    ///     timeout_s: Per-call timeout in seconds. None uses the client-level default.
+    ///
+    /// Returns:
+    ///     Dict with "name", "target_namespace", "created_at" and "updated_at".
+    #[pyo3(signature = (alias_name, target_namespace, timeout_s=None))]
+    fn repoint_namespace_alias(
+        &self,
+        py: Python<'_>,
+        alias_name: &str,
+        target_namespace: &str,
+        timeout_s: Option<f64>,
+    ) -> PyResult<Py<PyDict>> {
+        let request = proto::RepointNamespaceAliasRequest {
+            alias_name: alias_name.to_string(),
+            target_namespace: target_namespace.to_string(),
+        };
+        let inner = self.call_alias_rpc(py, request, timeout_s, |mut c, req| async move {
+            c.repoint_namespace_alias(req).await
+        })?;
+        namespace_alias_description_to_py_dict(py, &inner)
+    }
+
+    /// Delete a namespace alias.
+    ///
+    /// Args:
+    ///     alias_name: The name of the alias to delete.
+    ///     timeout_s: Per-call timeout in seconds. None uses the client-level default.
+    ///
+    /// Returns:
+    ///     None.
+    #[pyo3(signature = (alias_name, timeout_s=None))]
+    fn delete_namespace_alias(
+        &self,
+        py: Python<'_>,
+        alias_name: &str,
+        timeout_s: Option<f64>,
+    ) -> PyResult<()> {
+        let request = proto::DeleteNamespaceAliasRequest {
+            alias_name: alias_name.to_string(),
+        };
+        self.call_alias_rpc(py, request, timeout_s, |mut c, req| async move {
+            c.delete_namespace_alias(req).await
+        })?;
+        Ok(())
+    }
+
+    /// List namespace aliases (single page).
+    ///
+    /// Args:
+    ///     pagination_token: Token to continue a previous listing (optional).
+    ///     limit: Max number of aliases to return (optional).
+    ///     prefix: Alias name prefix filter (optional).
+    ///     target_namespace: Return only aliases resolving to this namespace (optional).
+    ///     timeout_s: Per-call timeout in seconds. None uses the client-level default.
+    ///
+    /// Returns:
+    ///     Dict with "namespace_aliases" (list of alias description dicts),
+    ///     optional "pagination" dict, and "total_count" when the server sends it.
+    #[pyo3(signature = (pagination_token=None, limit=None, prefix=None, target_namespace=None, timeout_s=None))]
+    fn list_namespace_aliases(
+        &self,
+        py: Python<'_>,
+        pagination_token: Option<&str>,
+        limit: Option<u32>,
+        prefix: Option<&str>,
+        target_namespace: Option<&str>,
+        timeout_s: Option<f64>,
+    ) -> PyResult<Py<PyDict>> {
+        let request = proto::ListNamespaceAliasesRequest {
+            pagination_token: pagination_token.map(str::to_string),
+            limit,
+            prefix: prefix.map(str::to_string),
+            target_namespace: target_namespace.map(str::to_string),
+        };
+        let inner = self.call_alias_rpc(py, request, timeout_s, |mut c, req| async move {
+            c.list_namespace_aliases(req).await
+        })?;
+
+        let aliases: Vec<Py<PyDict>> = inner
+            .namespace_aliases
+            .iter()
+            .map(|alias| namespace_alias_description_to_py_dict(py, alias))
+            .collect::<PyResult<_>>()?;
+        let dict = PyDict::new(py);
+        dict.set_item("namespace_aliases", aliases)?;
+        if let Some(ref pag) = inner.pagination {
+            let pag_dict = PyDict::new(py);
+            pag_dict.set_item("next", &pag.next)?;
+            dict.set_item("pagination", pag_dict)?;
+        }
+        if let Some(total_count) = inner.total_count {
+            dict.set_item("total_count", total_count)?;
+        }
+        Ok(dict.unbind())
+    }
+
     /// Create a namespace.
     ///
     /// Args:
@@ -1635,9 +2018,7 @@ impl GrpcChannel {
     ) -> PyResult<Py<PyDict>> {
         let request = proto::FetchByMetadataRequest {
             namespace: namespace.unwrap_or("").to_string(),
-            filter: filter
-                .map(|f| py_dict_to_struct(&f, NullHandling::Preserve))
-                .transpose()?,
+            filter: filter.map(|f| py_dict_to_struct(&f)).transpose()?,
             limit,
             pagination_token: pagination_token.map(|s| s.to_string()),
         };
@@ -1677,6 +2058,9 @@ impl GrpcChannel {
         if let Some(ref usage) = inner.usage {
             let usage_dict = PyDict::new(py);
             usage_dict.set_item("read_units", usage.read_units)?;
+            if let Some(egress_bytes) = usage.egress_bytes {
+                usage_dict.set_item("egress_bytes", egress_bytes)?;
+            }
             dict.set_item("usage", usage_dict)?;
         }
         if let Some(ref pag) = inner.pagination {
@@ -1888,87 +2272,49 @@ mod tests {
         });
     }
 
-    // Null-metadata convergence with the REST path (#203): write metadata
-    // strips None-valued keys exactly the way pinecone-db's json_to_prost
-    // does for JSON writes, while filters keep the NullValue so the server
-    // rejects it on both transports alike.
-
-    fn py_metadata_struct(
-        pairs: &[(&str, Option<&str>)],
-        nulls: NullHandling,
-    ) -> prost_types::Struct {
+    #[test]
+    fn none_in_metadata_becomes_null_value() {
+        use prost_types::value::Kind;
         Python::initialize();
         Python::attach(|py| {
             let dict = PyDict::new(py);
-            for (key, value) in pairs {
-                match value {
-                    Some(v) => dict.set_item(key, v).unwrap(),
-                    None => dict.set_item(key, py.None()).unwrap(),
-                }
-            }
-            py_dict_to_struct(&dict, nulls).expect("conversion succeeds")
-        })
+            dict.set_item("tag", py.None()).unwrap();
+            dict.set_item("genre", "comedy").unwrap();
+
+            let s = py_dict_to_struct(&dict).unwrap();
+            assert_eq!(s.fields.len(), 2);
+            assert!(matches!(s.fields["tag"].kind, Some(Kind::NullValue(_))));
+        });
     }
 
     #[test]
-    fn strip_drops_none_valued_keys_from_write_metadata() {
-        let s = py_metadata_struct(
-            &[("tag", None), ("genre", Some("comedy"))],
-            NullHandling::Strip,
-        );
-        assert!(!s.fields.contains_key("tag"), "None value must be stripped");
-        assert_eq!(s.fields.len(), 1);
-        assert!(s.fields.contains_key("genre"));
-    }
-
-    #[test]
-    fn preserve_keeps_none_as_null_value_for_filters() {
-        use prost_types::value::Kind;
-        let s = py_metadata_struct(&[("tag", None)], NullHandling::Preserve);
-        assert!(
-            matches!(s.fields["tag"].kind, Some(Kind::NullValue(_))),
-            "filters must carry the null through for server-side rejection"
-        );
-    }
-
-    #[test]
-    fn strip_recurses_into_nested_dicts() {
+    fn none_in_nested_dicts_and_lists_becomes_null_value() {
         use prost_types::value::Kind;
         Python::initialize();
         Python::attach(|py| {
             let inner = PyDict::new(py);
             inner.set_item("gone", py.None()).unwrap();
-            inner.set_item("kept", 1).unwrap();
-            let outer = PyDict::new(py);
-            outer.set_item("nested", inner).unwrap();
-
-            let s = py_dict_to_struct(&outer, NullHandling::Strip).unwrap();
-            let Some(Kind::StructValue(ref nested)) = s.fields["nested"].kind else {
-                panic!("nested dict should convert to a StructValue");
-            };
-            assert!(!nested.fields.contains_key("gone"));
-            assert!(nested.fields.contains_key("kept"));
-        });
-    }
-
-    #[test]
-    fn strip_preserves_none_inside_lists() {
-        use prost_types::value::Kind;
-        Python::initialize();
-        Python::attach(|py| {
             let items: Vec<Py<PyAny>> = vec![
                 "a".into_pyobject(py).unwrap().into_any().unbind(),
                 py.None(),
             ];
-            let list = pyo3::types::PyList::new(py, items).unwrap();
-            let dict = PyDict::new(py);
-            dict.set_item("tags", list).unwrap();
+            let outer = PyDict::new(py);
+            outer.set_item("nested", inner).unwrap();
+            outer
+                .set_item("tags", pyo3::types::PyList::new(py, items).unwrap())
+                .unwrap();
 
-            let s = py_dict_to_struct(&dict, NullHandling::Strip).unwrap();
+            let s = py_dict_to_struct(&outer).unwrap();
+            let Some(Kind::StructValue(ref nested)) = s.fields["nested"].kind else {
+                panic!("nested dict should convert to a StructValue");
+            };
+            assert!(matches!(
+                nested.fields["gone"].kind,
+                Some(Kind::NullValue(_))
+            ));
             let Some(Kind::ListValue(ref lv)) = s.fields["tags"].kind else {
                 panic!("list should convert to a ListValue");
             };
-            assert_eq!(lv.values.len(), 2, "null list elements must survive");
             assert!(matches!(lv.values[1].kind, Some(Kind::NullValue(_))));
         });
     }
@@ -2014,7 +2360,7 @@ mod tests {
 
     #[test]
     fn interceptor_attaches_all_metadata_headers() {
-        let mut interceptor = MetadataInterceptor::new("test-api-key-123", "2026-07").unwrap();
+        let mut interceptor = MetadataInterceptor::new("test-api-key-123", "2026-07", &[]).unwrap();
         let request = tonic::Request::new(());
         let result = interceptor.call(request).unwrap();
         let metadata = result.metadata();
@@ -2158,6 +2504,10 @@ mod tests {
             grpc_code_to_http_status(tonic::Code::ResourceExhausted),
             Some(429)
         );
+        assert_eq!(
+            grpc_code_to_http_status(tonic::Code::FailedPrecondition),
+            Some(412)
+        );
     }
 
     #[test]
@@ -2169,12 +2519,23 @@ mod tests {
         );
         assert_eq!(grpc_code_to_http_status(tonic::Code::Unavailable), None);
         assert_eq!(grpc_code_to_http_status(tonic::Code::Ok), None);
-        assert_eq!(grpc_code_to_http_status(tonic::Code::Cancelled), None);
+    }
+
+    #[test]
+    fn grpc_code_to_http_status_matches_the_rest_status_for_the_same_error() {
+        assert_eq!(grpc_code_to_http_status(tonic::Code::Aborted), Some(409));
+        assert_eq!(grpc_code_to_http_status(tonic::Code::OutOfRange), Some(400));
+        assert_eq!(
+            grpc_code_to_http_status(tonic::Code::Unimplemented),
+            Some(501)
+        );
+        assert_eq!(grpc_code_to_http_status(tonic::Code::DataLoss), Some(500));
+        assert_eq!(grpc_code_to_http_status(tonic::Code::Cancelled), Some(499));
     }
 
     #[test]
     fn grpc_code_name_is_used_as_error_code() {
-        // Verify grpc_code_name returns the string that becomes error_code in exceptions.
+        // Verify grpc_code_name returns the string that becomes code in exceptions.
         assert_eq!(grpc_code_name(tonic::Code::NotFound), "NOT_FOUND");
         assert_eq!(
             grpc_code_name(tonic::Code::InvalidArgument),
@@ -2192,8 +2553,55 @@ mod tests {
     }
 
     #[test]
+    fn interceptor_sends_additional_metadata_and_lets_it_replace_the_sdks() {
+        let extra = [
+            ("X-Team".to_string(), "search".to_string()),
+            ("Api-Key".to_string(), "override".to_string()),
+        ];
+        let mut interceptor = MetadataInterceptor::new("key", "2026-07", &extra).unwrap();
+        let result = interceptor.call(tonic::Request::new(())).unwrap();
+        let metadata = result.metadata();
+        assert_eq!(metadata.get("x-team").unwrap().to_str().unwrap(), "search");
+        let api_keys: Vec<_> = metadata.get_all("api-key").iter().collect();
+        assert_eq!(api_keys.len(), 1);
+        assert_eq!(api_keys[0].to_str().unwrap(), "override");
+    }
+
+    #[test]
+    fn interceptor_sends_bin_headers_as_binary_metadata() {
+        let extra = [("X-Trace-Bin".to_string(), "trace\u{1}bytes".to_string())];
+        let mut interceptor = MetadataInterceptor::new("key", "2026-07", &extra).unwrap();
+        let result = interceptor.call(tonic::Request::new(())).unwrap();
+        let value = result.metadata().get_bin("x-trace-bin").unwrap();
+        assert_eq!(value.to_bytes().unwrap().as_ref(), b"trace\x01bytes");
+        let (metadata, _, _) = result.into_parts();
+        let headers = metadata.into_headers();
+        let wire = headers.get("x-trace-bin").unwrap().to_str().unwrap();
+        assert_eq!(
+            base64::engine::general_purpose::STANDARD_NO_PAD
+                .decode(wire)
+                .unwrap(),
+            b"trace\x01bytes"
+        );
+    }
+
+    #[test]
+    fn interceptor_rejects_invalid_additional_metadata() {
+        let bad_name = [("bad name".to_string(), "v".to_string())];
+        let err = MetadataInterceptor::new("key", "2026-07", &bad_name)
+            .err()
+            .unwrap();
+        assert!(err.contains("\"bad name\""), "{err}");
+        let bad_value = [("x-ok".to_string(), "line\nbreak".to_string())];
+        let err = MetadataInterceptor::new("key", "2026-07", &bad_value)
+            .err()
+            .unwrap();
+        assert!(err.contains("\"x-ok\""), "{err}");
+    }
+
+    #[test]
     fn each_call_gets_distinct_request_id() {
-        let mut interceptor = MetadataInterceptor::new("key", "2026-07").unwrap();
+        let mut interceptor = MetadataInterceptor::new("key", "2026-07", &[]).unwrap();
         let mut ids = HashSet::new();
 
         for _ in 0..100 {
@@ -2317,7 +2725,7 @@ mod tests {
     }
 
     /// Open a tunnel through a one-shot fake proxy and return the CONNECT request it saw.
-    async fn captured_connect(proxy_userinfo: &str) -> String {
+    async fn captured_connect(proxy_userinfo: &str, extra_headers: &[(String, String)]) -> String {
         use std::io::{BufRead, BufReader, Write};
         use tonic::codegen::Service;
 
@@ -2345,7 +2753,7 @@ mod tests {
         let proxy_dst = format!("http://{proxy_userinfo}127.0.0.1:{port}")
             .parse()
             .unwrap();
-        let mut tunnel = proxy_tunnel(proxy_dst);
+        let mut tunnel = proxy_tunnel(proxy_dst, proxy_header_map(extra_headers).unwrap());
         tunnel
             .call("http://idx.svc.example.test:443".parse().unwrap())
             .await
@@ -2366,7 +2774,7 @@ mod tests {
 
     #[tokio::test]
     async fn tunnel_sends_basic_auth_from_proxy_url() {
-        let request = captured_connect("proxyuser:s3cret@").await;
+        let request = captured_connect("proxyuser:s3cret@", &[]).await;
         assert!(request.starts_with("CONNECT idx.svc.example.test:443 HTTP/1.1\r\n"));
         assert_eq!(
             proxy_authorization(&request),
@@ -2376,13 +2784,56 @@ mod tests {
 
     #[tokio::test]
     async fn tunnel_decodes_percent_encoded_credentials() {
-        let request = captured_connect("us%40r:p%3Ass%20w@").await;
+        let request = captured_connect("us%40r:p%3Ass%20w@", &[]).await;
         assert_eq!(proxy_authorization(&request), ["Basic dXNAcjpwOnNzIHc="]);
+    }
+
+    fn header_values<'a>(request: &'a str, name: &str) -> Vec<&'a str> {
+        request
+            .lines()
+            .filter_map(|line| {
+                let (n, value) = line.split_once(": ")?;
+                n.eq_ignore_ascii_case(name).then_some(value)
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn tunnel_sends_proxy_headers() {
+        let headers = [("X-Proxy-Team".to_string(), "search".to_string())];
+        let request = captured_connect("", &headers).await;
+        assert_eq!(header_values(&request, "x-proxy-team"), ["search"]);
+        assert!(proxy_authorization(&request).is_empty(), "{request}");
+    }
+
+    #[tokio::test]
+    async fn tunnel_url_credentials_win_over_a_proxy_authorization_header() {
+        let headers = [
+            (
+                "Proxy-Authorization".to_string(),
+                "Bearer from-headers".to_string(),
+            ),
+            ("X-Proxy-Team".to_string(), "search".to_string()),
+        ];
+        let request = captured_connect("proxyuser:s3cret@", &headers).await;
+        assert_eq!(
+            proxy_authorization(&request),
+            ["Basic cHJveHl1c2VyOnMzY3JldA=="]
+        );
+        assert_eq!(header_values(&request, "x-proxy-team"), ["search"]);
+    }
+
+    #[test]
+    fn proxy_header_map_rejects_invalid_headers() {
+        let err = proxy_header_map(&[("bad name".to_string(), "v".to_string())]).unwrap_err();
+        assert!(err.contains("\"bad name\""), "{err}");
+        let err = proxy_header_map(&[("x-ok".to_string(), "a\nb".to_string())]).unwrap_err();
+        assert!(err.contains("\"x-ok\""), "{err}");
     }
 
     #[tokio::test]
     async fn tunnel_without_userinfo_sends_no_auth() {
-        let request = captured_connect("").await;
+        let request = captured_connect("", &[]).await;
         assert!(proxy_authorization(&request).is_empty(), "{request}");
     }
 
@@ -2423,6 +2874,7 @@ class _Recorded(Exception):
 for _name in (
     'ApiError', 'NotFoundError', 'ConflictError', 'UnauthorizedError', 'ForbiddenError',
     'ServiceError', 'PineconeError', 'PineconeTimeoutError', 'PineconeConnectionError',
+    'FailedPreconditionError', 'RateLimitError',
 ):
     globals()[_name] = type(_name, (_Recorded,), {})
 ";
@@ -2487,7 +2939,7 @@ for _name in (
                 "body".to_string(),
                 format!("{{'error': {{'code': '{code}', 'message': '{msg}'}}}}"),
             ),
-            ("error_code".to_string(), format!("'{code}'")),
+            ("code".to_string(), format!("'{code}'")),
             ("status_code".to_string(), status_code.to_string()),
         ]
     }
@@ -2523,11 +2975,27 @@ for _name in (
                 "INVALID_ARGUMENT",
             ),
             (
+                tonic::Code::FailedPrecondition,
+                "FailedPreconditionError",
+                412,
+                "FAILED_PRECONDITION",
+            ),
+            (
                 tonic::Code::ResourceExhausted,
-                "ApiError",
+                "RateLimitError",
                 429,
                 "RESOURCE_EXHAUSTED",
             ),
+            (tonic::Code::Aborted, "ConflictError", 409, "ABORTED"),
+            (tonic::Code::OutOfRange, "ApiError", 400, "OUT_OF_RANGE"),
+            (
+                tonic::Code::Unimplemented,
+                "ServiceError",
+                501,
+                "UNIMPLEMENTED",
+            ),
+            (tonic::Code::DataLoss, "ServiceError", 500, "DATA_LOSS"),
+            (tonic::Code::Cancelled, "ApiError", 499, "CANCELLED"),
         ];
         for (code, class_name, status_code, code_name) in cases {
             let mapped = map_status(tonic::Status::new(code, "boom"));
@@ -2567,6 +3035,248 @@ for _name in (
         assert_eq!(mapped.kwargs, expected);
     }
 
+    #[tokio::test]
+    async fn monthly_limit_resource_exhausted_is_not_retried() {
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let config = crate::retry::RetryConfig {
+            max_retries: 3,
+            initial_backoff: std::time::Duration::from_millis(1),
+            max_backoff: std::time::Duration::from_millis(2),
+            ..Default::default()
+        };
+        let counter = calls.clone();
+        let result: Result<(), tonic::Status> = crate::retry::retry_on_transient(&config, || {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async {
+                Err(status_with_error_info(
+                    tonic::Code::ResourceExhausted,
+                    "monthly limit",
+                    Some(RpcErrorInfo {
+                        reason: "MONTHLY_LIMIT_EXCEEDED".to_string(),
+                        domain: "pinecone.io".to_string(),
+                        metadata: Default::default(),
+                    }),
+                    ERROR_INFO_TYPE_URL,
+                ))
+            }
+        })
+        .await;
+        assert!(result.is_err());
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn rate_limit_resource_exhausted_is_retried() {
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let config = crate::retry::RetryConfig {
+            max_retries: 2,
+            initial_backoff: std::time::Duration::from_millis(1),
+            max_backoff: std::time::Duration::from_millis(2),
+            ..Default::default()
+        };
+        let counter = calls.clone();
+        let result: Result<(), tonic::Status> = crate::retry::retry_on_transient(&config, || {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async {
+                Err(status_with_error_info(
+                    tonic::Code::ResourceExhausted,
+                    "slow down",
+                    Some(RpcErrorInfo {
+                        reason: "RATE_LIMIT_EXCEEDED".to_string(),
+                        domain: "pinecone.io".to_string(),
+                        metadata: Default::default(),
+                    }),
+                    ERROR_INFO_TYPE_URL,
+                ))
+            }
+        })
+        .await;
+        assert!(result.is_err());
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 3);
+    }
+
+    fn status_with_error_info(
+        code: tonic::Code,
+        msg: &str,
+        info: Option<RpcErrorInfo>,
+        type_url: &str,
+    ) -> tonic::Status {
+        use prost::Message as _;
+        let details = info
+            .map(|info| {
+                vec![prost_types::Any {
+                    type_url: type_url.to_string(),
+                    value: info.encode_to_vec(),
+                }]
+            })
+            .unwrap_or_default();
+        let rpc = RpcStatus {
+            code: code as i32,
+            message: msg.to_string(),
+            details,
+        };
+        tonic::Status::with_details(code, msg, tonic::codegen::Bytes::from(rpc.encode_to_vec()))
+    }
+
+    #[test]
+    fn status_to_py_err_passes_error_info_reason_and_metadata() {
+        let info = RpcErrorInfo {
+            reason: "NAME_IN_USE_BY_ALIAS".to_string(),
+            domain: "pinecone.io".to_string(),
+            metadata: [
+                ("alias_name".to_string(), "films".to_string()),
+                ("target_namespace".to_string(), "movies".to_string()),
+            ]
+            .into(),
+        };
+        let mapped = map_status(status_with_error_info(
+            tonic::Code::AlreadyExists,
+            "taken",
+            Some(info),
+            ERROR_INFO_TYPE_URL,
+        ));
+        assert_eq!(mapped.class_name, "ConflictError");
+        let details: std::collections::HashMap<String, String> = mapped
+            .kwargs
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        assert_eq!(details["code"], "'ALREADY_EXISTS'");
+        assert_eq!(details["reason"], "'NAME_IN_USE_BY_ALIAS'");
+        assert_eq!(details["status_code"], "409");
+        assert!(details["details"].contains("'alias_name': 'films'"));
+        assert!(details["details"].contains("'target_namespace': 'movies'"));
+        assert!(details["body"].contains("'reason': 'NAME_IN_USE_BY_ALIAS'"));
+    }
+
+    #[test]
+    fn status_to_py_err_maps_failed_precondition_with_error_info() {
+        let info = RpcErrorInfo {
+            reason: "NAMESPACE_TARGETED_BY_ALIAS".to_string(),
+            domain: "pinecone.io".to_string(),
+            metadata: [("namespace".to_string(), "movies".to_string())].into(),
+        };
+        let mapped = map_status(status_with_error_info(
+            tonic::Code::FailedPrecondition,
+            "aliased",
+            Some(info),
+            ERROR_INFO_TYPE_URL,
+        ));
+        assert_eq!(mapped.class_name, "FailedPreconditionError");
+        assert_eq!(mapped.args, vec!["aliased".to_string()]);
+        let mut expected = vec![
+            (
+                "body".to_string(),
+                "{'error': {'code': 'FAILED_PRECONDITION', 'message': 'aliased', \
+                 'reason': 'NAMESPACE_TARGETED_BY_ALIAS', 'details': {'namespace': 'movies'}}}"
+                    .to_string(),
+            ),
+            ("code".to_string(), "'FAILED_PRECONDITION'".to_string()),
+            ("details".to_string(), "{'namespace': 'movies'}".to_string()),
+            (
+                "reason".to_string(),
+                "'NAMESPACE_TARGETED_BY_ALIAS'".to_string(),
+            ),
+            ("status_code".to_string(), "412".to_string()),
+        ];
+        expected.sort();
+        assert_eq!(mapped.kwargs, expected);
+    }
+
+    #[test]
+    fn status_to_py_err_keeps_error_info_on_every_api_error_code() {
+        let codes = [
+            tonic::Code::NotFound,
+            tonic::Code::AlreadyExists,
+            tonic::Code::Aborted,
+            tonic::Code::Unauthenticated,
+            tonic::Code::PermissionDenied,
+            tonic::Code::Internal,
+            tonic::Code::Unknown,
+            tonic::Code::DataLoss,
+            tonic::Code::Unimplemented,
+            tonic::Code::InvalidArgument,
+            tonic::Code::OutOfRange,
+            tonic::Code::FailedPrecondition,
+            tonic::Code::ResourceExhausted,
+            tonic::Code::Cancelled,
+        ];
+        for code in codes {
+            let info = RpcErrorInfo {
+                reason: "SOME_REASON".to_string(),
+                domain: "pinecone.io".to_string(),
+                metadata: [("limit".to_string(), "100".to_string())].into(),
+            };
+            let mapped = map_status(status_with_error_info(
+                code,
+                "boom",
+                Some(info),
+                ERROR_INFO_TYPE_URL,
+            ));
+            let kwargs: std::collections::HashMap<String, String> =
+                mapped.kwargs.into_iter().collect();
+            assert_eq!(kwargs["reason"], "'SOME_REASON'", "{code:?}");
+            assert_eq!(kwargs["details"], "{'limit': '100'}", "{code:?}");
+            assert_eq!(
+                kwargs["code"],
+                format!("'{}'", grpc_code_name(code)),
+                "{code:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn status_to_py_err_leaves_out_reason_without_error_info() {
+        let empty_metadata = RpcErrorInfo {
+            reason: "INVALID_NAME".to_string(),
+            domain: "pinecone.io".to_string(),
+            metadata: Default::default(),
+        };
+        let mapped = map_status(status_with_error_info(
+            tonic::Code::InvalidArgument,
+            "bad",
+            Some(empty_metadata),
+            ERROR_INFO_TYPE_URL,
+        ));
+        let mut expected = vec![
+            (
+                "body".to_string(),
+                "{'error': {'code': 'INVALID_ARGUMENT', 'message': 'bad', 'reason': 'INVALID_NAME'}}"
+                    .to_string(),
+            ),
+            ("code".to_string(), "'INVALID_ARGUMENT'".to_string()),
+            ("reason".to_string(), "'INVALID_NAME'".to_string()),
+            ("status_code".to_string(), "400".to_string()),
+        ];
+        expected.sort();
+        assert_eq!(mapped.kwargs, expected);
+
+        let cases = [
+            status_with_error_info(tonic::Code::InvalidArgument, "bad", None, ""),
+            status_with_error_info(
+                tonic::Code::InvalidArgument,
+                "bad",
+                Some(RpcErrorInfo {
+                    reason: "OTHER".to_string(),
+                    ..Default::default()
+                }),
+                "type.googleapis.com/google.rpc.BadRequest",
+            ),
+            tonic::Status::with_details(
+                tonic::Code::InvalidArgument,
+                "bad",
+                tonic::codegen::Bytes::from_static(b"\xff\xff not protobuf"),
+            ),
+        ];
+        for status in cases {
+            let mapped = map_status(status);
+            assert_eq!(
+                mapped.kwargs,
+                api_error_kwargs(400, "INVALID_ARGUMENT", "bad")
+            );
+        }
+    }
+
     #[test]
     fn status_to_py_err_maps_other_codes_with_message_only() {
         let cases = [
@@ -2578,16 +3288,10 @@ for _name in (
                 tonic::Status::cancelled("Timeout expired"),
                 "PineconeTimeoutError",
             ),
-            (tonic::Status::cancelled("caller gave up"), "PineconeError"),
             (
                 tonic::Status::unavailable("down"),
                 "PineconeConnectionError",
             ),
-            (tonic::Status::failed_precondition("nope"), "PineconeError"),
-            (tonic::Status::aborted("conflict"), "PineconeError"),
-            (tonic::Status::out_of_range("far"), "PineconeError"),
-            (tonic::Status::unimplemented("later"), "PineconeError"),
-            (tonic::Status::data_loss("gone"), "PineconeError"),
         ];
         for (status, class_name) in cases {
             let msg = status.message().to_string();

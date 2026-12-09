@@ -177,13 +177,14 @@ class Invites:
             role-binding queries.
 
         Raises:
-            :exc:`~pinecone.errors.exceptions.PineconeTypeError`: If *email* is not a ``str``.
+            :exc:`~pinecone.errors.exceptions.PineconeTypeError`: If *email* is not a ``str``,
+                or if a *role_bindings* entry's ``resource_type`` or ``role`` is not a ``str``.
             :exc:`~pinecone.errors.exceptions.PineconeValueError`:
                 If *email* is empty, if *role_bindings* is empty, or if any
-                entry is missing ``resource_type``/``role``, carries an
-                unrecognized key, or names a value this SDK release does not
-                know. The message names the index of the offending entry.
-                Raised before any network call.
+                entry is missing ``resource_type``/``role`` or carries an
+                unrecognized key. The message names the index of the offending
+                entry. Raised before any network call. A ``resource_type`` or
+                ``role`` this SDK does not list is sent as given.
             :exc:`~pinecone.errors.exceptions.ConflictError`:
                 If a pending invite already exists for the address, or the
                 address already belongs to a member. In the second case there is

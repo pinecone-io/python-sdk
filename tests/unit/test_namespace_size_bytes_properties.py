@@ -15,7 +15,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from pinecone._internal.adapters.vectors_adapter import VectorsAdapter
-from pinecone.grpc import _dict_to_namespace_description
+from pinecone.grpc.namespaces import _dict_to_namespace_description
 from pinecone.models.namespaces.models import NamespaceDescription
 from tests.factories import (
     make_namespace_description_grpc_dict,

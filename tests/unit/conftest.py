@@ -13,12 +13,21 @@ backoff, read ``_no_retry_sleep`` below first.** It replaces the
 ``time.sleep`` is untouched; where you want the retry path to wait for
 real, opt the module out via ``suppress_retry_sleep``, and ``real_sleep`` /
 ``real_async_sleep`` hand you sleep callables no patch can reach.
+
+**No unit test reaches the network.** ``_no_network_session`` refuses every
+DNS lookup and socket connect to a host outside ``127.0.0.0/8``, ``::1`` and
+``localhost``, and the test that tried fails with the host named. Mock the
+request with respx, or point the client at ``127.0.0.1``. The guard covers
+Python sockets only: the Rust gRPC channel resolves and connects in Rust, so
+gRPC unit tests must keep using ``127.0.0.1`` hosts.
 """
 
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import os
+import socket
 import time
 from collections.abc import Awaitable, Callable, Generator, Iterator
 from typing import Any
@@ -26,6 +35,13 @@ from typing import Any
 import pytest
 
 _PINECONE_ENV_PREFIX = "PINECONE_"
+
+# Refusals the network guard recorded during the current test. Filled by the
+# patched socket functions and drained after each test's last teardown by
+# ``pytest_runtest_makereport``, so a refusal that the code under test or a
+# fixture caught and swallowed still fails the test.
+_NETWORK_REFUSALS: list[str] = []
+_NETWORK_ALLOWED: list[bool] = [False]
 
 # Bound at import, before any test can reassign the module attributes, so the
 # real_sleep fixtures hand out callables the autouse patch below cannot reach.
@@ -219,3 +235,138 @@ def _fresh_gate_registry() -> Generator[None, None, None]:
     get_registry()._reset()
     yield
     get_registry()._reset()
+
+
+def _is_local_host(host: object) -> bool:
+    """Whether *host* names this machine: ``localhost``, ``127.0.0.0/8`` or ``::1``.
+
+    ``None`` is the passive lookup a server makes to bind, so it counts as
+    local too. Anything that is neither a loopback address nor
+    ``localhost`` is refused, including names that would resolve to loopback,
+    because resolving them is itself a DNS query.
+    """
+    if host is None:
+        return True
+    if isinstance(host, bytes):
+        host = host.decode("ascii", "replace")
+    if not isinstance(host, str):
+        return False
+    name = host.strip("[]").rstrip(".").lower()
+    if name == "localhost":
+        return True
+    try:
+        address = ipaddress.ip_address(name.split("%", 1)[0])
+    except ValueError:
+        return False
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return address.is_loopback
+
+
+def _refuse(action: str, host: object) -> None:
+    message = (
+        f"unit tests must not reach the network: refused {action} {host!r}. "
+        "Mock the request with respx or point the client at 127.0.0.1. "
+        "A test that truly needs the network takes "
+        '@pytest.mark.allow_network(reason="...") (see tests/unit/conftest.py).'
+    )
+    _NETWORK_REFUSALS.append(message)
+    raise RuntimeError(message)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _no_network_session() -> Iterator[None]:
+    """Refuse non-loopback DNS and connects for the whole unit session.
+
+    A respx route that is missing or scoped too narrowly lets a real request
+    through, and the hermetic-env scrub (#426) removes credentials but not the
+    network. The error is a ``RuntimeError``, not an ``OSError``, so the
+    transport's retry and connection-error mapping cannot turn it into an
+    ordinary-looking ``PineconeConnectionError``.
+    """
+    real_getaddrinfo = socket.getaddrinfo
+    real_connect = socket.socket.connect
+    real_connect_ex = socket.socket.connect_ex
+
+    def getaddrinfo(host: Any, *args: Any, **kwargs: Any) -> Any:
+        if not _NETWORK_ALLOWED[0] and not _is_local_host(host):
+            _refuse("DNS lookup of", host)
+        return real_getaddrinfo(host, *args, **kwargs)
+
+    def _check_address(address: Any) -> None:
+        if _NETWORK_ALLOWED[0] or not isinstance(address, tuple):
+            return
+        if not _is_local_host(address[0]):
+            _refuse("connect to", address[0])
+
+    def connect(self: socket.socket, address: Any) -> None:
+        _check_address(address)
+        real_connect(self, address)
+
+    def connect_ex(self: socket.socket, address: Any) -> int:
+        _check_address(address)
+        return real_connect_ex(self, address)
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+        monkeypatch.setattr(socket.socket, "connect", connect)
+        monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)
+        yield
+
+
+@pytest.fixture
+def network_refusals() -> list[str]:
+    """The refusals recorded so far in this test; clear it after provoking one on purpose."""
+    return _NETWORK_REFUSALS
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    """Open the guard's window for *item* before any of its fixtures set up.
+
+    A hook rather than a fixture, so that no fixture's setup or teardown can
+    fall outside the window: ``pytest_runtest_makereport`` below closes it after
+    the last teardown. The guard stays on throughout setup and teardown, so a
+    module- or session-scoped fixture that happens to set up or tear down on a
+    marked test is still refused.
+    """
+    _NETWORK_REFUSALS.clear()
+    _NETWORK_ALLOWED[0] = False
+    marker = item.get_closest_marker("allow_network")
+    if marker is not None and not str(marker.kwargs.get("reason", "")).strip():
+        pytest.fail('@pytest.mark.allow_network needs reason="<why this test needs the network>"')
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item: pytest.Item) -> Generator[None, None, None]:
+    """Lift the guard for the body of a test marked ``allow_network`` only.
+
+    ``@pytest.mark.allow_network(reason="...")`` applies to the test function's
+    own call; its fixtures, whatever their scope, stay guarded. A marker without
+    a reason already failed setup, so the call never runs.
+    """
+    _NETWORK_ALLOWED[0] = item.get_closest_marker("allow_network") is not None
+    try:
+        return (yield)
+    finally:
+        _NETWORK_ALLOWED[0] = False
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(
+    item: pytest.Item, call: pytest.CallInfo[None]
+) -> Generator[None, pytest.TestReport, pytest.TestReport]:
+    """Fail the teardown of a test that attempted a refused connection.
+
+    Covers the test body and every fixture's setup and teardown, even when the
+    code that hit the guard caught and swallowed the error.
+    """
+    report = yield
+    if call.when == "teardown":
+        refused = list(_NETWORK_REFUSALS)
+        _NETWORK_REFUSALS.clear()
+        _NETWORK_ALLOWED[0] = False
+        if refused and report.passed:
+            report.outcome = "failed"
+            report.longrepr = refused[0]
+    return report

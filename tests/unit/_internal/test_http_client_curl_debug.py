@@ -12,6 +12,7 @@ import pytest
 import respx
 
 from pinecone._internal.config import PineconeConfig
+from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import HTTPClient, _log_curl
 from pinecone.index import Index
 
@@ -51,7 +52,7 @@ def test_log_curl_redacts_api_key(caplog: pytest.LogCaptureFixture) -> None:
 def test_http_client_post_logs_content_type_in_curl(caplog: pytest.LogCaptureFixture) -> None:
     respx.post(f"{INDEX_HOST}/test").mock(return_value=httpx.Response(200, json={}))
     config = PineconeConfig(api_key="test-key", host=INDEX_HOST)
-    client = HTTPClient(config=config, api_version="2026-01")
+    client = HTTPClient(config=config, api_version=CONTROL_PLANE_API_VERSION)
     with (
         patch.dict(os.environ, {"PINECONE_DEBUG_CURL": "1"}),
         caplog.at_level(logging.DEBUG, logger="pinecone._internal.http_client"),
@@ -95,7 +96,7 @@ def test_log_curl_quotes_single_quotes_in_url_headers_and_body(
 def test_curl_line_keeps_the_query_string(method: str, caplog: pytest.LogCaptureFixture) -> None:
     respx.route().mock(return_value=httpx.Response(200, json={}))
     config = PineconeConfig(api_key="test-key", host=INDEX_HOST)
-    client = HTTPClient(config=config, api_version="2026-01")
+    client = HTTPClient(config=config, api_version=CONTROL_PLANE_API_VERSION)
     with (
         patch.dict(os.environ, {"PINECONE_DEBUG_CURL": "1"}),
         caplog.at_level(logging.DEBUG, logger="pinecone._internal.http_client"),

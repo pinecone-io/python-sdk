@@ -58,6 +58,11 @@ class RestoreJobs:
     ) -> RestoreJobList:
         """List one page of the project's restore jobs.
 
+        Restore jobs this API version can't describe are left out and listed in
+        the returned page's ``incompatible`` attribute; the first response that
+        includes any emits a one-time
+        :class:`~pinecone.errors.IncompatibleResourceWarning`.
+
         One call returns one page, and iterating the result does not fetch
         the next one. Follow ``pagination.next`` yourself (see
         `Pagination <https://sdk.pinecone.io/python/guides/pagination.html>`__).

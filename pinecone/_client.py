@@ -20,10 +20,14 @@ from pinecone._internal.index_migration import (
     reject_new_only_configure_kwargs,
     reject_new_only_create_kwargs,
 )
-from pinecone._internal.indexes_helpers import _LegacyIndexKwargs, poll_index_until_ready
+from pinecone._internal.indexes_helpers import (
+    _LegacyIndexKwargs,
+    pass_host_hint,
+    poll_index_until_ready,
+)
 from pinecone._internal.keyword_only import keyword_only_methods, unexpected_keywords_error
 from pinecone._internal.validation import require_non_empty
-from pinecone.errors.exceptions import ValidationError
+from pinecone.errors.exceptions import FailedPreconditionError, PineconeTypeError, ValidationError
 from pinecone.models.indexes.list import IndexList
 
 if TYPE_CHECKING:
@@ -57,6 +61,7 @@ if TYPE_CHECKING:
         VectorType,
     )
     from pinecone.models.indexes.index import IndexModel
+    from pinecone.models.indexes.read_capacity import ReadCapacityParams
     from pinecone.models.indexes.specs import EmbedConfig
 
 
@@ -68,6 +73,19 @@ _REMOVED_CLIENT_ATTRIBUTES: dict[str, str] = {
         "pc.index(...), and pc.preview.close() is now pc.close()"
     )
 }
+
+
+class _DefaultTimeout(float):
+    """The ``timeout`` default, told apart from an explicit ``30.0`` by its type.
+
+    :meth:`Pinecone.index` forwards ``timeout`` to a gRPC index only when the
+    caller set it, so an unset one leaves that transport on its own default.
+    """
+
+    __slots__ = ()
+
+
+_DEFAULT_TIMEOUT = _DefaultTimeout(30.0)
 
 
 def _removed_client_attribute_message(owner: str, name: str) -> str:
@@ -117,10 +135,15 @@ class Pinecone:
             ``PINECONE_CONTROLLER_HOST``, then falls back to the public API. Point
             it elsewhere for a gateway, a private endpoint, or a local simulator.
         additional_headers (Mapping[str, str] | None): Headers added to every
-            control-plane request, e.g. ``{"X-Request-Source": "nightly-reindex"}``.
+            request, control plane and the data-plane clients :meth:`index` returns,
+            e.g. ``{"X-Request-Source": "nightly-reindex"}``.
             A name matches the SDK's own headers (``X-Pinecone-Api-Version``,
             ``User-Agent``, ``Api-Key``) regardless of case, and your value
-            replaces the SDK's, so exactly one is sent.
+            replaces the SDK's, so exactly one is sent. Setting
+            ``X-Pinecone-Api-Version`` changes only that header: request bodies keep
+            this SDK's ``2026-10`` shapes, such as
+            ``read_capacity["dedicated"]["shards"]``, so a server answering as
+            ``2026-07`` rejects ``Dedicated`` read capacity on create and configure.
             When omitted, the client reads ``PINECONE_ADDITIONAL_HEADERS`` as a JSON
             object instead.
         source_tag (str | None): Attribution tag appended to the User-Agent, e.g.
@@ -201,16 +224,24 @@ class Pinecone:
                 )
 
         :meth:`index` hands back a separate data-plane client scoped to one
-        index, which is what reads and writes vectors. A query vector has to
-        be as wide as the index's dense field — the three floats below stand
-        in for a full 1536-dimensional embedding:
+        index. An index created with a ``schema`` holds documents, so search it
+        through ``documents``, naming the dense field to score against. The
+        query vector has to be as wide as that field — the three floats below
+        stand in for a full 1536-dimensional embedding:
 
         .. code-block:: python
 
+            from pinecone import DenseVectorQuery
+
             idx = pc.index(name="product-search")
-            results = idx.query(vector=[0.012, -0.087, 0.153], top_k=10)
-            for match in results.matches:
-                print(match.id, match.score)
+            results = idx.documents.search(
+                namespace="products-en",
+                top_k=10,
+                score_by=[DenseVectorQuery(field="your_vector",
+                                           values=[0.012, -0.087, 0.153])],
+            )
+            for doc in results.matches:
+                print(doc.id, doc.score)
     """
 
     def __init__(
@@ -225,12 +256,13 @@ class Pinecone:
         ssl_ca_certs: str | None = None,
         ssl_verify: bool = True,
         grpc_scheme: Literal["http", "https"] | None = None,
-        timeout: float = 30.0,
+        timeout: float = _DEFAULT_TIMEOUT,
         connection_pool_maxsize: int = 0,
         retry_config: RetryConfig | None = None,
         **kwargs: Any,
     ) -> None:
         legacy_pool_threads = kwargs.pop("pool_threads", None)
+        self._timeout_is_explicit = type(timeout) is not _DefaultTimeout
         if kwargs:
             raise unexpected_keywords_error("Pinecone", Pinecone.__init__, kwargs)
         self._limiter_registry = _AdaptiveLimiterRegistry()
@@ -245,7 +277,7 @@ class Pinecone:
         config = PineconeConfig(
             api_key=api_key or "",
             host=host or "",
-            timeout=timeout,
+            timeout=timeout if self._timeout_is_explicit else 30.0,
             additional_headers=dict(additional_headers or {}),
             source_tag=source_tag or "",
             proxy_url=proxy_url or "",
@@ -580,7 +612,12 @@ class Pinecone:
                 IP address, ``localhost``, or ``*.localhost``.
             grpc (bool): Return a :class:`~pinecone.grpc.GrpcIndex` that carries
                 data-plane operations over gRPC rather than HTTP. The scheme it
-                dials comes from the ``grpc_scheme`` given to :class:`Pinecone`.
+                dials comes from the ``grpc_scheme`` given to :class:`Pinecone`,
+                and it takes this client's headers, proxy, TLS and pool settings
+                as the HTTP index does; ``ssl_verify=False`` and
+                ``connection_pool_maxsize`` reach only its REST-backed methods,
+                having no gRPC equivalent. It takes ``timeout`` only if you set
+                one, and otherwise keeps the gRPC default of 20 seconds.
                 Defaults to ``False``; see
                 `Using the gRPC client <https://sdk.pinecone.io/python/guides/grpc.html>`__
                 for when it pays off.
@@ -598,8 +635,14 @@ class Pinecone:
                 initializing, so wait for its status to reach ``Ready``.
             :exc:`~pinecone.errors.NotFoundError`: If *name* names no index in this
                 project.
+            :exc:`~pinecone.errors.FailedPreconditionError`: If this API version
+                cannot describe the index *name* names (``reason``
+                ``RESOURCE_INCOMPATIBLE_WITH_API_VERSION``). The data plane still
+                serves it: pass its ``host=`` instead of its name.
             :exc:`PineconeValueError`: If ``grpc=True`` and the client's ``proxy_url``
                 is not an ``http://`` URL, raised before any describe request.
+            :exc:`PineconeValueError`: If ``grpc=True`` and a header in the client's
+                ``additional_headers`` cannot be sent as gRPC metadata.
 
         Examples:
 
@@ -625,6 +668,7 @@ class Pinecone:
         resolved_host = self._resolve_index_host(name=name, host=host)
 
         if grpc:
+            from pinecone.grpc import _DEFAULT_TIMEOUT_S as _GRPC_DEFAULT_TIMEOUT_S
             from pinecone.grpc import GrpcIndex as _GrpcIndex
 
             return _GrpcIndex(
@@ -636,6 +680,11 @@ class Pinecone:
                 proxy_url=self._config.proxy_url or None,
                 on_throttle=self._limiter_registry.report_throttled,
                 limiter_registry=self._limiter_registry,
+                # gRPC keeps its own default unless the caller chose a timeout.
+                timeout=self._config.timeout
+                if self._timeout_is_explicit
+                else _GRPC_DEFAULT_TIMEOUT_S,
+                _client_config=self._config,
             )
 
         from pinecone.index import Index as _Index
@@ -678,6 +727,8 @@ class Pinecone:
 
         Raises:
             ValidationError: If neither *name* nor *host* is provided.
+            FailedPreconditionError: If this API version cannot describe the
+                index named *name*; the message says to pass ``host=``.
         """
         if host:
             return host
@@ -687,7 +738,13 @@ class Pinecone:
             if cached_host:
                 return cached_host
 
-            desc = self.indexes.describe(name)
+            try:
+                desc = self.indexes.describe(name)
+            except FailedPreconditionError as exc:
+                hinted = pass_host_hint(name, exc)
+                if hinted is exc:
+                    raise
+                raise hinted from exc
             if desc.host is None:
                 raise ValidationError(
                     f"Index {name!r} does not yet have a host assigned — "
@@ -706,7 +763,8 @@ class Pinecone:
         backup_id: str,
         deletion_protection: DeletionProtection | str | None = None,
         tags: Mapping[str, str] | None = None,
-        read_capacity: dict[str, Any] | None = None,
+        read_capacity: ReadCapacityParams | dict[str, Any] | None = None,
+        deployment: dict[str, Any] | None = None,
         timeout: int | None = None,
     ) -> CreateIndexFromBackupResponse | IndexModel:
         """Create a new index by restoring from a backup.
@@ -725,16 +783,34 @@ class Pinecone:
                 ``"disabled"``. Defaults to ``"disabled"`` server-side when omitted.
             tags (Mapping[str, str] | None): Optional key-value tags for the new index.
                 When omitted, the server copies the backup's own tags.
-            read_capacity (dict[str, Any] | None): Optional read capacity for the
-                restored index — ``{"mode": "OnDemand"}`` or ``{"mode": "Dedicated",
-                "dedicated": {"node_type": ..., "scaling": "Manual",
-                "manual": {"shards": ..., "replicas": ...}}}``. Omitted entirely
+            read_capacity (ReadCapacityParams | dict[str, Any] | None): Optional
+                read capacity for the restored index — ``{"mode": "OnDemand"}`` or
+                ``{"mode": "Dedicated", "dedicated": {"node_type": ..., "shards": ...,
+                "scaling": "Manual", "manual": {"replicas": ...}}}``, or ``"scaling":
+                "Auto"`` with ``"auto": {"min_replicas": ..., "max_replicas": ...}``
+                instead of ``manual``. Omitted entirely
                 when ``None``, leaving the server's on-demand default in place.
                 Serverless backups only; the server rejects a dedicated
                 configuration too small to hold the backup.
+            deployment (dict[str, Any] | None): Where to create the restored
+                index, in the same shape as ``deployment=`` on
+                ``indexes.create``: ``{"deployment_type": "managed", "cloud":
+                ..., "region": ...}`` or ``{"deployment_type": "byoc",
+                "environment": ...}``. Omitted when ``None``, so the server
+                restores to the cloud and region, or the BYOC environment, the
+                backup was taken in. A managed restore must stay on the
+                backup's cloud, and a BYOC restore in the backup's
+                environment; the server enforces both.
             timeout (int | None): Seconds to wait for readiness. ``None`` (default)
                 blocks up to 300 s. ``-1`` returns a :class:`CreateIndexFromBackupResponse`
                 immediately (contains ``restore_job_id`` and ``index_id``) without polling.
+                Waiting ends on ``status.ready``, not on read capacity:
+                dedicated read capacity can still be provisioning
+                (``read_capacity.status.state`` ``"Migrating"`` or
+                ``"Scaling"``), and a
+                :meth:`~pinecone.client.indexes.Indexes.configure`
+                that changes read capacity before it reaches ``"Ready"`` raises
+                :exc:`~pinecone.errors.exceptions.ConflictError`.
 
         Returns:
             A :class:`CreateIndexFromBackupResponse` when *timeout* is ``-1`` (contains
@@ -747,7 +823,8 @@ class Pinecone:
             :exc:`PineconeTypeError`: If *name* or *backup_id* is not a ``str``.
             :exc:`PineconeTimeoutError`: If the index is not ready within the timeout.
             :exc:`IndexInitFailedError`: If the index enters ``InitializationFailed`` state.
-            :exc:`IndexTerminatedError`: If the index enters ``Terminating`` or ``Disabled`` state.
+            :exc:`IndexTerminatedError`: If the index enters ``Failed``,
+                ``Terminating`` or ``Disabled`` state.
             :exc:`NotFoundError`: If *backup_id* does not match an existing backup.
             :exc:`ConflictError`: If an index named *name* already exists.
             :exc:`ApiError`: If the API returns another error response, for
@@ -789,9 +866,24 @@ class Pinecone:
             ...         "mode": "Dedicated",
             ...         "dedicated": {
             ...             "node_type": "t1",
+            ...             "shards": 2,
             ...             "scaling": "Manual",
-            ...             "manual": {"shards": 2, "replicas": 2},
+            ...             "manual": {"replicas": 2},
             ...         },
+            ...     },
+            ... )
+            >>> index.status.state
+            'Ready'
+
+            Restore into a different region of the backup's cloud:
+
+            >>> index = pc.create_index_from_backup(
+            ...     name="product-search-west",
+            ...     backup_id="bk-abc123",
+            ...     deployment={
+            ...         "deployment_type": "managed",
+            ...         "cloud": "aws",
+            ...         "region": "us-west-2",
             ...     },
             ... )
             >>> index.status.state
@@ -800,6 +892,10 @@ class Pinecone:
         .. versionchanged:: 10.0
            Added *read_capacity*, so a restore can land straight onto dedicated
            read nodes instead of defaulting to on-demand capacity.
+
+        .. versionchanged:: 11.0
+           Added *deployment*, to choose the region (or BYOC environment) the
+           restored index lands in.
         """
         require_non_empty("name", name)
         require_non_empty("backup_id", backup_id)
@@ -815,13 +911,15 @@ class Pinecone:
             )
 
         from pinecone._internal.adapters.backups_adapter import BackupsAdapter
+        from pinecone._internal.indexes_helpers import hoist_legacy_manual_shards
         from pinecone.models.backups.model import CreateIndexFromBackupRequest
 
         request = CreateIndexFromBackupRequest(
             name=name,
             tags=dict(tags) if tags is not None else None,
             deletion_protection=dp_val,
-            read_capacity=read_capacity,
+            read_capacity=hoist_legacy_manual_shards(read_capacity, patch=False),
+            deployment=dict(deployment) if deployment is not None else None,
         )
         response = self._http.post(
             f"/backups/{quote(backup_id, safe='')}/create-index",
@@ -945,7 +1043,7 @@ class Pinecone:
         embed: IndexEmbed | EmbedConfig | dict[str, Any],
         tags: Mapping[str, str] | None = None,
         deletion_protection: DeletionProtection | str | None = "disabled",
-        read_capacity: dict[str, Any] | None = None,
+        read_capacity: ReadCapacityParams | dict[str, Any] | None = None,
         schema: dict[str, Any] | None = None,
         timeout: int | None = None,
     ) -> IndexModel:
@@ -969,7 +1067,8 @@ class Pinecone:
             tags (Mapping[str, str] | None): Optional key-value tags to attach.
             deletion_protection (DeletionProtection | str | None): ``"enabled"``
                 or ``"disabled"`` (default).
-            read_capacity (dict[str, Any] | None): Optional read capacity dict.
+            read_capacity (ReadCapacityParams | dict[str, Any] | None): Optional
+                read capacity dict.
             schema (dict[str, Any] | None): Optional metadata schema for
                 filterable metadata fields.
             timeout (int | None): Seconds to wait for the index to become ready.
@@ -1052,7 +1151,7 @@ class Pinecone:
 
         :meta private:
         """
-        return IndexList(self.indexes.list().to_list())
+        return IndexList._collect(self.indexes.list())
 
     def has_index(self, name: str) -> bool:
         """Backwards-compatibility shim for :meth:`Pinecone.indexes.exists`.
@@ -1082,7 +1181,7 @@ class Pinecone:
         deletion_protection: DeletionProtection | str | None = None,
         tags: Mapping[str, str] | None = None,
         embed: Any = None,
-        read_capacity: dict[str, Any] | None = None,
+        read_capacity: ReadCapacityParams | dict[str, Any] | None = None,
         serverless_read_capacity: dict[str, Any] | None = None,
         **legacy_kwargs: Any,
     ) -> IndexModel:
@@ -1109,8 +1208,8 @@ class Pinecone:
                 existing tags on the server. Set a value to ``""`` to
                 delete that key.
             embed (Any): Not supported by this shim; passing a value raises.
-            read_capacity (dict[str, Any] | None): Updated read capacity,
-                e.g. ``{"mode": "OnDemand"}``.
+            read_capacity (ReadCapacityParams | dict[str, Any] | None): Updated
+                read capacity, e.g. ``{"mode": "OnDemand"}``.
             serverless_read_capacity (dict[str, Any] | None): Alias for
                 *read_capacity*.
 
@@ -1437,13 +1536,13 @@ class Pinecone:
             host (str): Direct host URL of the index. Skips the describe call.
             **kwargs: Accepts the legacy ``pool_threads`` keyword, sizing the
                 connection pool used by the ``async_req=True`` thread pool. Any
-                other keyword raises ``TypeError``.
+                other keyword raises ``PineconeTypeError``.
 
         Returns:
             A sync :class:`Index` data-plane client.
 
         Raises:
-            :exc:`TypeError`: If a keyword other than ``pool_threads`` is passed.
+            :exc:`PineconeTypeError`: If a keyword other than ``pool_threads`` is passed.
             :exc:`PineconeValueError`: If neither ``name`` nor ``host`` is provided.
             :exc:`~pinecone.errors.NotFoundError`: If ``name`` is given but no
                 index with that name exists.
@@ -1457,7 +1556,7 @@ class Pinecone:
         """
         pool_threads = kwargs.pop("pool_threads", None)
         if kwargs:
-            raise TypeError(
+            raise PineconeTypeError(
                 f"Pinecone.Index() got unexpected keyword arguments: {sorted(kwargs)!r}"
             )
         return self.index(name=name, host=host, pool_threads=pool_threads)

@@ -18,6 +18,7 @@ from typing import Any
 from unittest.mock import patch
 
 import httpx
+import msgspec
 import pytest
 import respx
 
@@ -27,6 +28,7 @@ from pinecone._internal.http_client import AsyncHTTPClient
 from pinecone.async_client.indexes import AsyncIndexes
 from pinecone.errors.exceptions import ApiError, PineconeTypeError, PineconeValueError
 from pinecone.models.indexes.index import IndexModel
+from pinecone.models.indexes.schema import SemanticTextField
 from tests.factories import make_error_response, make_index_response
 
 BASE_URL = "https://api.test.pinecone.io"
@@ -45,7 +47,14 @@ def indexes(async_http_client: AsyncHTTPClient) -> AsyncIndexes:
     return AsyncIndexes(http=async_http_client)
 
 
+def _mock_describe(index: dict[str, Any] | None = None) -> respx.Route:
+    return respx.get(f"{BASE_URL}/indexes/test-index").mock(
+        return_value=httpx.Response(200, json=index or make_index_response())
+    )
+
+
 def _mock_patch() -> respx.Route:
+    _mock_describe()
     return respx.patch(f"{BASE_URL}/indexes/test-index").mock(
         return_value=httpx.Response(200, json=make_index_response())
     )
@@ -99,9 +108,10 @@ _SPEC_EXAMPLES: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
         {
             "read_capacity": {
                 "dedicated": {
-                    "manual": {"replicas": 2, "shards": 2},
+                    "manual": {"replicas": 2},
                     "node_type": "t1",
                     "scaling": "Manual",
+                    "shards": 2,
                 },
                 "mode": "Dedicated",
             }
@@ -109,9 +119,10 @@ _SPEC_EXAMPLES: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
         {
             "read_capacity": {
                 "dedicated": {
-                    "manual": {"replicas": 2, "shards": 2},
+                    "manual": {"replicas": 2},
                     "node_type": "t1",
                     "scaling": "Manual",
+                    "shards": 2,
                 },
                 "mode": "Dedicated",
             }
@@ -369,11 +380,6 @@ async def test_configure_deployment_type_in_deployment_raises(indexes: AsyncInde
         await indexes.configure("test-index", deployment={"deployment_type": "pod", "replicas": 2})
 
 
-async def test_configure_invalid_deletion_protection_raises(indexes: AsyncIndexes) -> None:
-    with pytest.raises(PineconeValueError, match="deletion_protection"):
-        await indexes.configure("test-index", deletion_protection="yes")
-
-
 async def test_configure_invalid_tag_value_raises(indexes: AsyncIndexes) -> None:
     with pytest.raises(PineconeValueError, match="120-character limit"):
         await indexes.configure("test-index", tags={"key": "v" * 121})
@@ -415,6 +421,7 @@ async def test_configure_lowercases_a_mixed_case_metric(indexes: AsyncIndexes) -
 @respx.mock
 async def test_configure_schema_server_rejection_surfaced_verbatim(indexes: AsyncIndexes) -> None:
     server_message = "Only fields of type 'semantic_text' may be specified"
+    _mock_describe()
     respx.patch(f"{BASE_URL}/indexes/test-index").mock(
         return_value=httpx.Response(422, json=make_error_response(422, server_message))
     )
@@ -424,3 +431,124 @@ async def test_configure_schema_server_rejection_surfaced_verbatim(indexes: Asyn
             "test-index",
             schema={"fields": {"extra": {"type": "dense_vector", "dimension": 3}}},
         )
+
+
+def _legacy_index(*semantic_fields: str) -> dict[str, Any]:
+    return make_index_response(
+        schema={
+            "fields": {
+                name: {
+                    "type": "semantic_text",
+                    "model": "multilingual-e5-large",
+                    "metric": "cosine",
+                }
+                for name in semantic_fields
+            }
+        }
+    )
+
+
+_SEMANTIC_PATCH = {"type": "semantic_text", "read_parameters": {"input_type": "query"}}
+
+
+@respx.mock
+async def test_configure_rejects_a_semantic_text_key_the_index_lacks(indexes: AsyncIndexes) -> None:
+    _mock_describe(_legacy_index("chunk_text"))
+    route = respx.patch(f"{BASE_URL}/indexes/test-index")
+
+    with pytest.raises(PineconeValueError, match="its semantic_text field is 'chunk_text'"):
+        await indexes.configure("test-index", schema={"fields": {"chunk_txt": _SEMANTIC_PATCH}})
+
+    assert not route.called
+
+
+@respx.mock
+async def test_configure_rejection_names_every_semantic_text_field(indexes: AsyncIndexes) -> None:
+    _mock_describe(_legacy_index("title", "body"))
+
+    with pytest.raises(PineconeValueError, match="fields are 'body', 'title'"):
+        await indexes.configure("test-index", schema={"fields": {"bdy": _SEMANTIC_PATCH}})
+
+
+@respx.mock
+async def test_configure_sends_a_semantic_text_key_the_index_has(indexes: AsyncIndexes) -> None:
+    _mock_describe(_legacy_index("chunk_text"))
+    route = respx.patch(f"{BASE_URL}/indexes/test-index").mock(
+        return_value=httpx.Response(200, json=_legacy_index("chunk_text"))
+    )
+
+    await indexes.configure("test-index", schema={"fields": {"chunk_text": _SEMANTIC_PATCH}})
+
+    body = json.loads(route.calls.last.request.content)
+    assert body == {"schema": {"fields": {"chunk_text": _SEMANTIC_PATCH}}}
+
+
+@respx.mock
+async def test_configure_rejects_a_semantic_text_field_object_under_a_key_the_index_lacks(
+    indexes: AsyncIndexes,
+) -> None:
+    _mock_describe(_legacy_index("chunk_text"))
+    route = respx.patch(f"{BASE_URL}/indexes/test-index")
+    field = SemanticTextField(model="multilingual-e5-large")
+
+    with pytest.raises(PineconeValueError, match="'chunk_txt' isn't a semantic_text field"):
+        await indexes.configure("test-index", schema={"fields": {"chunk_txt": field}})
+
+    assert not route.called
+
+
+@respx.mock
+async def test_configure_rejects_the_described_fields_under_a_renamed_key(
+    indexes: AsyncIndexes,
+) -> None:
+    described = msgspec.convert(_legacy_index("chunk_text"), IndexModel)
+    _mock_describe(_legacy_index("chunk_text"))
+    route = respx.patch(f"{BASE_URL}/indexes/test-index")
+    fields = {"chunk_txt": described.schema.fields["chunk_text"]}
+
+    with pytest.raises(PineconeValueError, match="'chunk_txt' isn't a semantic_text field"):
+        await indexes.configure("test-index", schema={"fields": fields})
+
+    assert not route.called
+
+
+@respx.mock
+async def test_configure_sends_a_semantic_text_field_object_under_a_key_the_index_has(
+    indexes: AsyncIndexes,
+) -> None:
+    _mock_describe(_legacy_index("chunk_text"))
+    route = respx.patch(f"{BASE_URL}/indexes/test-index").mock(
+        return_value=httpx.Response(200, json=_legacy_index("chunk_text"))
+    )
+    field = SemanticTextField(model="multilingual-e5-large")
+
+    await indexes.configure("test-index", schema={"fields": {"chunk_text": field}})
+
+    body = json.loads(route.calls.last.request.content)
+    assert body["schema"]["fields"]["chunk_text"]["type"] == "semantic_text"
+
+
+@respx.mock
+async def test_configure_leaves_other_field_types_to_the_server(indexes: AsyncIndexes) -> None:
+    _mock_describe(_legacy_index("chunk_text"))
+    route = respx.patch(f"{BASE_URL}/indexes/test-index").mock(
+        return_value=httpx.Response(200, json=_legacy_index("chunk_text"))
+    )
+
+    await indexes.configure(
+        "test-index", schema={"fields": {"extra": {"type": "dense_vector", "dimension": 3}}}
+    )
+
+    assert route.called
+
+
+@respx.mock
+async def test_configure_without_schema_does_not_describe(indexes: AsyncIndexes) -> None:
+    describe = _mock_describe()
+    respx.patch(f"{BASE_URL}/indexes/test-index").mock(
+        return_value=httpx.Response(200, json=make_index_response())
+    )
+
+    await indexes.configure("test-index", deletion_protection="enabled")
+
+    assert not describe.called

@@ -3741,7 +3741,7 @@ def test_upload_file_content_hash_populated(client: Pinecone) -> None:
             f"{host}/assistant/files/{name}/{file_id}",
             headers={
                 "Api-Key": api_key,
-                "X-Pinecone-API-Version": "2025-10",
+                "X-Pinecone-API-Version": "2025-10",  # api-version-literal: ok - raw pinned request
             },
             timeout=30,
         )
@@ -3869,7 +3869,7 @@ def test_streaming_chunks_model_field(client: Pinecone) -> None:
             f"{host}/assistant/chat/{name}",
             headers={
                 "Api-Key": api_key,
-                "X-Pinecone-API-Version": "2025-10",
+                "X-Pinecone-API-Version": "2025-10",  # api-version-literal: ok - raw pinned request
                 "Content-Type": "application/json",
             },
             content=_json.dumps(

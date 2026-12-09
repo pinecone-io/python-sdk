@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import logging
 import time
 from collections.abc import Mapping
@@ -17,8 +18,10 @@ from pinecone._internal.index_migration import (
     reject_legacy_create_kwargs,
 )
 from pinecone._internal.indexes_helpers import (
+    hoist_legacy_manual_shards,
     poll_index_until_ready,
     poll_sleep_seconds,
+    require_semantic_text_keys,
     resolve_enum_value,
     validate_wait_timeout,
 )
@@ -30,19 +33,22 @@ from pinecone._internal.legacy_index_translation import (
 )
 from pinecone._internal.validation import (
     require_non_empty,
-    require_one_of,
     require_positive,
+    require_str,
     require_valid_resource_name,
     validate_index_tags,
 )
 from pinecone.errors.exceptions import (
+    FailedPreconditionError,
     NotFoundError,
     PineconeTimeoutError,
     PineconeValueError,
 )
 from pinecone.models.backups.model import BackupModel
 from pinecone.models.enums import Metric, PodType, VectorType
+from pinecone.models.incompatible import IncompatibleIndex
 from pinecone.models.indexes.index import IndexModel
+from pinecone.models.indexes.read_capacity import ReadCapacityParams
 from pinecone.models.indexes.requests import ConfigureIndexRequest, CreateIndexRequest
 from pinecone.models.indexes.schema import IndexSchema
 from pinecone.models.pagination import Page, Paginator
@@ -54,7 +60,6 @@ logger = logging.getLogger(__name__)
 
 _POLL_INTERVAL_SECONDS = 5
 _JSON_HEADERS = {"Content-Type": "application/json"}
-_DELETION_PROTECTION_VALUES = ("disabled", "enabled")
 
 
 def _require_fields_dict(param: str, schema: dict[str, Any] | IndexSchema) -> None:
@@ -81,7 +86,7 @@ def _require_fields_dict(param: str, schema: dict[str, Any] | IndexSchema) -> No
         )
 
 
-def _require_non_empty_dict(param: str, value: dict[str, Any] | None) -> None:
+def _require_non_empty_dict(param: str, value: Mapping[str, Any] | None) -> None:
     if value is not None and not value:
         raise PineconeValueError(f"{param} cannot be an empty dict")
 
@@ -166,6 +171,11 @@ class Indexes:
     ) -> Paginator[IndexModel]:
         """List every index in the project.
 
+        Indexes this API version can't describe are left out and listed in
+        the paginator's ``incompatible`` attribute; the first response that
+        includes any emits a one-time
+        :class:`~pinecone.errors.IncompatibleResourceWarning`.
+
         Args:
             limit: Maximum number of indexes to yield. Must be a positive
                 integer; ``None`` (the default) yields every index.
@@ -196,11 +206,42 @@ class Indexes:
         def fetch_page(token: str | None) -> Page[IndexModel]:
             logger.info("Listing indexes")
             response = self._http.get("/indexes")
-            items = list(self._adapter.to_index_list(response.content))
+            result = self._adapter.to_index_list(response.content)
+            items = list(result)
             logger.debug("Listed %d indexes", len(items))
-            return Page(items=items, pagination_token=None)
+            return Page(items=items, pagination_token=None, incompatible=result.incompatible)
 
         return Paginator(fetch_page=fetch_page, initial_token=pagination_token, limit=limit)
+
+    def list_incompatible(self) -> builtins.list[IncompatibleIndex]:
+        """List the indexes this API version can't describe.
+
+        :meth:`list` leaves such an index out, because it uses features a
+        newer API version added, and collects it on its result's
+        ``incompatible`` attribute with a one-time warning. This method fetches
+        only these, and does not warn, since the caller is asking for them.
+
+        Such an index still exists and counts toward project limits.
+        Describing or configuring it, backing it up, scheduling its backups, or
+        creating a collection from it raises
+        :exc:`~pinecone.errors.FailedPreconditionError`. Deleting it works
+        unless deletion protection is on, which this API version can't turn
+        off: use an SDK or API version that can describe the index.
+
+        Returns:
+            list[:class:`~pinecone.models.incompatible.IncompatibleIndex`]:
+            Each entry names the index and the earliest generally
+            available and early-access API versions that can describe it, when
+            there are any. Empty when every index can be described.
+
+        Examples:
+            >>> for entry in pc.indexes.list_incompatible():
+            ...     print(entry.name, entry.minimum_api_version)
+            docs-v2 2027-04
+        """
+        logger.info("Listing incompatible indexes")
+        response = self._http.get("/indexes")
+        return self._adapter.to_incompatible_index_list(response.content)
 
     def describe(self, name: str) -> IndexModel:
         """Get detailed information about a named index.
@@ -242,7 +283,9 @@ class Indexes:
         """Check whether a named index exists.
 
         Calls :meth:`describe` internally and returns ``False`` instead of
-        raising when the index isn't found. Every other error propagates.
+        raising when the index isn't found. An index this API version can't
+        describe (see :meth:`list_incompatible`) exists, so it returns
+        ``True``. Every other error propagates.
 
         Args:
             name (str): The name of the index to check.
@@ -266,6 +309,8 @@ class Indexes:
         try:
             self.describe(name)
             return True
+        except FailedPreconditionError:
+            return True
         except NotFoundError:
             return False
 
@@ -273,7 +318,8 @@ class Indexes:
         """Delete an index by name.
 
         Blocks until the index is gone, with no upper time bound unless you
-        pass *timeout*.
+        pass *timeout*. An index this API version can't describe (see
+        :meth:`list_incompatible`) is deleted and waited for the same way.
 
         Args:
             name (str): The name of the index to delete.
@@ -324,6 +370,8 @@ class Indexes:
         while True:
             try:
                 self.describe(name)
+            except FailedPreconditionError:
+                pass
             except NotFoundError:
                 self._host_cache.pop(name, None)
                 return
@@ -339,7 +387,7 @@ class Indexes:
         schema: dict[str, Any] | IndexSchema | None = None,
         name: str | None = None,
         deployment: dict[str, Any] | None = None,
-        read_capacity: dict[str, Any] | None = None,
+        read_capacity: ReadCapacityParams | dict[str, Any] | None = None,
         deletion_protection: str | None = None,
         tags: Mapping[str, str] | None = None,
         cmek_id: str | None = None,
@@ -404,8 +452,16 @@ class Indexes:
                 deprecated ``spec=``.
             read_capacity: Read capacity for a managed or BYOC index, either
                 ``{"mode": "OnDemand"}`` or ``{"mode": "Dedicated",
-                "dedicated": {"node_type": ..., "scaling": ..., "manual":
-                {"replicas": ..., "shards": ...}}}``.
+                "dedicated": {...}}`` with ``node_type``, ``shards``,
+                ``scaling``, and the block that matches ``scaling``: ``"manual":
+                {"replicas": ...}`` for ``"Manual"``, or ``"auto":
+                {"min_replicas": ..., "max_replicas": ...}`` for ``"Auto"``,
+                which needs an organization enabled for replica autoscaling.
+                :class:`~pinecone.models.indexes.read_capacity.ReadCapacityParams`
+                types the keys. A 2026-07 ``manual.shards`` still works: it is
+                deprecated and sent as ``dedicated.shards``, which wins when
+                both are given. A ``manual`` block without ``scaling`` is sent
+                with ``"scaling": "Manual"``.
             deletion_protection: ``"enabled"`` to block :meth:`delete` on
                 this index until it's set back to ``"disabled"`` (the
                 default).
@@ -418,6 +474,12 @@ class Indexes:
                 returns immediately without waiting, and a positive number
                 waits up to that many seconds. Any other negative value
                 raises :exc:`PineconeValueError` before a request is sent.
+                Waiting ends on ``status.ready``, not on read capacity:
+                dedicated read capacity can still be provisioning
+                (``read_capacity.status.state`` ``"Migrating"`` or
+                ``"Scaling"``), and a :meth:`configure` that changes read
+                capacity before it reaches ``"Ready"`` raises
+                :exc:`~pinecone.errors.exceptions.ConflictError`.
             spec: **Deprecated.** A
                 :class:`~pinecone.models.indexes.specs.ServerlessSpec`,
                 :class:`~pinecone.models.indexes.specs.PodSpec`,
@@ -460,7 +522,8 @@ class Indexes:
                 with ``spec=``) are combined, or *timeout* is a negative value
                 other than ``-1``.
             :exc:`PineconeTypeError`: If an unsupported legacy keyword (e.g.
-                ``pods=``) or ``spec=IntegratedSpec(...)`` is passed.
+                ``pods=``) or ``spec=IntegratedSpec(...)`` is passed, or if
+                *tags* is not a mapping of ``str`` to ``str``.
             :exc:`IndexInitFailedError`: If the index fails to initialize.
             :exc:`PineconeTimeoutError`: If the index isn't ready before
                 *timeout* elapses.
@@ -599,19 +662,17 @@ class Indexes:
 
         _require_non_empty_dict("deployment", resolved_deployment)
         _require_non_empty_dict("read_capacity", resolved_read_capacity)
-        if tags is not None and not tags:
-            raise PineconeValueError("tags cannot be an empty dict")
         validate_index_tags(tags)
         resolved_dp: str | None = None
         if deletion_protection is not None:
             resolved_dp = resolve_enum_value(deletion_protection)
-            require_one_of("deletion_protection", resolved_dp, _DELETION_PROTECTION_VALUES)
+            require_str("deletion_protection", resolved_dp)
 
         request = CreateIndexRequest(
             schema=resolved_schema,
             name=name,
             deployment=resolved_deployment,
-            read_capacity=resolved_read_capacity,
+            read_capacity=hoist_legacy_manual_shards(resolved_read_capacity, patch=False),
             deletion_protection=resolved_dp,
             tags=dict(tags) if tags is not None else None,
             cmek_id=cmek_id,
@@ -640,7 +701,7 @@ class Indexes:
         deletion_protection: str | None = None,
         tags: Mapping[str, str] | None = None,
         schema: dict[str, Any] | None = None,
-        read_capacity: dict[str, Any] | None = None,
+        read_capacity: ReadCapacityParams | dict[str, Any] | None = None,
         timeout: int | None = None,
     ) -> IndexModel:
         """Create a legacy integrated index, served by the legacy Records API.
@@ -690,6 +751,12 @@ class Indexes:
                 returns immediately without waiting, and a positive number
                 waits up to that many seconds. Any other negative value
                 raises :exc:`PineconeValueError` before a request is sent.
+                Waiting ends on ``status.ready``, not on read capacity:
+                dedicated read capacity can still be provisioning
+                (``read_capacity.status.state`` ``"Migrating"`` or
+                ``"Scaling"``), and a :meth:`configure` that changes read
+                capacity before it reaches ``"Ready"`` raises
+                :exc:`~pinecone.errors.exceptions.ConflictError`.
 
         Returns:
             :class:`IndexModel` describing the created index, ready unless
@@ -697,8 +764,12 @@ class Indexes:
 
         Raises:
             :exc:`PineconeValueError`: If *name*, *cloud*, *region*, *embed*,
-                *tags*, *deletion_protection*, or *timeout* (a negative value
-                other than ``-1``) fail client-side validation.
+                *tags*, or *timeout* (a negative value other than ``-1``) fail
+                client-side validation. A *deletion_protection* string is sent as
+                written, and a value the server does not accept raises
+                :exc:`~pinecone.errors.ApiError` with code ``INVALID_ARGUMENT``.
+            :exc:`PineconeTypeError`: If *tags* is not a mapping of ``str`` to
+                ``str``.
 
         Examples:
             The ``field_map`` text entry names the record field Pinecone
@@ -728,8 +799,6 @@ class Indexes:
         require_non_empty("region", region_str)
 
         embed_body = self._embed_to_body(embed)
-        if tags is not None and not tags:
-            raise PineconeValueError("tags cannot be an empty dict")
         validate_index_tags(tags)
         _require_non_empty_dict("read_capacity", read_capacity)
 
@@ -741,7 +810,7 @@ class Indexes:
         }
         if deletion_protection is not None:
             resolved_dp = resolve_enum_value(deletion_protection)
-            require_one_of("deletion_protection", resolved_dp, _DELETION_PROTECTION_VALUES)
+            require_str("deletion_protection", resolved_dp)
             body["deletion_protection"] = resolved_dp
         if tags is not None:
             body["tags"] = dict(tags)
@@ -751,7 +820,7 @@ class Indexes:
             wrapped = schema if list(schema.keys()) == ["fields"] else {"fields": schema}
             body["schema"] = wrapped
         if read_capacity is not None:
-            body["read_capacity"] = read_capacity
+            body["read_capacity"] = hoist_legacy_manual_shards(read_capacity, patch=False)
 
         logger.info("Creating legacy integrated index name=%r", name)
         response = self._http.post("/indexes/create-for-model", json=body)
@@ -768,7 +837,7 @@ class Indexes:
         *,
         deployment: dict[str, Any] | None = None,
         schema: dict[str, Any] | IndexSchema | None = None,
-        read_capacity: dict[str, Any] | None = None,
+        read_capacity: ReadCapacityParams | dict[str, Any] | None = None,
         deletion_protection: str | None = None,
         tags: Mapping[str, str] | None = None,
         replicas: int | None = None,
@@ -797,10 +866,24 @@ class Indexes:
                 parameters of a ``string`` field. On an index created with
                 :meth:`create_for_model`, only ``semantic_text`` field
                 parameters (``read_parameters``/``write_parameters``) can be
-                updated; see the note after the examples.
+                updated; see the note after the examples. Passing ``schema``
+                first describes the index, and a ``semantic_text`` entry keyed
+                by a name that isn't one of its semantic_text fields raises
+                :exc:`PineconeValueError` without changing the index, because
+                the API would rename the field to that key.
             read_capacity: Updated read capacity dict, either
                 ``{"mode": "OnDemand"}`` or ``{"mode": "Dedicated",
-                "dedicated": {...}}``. Applies to managed and BYOC indexes.
+                "dedicated": {...}}`` with any of ``node_type``, ``shards``,
+                and ``scaling`` plus its matching block: ``"manual":
+                {"replicas": ...}`` for ``"Manual"``, or ``"auto":
+                {"min_replicas": ..., "max_replicas": ...}`` for ``"Auto"``.
+                Keys you leave out keep their current value; changing only
+                ``node_type`` or ``shards`` keeps the current scaling,
+                ``Auto`` bounds included. Applies to managed and BYOC
+                indexes. :class:`~pinecone.models.indexes.read_capacity.ReadCapacityParams`
+                types the keys. A 2026-07 ``manual.shards`` is deprecated and
+                sent as ``dedicated.shards``. A ``manual`` block without
+                ``scaling`` is sent with ``"scaling": "Manual"``.
             deletion_protection: ``"enabled"`` to block :meth:`delete` on
                 this index, ``"disabled"`` to allow it again.
             tags: Tag updates, merged into the index's existing tags. Set a
@@ -826,10 +909,13 @@ class Indexes:
         Raises:
             :exc:`PineconeValueError`: If *name* is empty, all kwargs are
                 ``None``, any dict kwarg is empty, *deployment* includes
-                ``deployment_type``, tags/deletion_protection are invalid, or
+                ``deployment_type``, tags are invalid, or
                 *deployment*/*read_capacity* is combined with the deprecated
-                keyword argument it translates to.
-            :exc:`PineconeTypeError`: If *name* is not a ``str``, or if
+                keyword argument it translates to, or a ``semantic_text``
+                entry in *schema* doesn't name a semantic_text field of the
+                index.
+            :exc:`PineconeTypeError`: If *name* is not a ``str``, if *tags*
+                is not a mapping of ``str`` to ``str``, or if
                 ``embed=`` or ``spec=`` is passed (neither has a translation
                 here; the message shows the equivalent current call where one
                 exists).
@@ -857,6 +943,24 @@ class Indexes:
             ``index.tags`` comes back ``{"env": "prod"}``:
 
             >>> index = pc.indexes.configure("my-index", tags={"env": "prod", "team": ""})
+
+            Turn on replica autoscaling for an index with dedicated read
+            capacity. ``node_type`` and ``shards`` are left out, so they
+            keep their values; ``status.current_replicas`` on a later
+            describe shows where the autoscaler is:
+
+            >>> index = pc.indexes.configure(
+            ...     "support-tickets",
+            ...     read_capacity={
+            ...         "mode": "Dedicated",
+            ...         "dedicated": {
+            ...             "scaling": "Auto",
+            ...             "auto": {"min_replicas": 1, "max_replicas": 4},
+            ...         },
+            ...     },
+            ... )
+            >>> index.read_capacity.dedicated.auto
+            ScalingConfigAuto(min_replicas=1, max_replicas=4)
 
         .. note::
            Only ``semantic_text`` field parameters (``read_parameters``/
@@ -936,18 +1040,19 @@ class Indexes:
         if isinstance(schema, dict) and not schema:
             raise PineconeValueError("schema cannot be an empty dict")
         _require_non_empty_dict("read_capacity", read_capacity)
-        if tags is not None and not tags:
-            raise PineconeValueError("tags cannot be an empty dict")
         validate_index_tags(tags)
         resolved_dp: str | None = None
         if deletion_protection is not None:
             resolved_dp = resolve_enum_value(deletion_protection)
-            require_one_of("deletion_protection", resolved_dp, _DELETION_PROTECTION_VALUES)
+            require_str("deletion_protection", resolved_dp)
+
+        if schema is not None:
+            require_semantic_text_keys(self.describe(name), schema)
 
         request = ConfigureIndexRequest(
             deployment=deployment,
             schema=schema,
-            read_capacity=read_capacity,
+            read_capacity=hoist_legacy_manual_shards(read_capacity, patch=True),
             deletion_protection=resolved_dp,
             tags=dict(tags) if tags is not None else None,
         )
@@ -1027,6 +1132,11 @@ class Indexes:
         include_deleted: bool | None = None,
     ) -> Paginator[BackupModel]:
         """List the backups of one index, following pages as you iterate.
+
+        Backups this API version can't describe are left out and listed in
+        the paginator's ``incompatible`` attribute; the first response that
+        includes any emits a one-time
+        :class:`~pinecone.errors.IncompatibleResourceWarning`.
 
         Args:
             index_name: Name of the index whose backups to list.
@@ -1110,7 +1220,9 @@ class Indexes:
             )
             result = BackupsAdapter.to_backup_list(response.content)
             next_token = result.pagination.next if result.pagination is not None else None
-            return Page(items=list(result), pagination_token=next_token)
+            return Page(
+                items=list(result), pagination_token=next_token, incompatible=result.incompatible
+            )
 
         return Paginator(fetch_page=fetch_page, initial_token=pagination_token, limit=limit)
 

@@ -1,0 +1,332 @@
+"""Import-layer contracts that hold today, pinned so they keep holding.
+
+The package is layered: clients on top, resource namespaces under them,
+``_internal`` helpers below those, and ``pinecone.errors`` at the bottom. The
+layering is what keeps ``import pinecone`` cheap and keeps import cycles out,
+and nothing enforced it until this file. Each contract below names packages,
+not heuristics:
+
+* C1 ``pinecone.errors`` imports nothing else from ``pinecone``, so any module
+  can import the exception hierarchy without a cycle.
+* C3 ``pinecone._internal`` never imports a client, a resource namespace or
+  ``pinecone.admin`` at runtime (``TYPE_CHECKING`` imports are fine).
+* C5 only ``pinecone/grpc/**`` imports the Rust extension ``pinecone._grpc``.
+* C7 client modules import resource modules only lazily, inside a function or
+  under ``TYPE_CHECKING``. This is what makes ``from pinecone import
+  Pinecone`` load a couple of dozen modules instead of a hundred.
+
+An import that must break a contract carries a marker on its own line::
+
+    from pinecone.index import Index  # sdk-lint: allow import-layer - <reason>
+
+The reason is required. A marker on a line that breaks no contract fails too,
+so stale markers do not pile up.
+
+The scan is over the AST (see ``_import_scan.py``), never the file text.
+"""
+
+from __future__ import annotations
+
+import ast
+import io
+import re
+import tokenize
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+from tests.unit.tooling._import_scan import ImportKind, iter_import_sites
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+_MARKER = re.compile(r"#\s*sdk-lint:\s*allow\s+import-layer\b\s*(?:-\s*(?P<reason>.*))?$")
+
+CLIENTS = (
+    "pinecone._client",
+    "pinecone.index",
+    "pinecone.async_client.pinecone",
+    "pinecone.async_client.async_index",
+    "pinecone.grpc",
+)
+RESOURCES = ("pinecone.client", "pinecone.async_client")
+
+
+def _under(name: str, *prefixes: str) -> bool:
+    return any(name == p or name.startswith(p + ".") for p in prefixes)
+
+
+@dataclass(frozen=True)
+class Contract:
+    key: str
+    summary: str
+    instead: str
+    breaks: Callable[[str, str, ImportKind], bool]
+
+
+CONTRACTS = (
+    Contract(
+        "C1",
+        "pinecone.errors imports nothing else from pinecone",
+        "keep the exception module a leaf: move the helper it needs into "
+        "pinecone/errors/, or pass the value in from the caller",
+        lambda src, dst, kind: (
+            _under(src, "pinecone.errors")
+            and _under(dst, "pinecone")
+            and not _under(dst, "pinecone.errors")
+        ),
+    ),
+    Contract(
+        "C3",
+        "pinecone._internal never imports clients, resources or admin at runtime",
+        "pass what the helper needs in as an argument, or import it under "
+        "`if TYPE_CHECKING:` if it is only an annotation",
+        lambda src, dst, kind: (
+            kind != "typing"
+            and _under(src, "pinecone._internal")
+            and _under(dst, *CLIENTS, *RESOURCES, "pinecone.admin")
+        ),
+    ),
+    Contract(
+        "C5",
+        "only pinecone/grpc/** imports the Rust extension pinecone._grpc",
+        "go through pinecone.grpc, which loads the extension on first use",
+        lambda src, dst, kind: _under(dst, "pinecone._grpc") and not _under(src, "pinecone.grpc"),
+    ),
+    Contract(
+        "C7",
+        "clients import resource modules only lazily",
+        "move the import into the property or method that builds the resource, "
+        "or under `if TYPE_CHECKING:` if it is only an annotation",
+        lambda src, dst, kind: (
+            kind == "module"
+            and _under(src, *CLIENTS)
+            and _under(dst, *RESOURCES)
+            and not _under(
+                dst, "pinecone.async_client.pinecone", "pinecone.async_client.async_index"
+            )
+        ),
+    ),
+)
+
+
+@dataclass(frozen=True)
+class Violation:
+    path: str
+    lineno: int
+    contract: Contract
+    target: str
+
+    def __str__(self) -> str:
+        return (
+            f"{self.path}:{self.lineno}: {self.contract.key} ({self.contract.summary}) "
+            f"broken by an import of {self.target}. Instead, {self.contract.instead}."
+        )
+
+
+def _module_name(path: Path, root: Path) -> tuple[str, bool]:
+    parts = list(path.relative_to(root).with_suffix("").parts)
+    is_package = parts[-1] == "__init__"
+    return ".".join(parts[:-1] if is_package else parts), is_package
+
+
+def _python_files(root: Path) -> list[Path]:
+    return sorted((root / "pinecone").rglob("*.py"))
+
+
+def _markers(source: str) -> dict[int, str]:
+    """Line number to reason (possibly empty) for each ``import-layer`` marker."""
+    found: dict[int, str] = {}
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type == tokenize.COMMENT:
+            match = _MARKER.search(token.string)
+            if match:
+                found[token.start[0]] = (match.group("reason") or "").strip()
+    return found
+
+
+def check_layers(root: Path) -> tuple[list[Violation], list[str]]:
+    """Contract violations under ``root/pinecone``, and problems with markers."""
+    violations: list[Violation] = []
+    marker_problems: list[str] = []
+    files = _python_files(root)
+    known = frozenset(_module_name(path, root)[0] for path in files)
+    for path in files:
+        rel = str(path.relative_to(root))
+        source = path.read_text(encoding="utf-8")
+        module, is_package = _module_name(path, root)
+        tree = ast.parse(source, filename=rel)
+        markers = _markers(source)
+        excused: set[int] = set()
+        seen: set[tuple[int, str]] = set()
+        for site in iter_import_sites(tree, module, is_package, known):
+            for contract in CONTRACTS:
+                if not contract.breaks(module, site.target, site.kind):
+                    continue
+                if site.lineno in markers:
+                    excused.add(site.lineno)
+                    continue
+                if (site.lineno, contract.key) not in seen:
+                    seen.add((site.lineno, contract.key))
+                    violations.append(Violation(rel, site.lineno, contract, site.target))
+        for lineno, reason in markers.items():
+            if not reason:
+                marker_problems.append(
+                    f"{rel}:{lineno}: the import-layer marker needs a reason: "
+                    "`# sdk-lint: allow import-layer - <why this import must cross the layer>`"
+                )
+            elif lineno not in excused:
+                marker_problems.append(
+                    f"{rel}:{lineno}: this import-layer marker excuses nothing; delete it"
+                )
+    return violations, marker_problems
+
+
+def test_import_layer_contracts_hold() -> None:
+    violations, marker_problems = check_layers(REPO_ROOT)
+    problems = [str(v) for v in violations] + marker_problems
+    assert not problems, (
+        "import-layer contracts broken (see tests/unit/tooling/test_import_layers.py). "
+        "If the import truly has to cross the layer, append "
+        "`# sdk-lint: allow import-layer - <reason>` to the import line.\n" + "\n".join(problems)
+    )
+
+
+def test_scan_is_not_vacuous() -> None:
+    """Guard against a scan that walks no files and passes vacuously."""
+    files = _python_files(REPO_ROOT)
+    assert len(files) > 100
+    sites = sum(
+        len(
+            iter_import_sites(
+                ast.parse(path.read_text(encoding="utf-8")), *_module_name(path, REPO_ROOT)
+            )
+        )
+        for path in files
+    )
+    assert sites > 0
+
+
+def _write(root: Path, rel: str, source: str) -> None:
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for parent in path.relative_to(root).parents:
+        init = root / parent / "__init__.py"
+        if parent != Path(".") and not init.exists():
+            init.write_text("", encoding="utf-8")
+    path.write_text(source, encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("rel", "source", "key"),
+    [
+        ("pinecone/errors/exceptions.py", "from pinecone.models import X\n", "C1"),
+        ("pinecone/errors/exceptions.py", "def f():\n    from .. import _client\n", "C1"),
+        ("pinecone/_internal/helper.py", "from pinecone.client.indexes import Indexes\n", "C3"),
+        ("pinecone/_internal/helper.py", "def f():\n    import pinecone.admin.admin\n", "C3"),
+        ("pinecone/_internal/helper.py", "from pinecone import _grpc\n", "C5"),
+        ("pinecone/models/thing.py", "def f():\n    import pinecone._grpc\n", "C5"),
+        ("pinecone/_client.py", "from pinecone.client.indexes import Indexes\n", "C7"),
+        ("pinecone/async_client/pinecone.py", "from .indexes import AsyncIndexes\n", "C7"),
+        (
+            "pinecone/index/__init__.py",
+            "try:\n    from pinecone.client import documents\nexcept ImportError:\n    pass\n",
+            "C7",
+        ),
+    ],
+)
+def test_check_catches_a_deliberate_violation(
+    tmp_path: Path, rel: str, source: str, key: str
+) -> None:
+    _write(tmp_path, rel, "from __future__ import annotations\n" + source)
+    violations, _ = check_layers(tmp_path)
+    assert [v.contract.key for v in violations] == [key]
+    assert "Instead," in str(violations[0])
+
+
+@pytest.mark.parametrize(
+    ("rel", "source"),
+    [
+        ("pinecone/errors/exceptions.py", "from pinecone.errors.base import X\n"),
+        (
+            "pinecone/_internal/helper.py",
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from pinecone.index import Index\n",
+        ),
+        ("pinecone/grpc/__init__.py", "from pinecone import _grpc\n"),
+        (
+            "pinecone/_client.py",
+            "def indexes():\n    from pinecone.client.indexes import Indexes\n",
+        ),
+        (
+            "pinecone/async_client/pinecone.py",
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from .indexes import AsyncIndexes\n",
+        ),
+        ("pinecone/async_client/indexes.py", "from pinecone.async_client.helpers import x\n"),
+    ],
+)
+def test_check_allows_the_permitted_shapes(tmp_path: Path, rel: str, source: str) -> None:
+    _write(tmp_path, rel, "from __future__ import annotations\n" + source)
+    assert check_layers(tmp_path) == ([], [])
+
+
+@pytest.mark.parametrize(
+    ("rel", "source"),
+    [
+        ("pinecone/async_client/pinecone.py", "from . import async_index\n"),
+        ("pinecone/async_client/async_index.py", "from pinecone.async_client import pinecone\n"),
+    ],
+)
+def test_sibling_client_import_is_not_read_as_its_package(
+    tmp_path: Path, rel: str, source: str
+) -> None:
+    """``from pkg import sibling`` is about the sibling module, not about ``pkg``."""
+    _write(tmp_path, "pinecone/async_client/pinecone.py", "")
+    _write(tmp_path, "pinecone/async_client/async_index.py", "")
+    _write(tmp_path, rel, "from __future__ import annotations\n" + source)
+    assert check_layers(tmp_path) == ([], [])
+
+
+def test_sibling_resource_import_still_breaks_c7(tmp_path: Path) -> None:
+    _write(tmp_path, "pinecone/async_client/indexes.py", "")
+    _write(
+        tmp_path,
+        "pinecone/async_client/pinecone.py",
+        "from __future__ import annotations\nfrom . import indexes\n",
+    )
+    violations, _ = check_layers(tmp_path)
+    assert [(v.contract.key, v.target) for v in violations] == [
+        ("C7", "pinecone.async_client.indexes")
+    ]
+
+
+def test_marker_with_a_reason_excuses_the_line(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        "pinecone/_client.py",
+        "from pinecone.client.indexes import Indexes"
+        "  # sdk-lint: allow import-layer - needed at class creation\n",
+    )
+    assert check_layers(tmp_path) == ([], [])
+
+
+def test_marker_without_a_reason_fails(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        "pinecone/_client.py",
+        "from pinecone.client.indexes import Indexes  # sdk-lint: allow import-layer\n",
+    )
+    violations, problems = check_layers(tmp_path)
+    assert violations == []
+    assert len(problems) == 1 and "needs a reason" in problems[0]
+
+
+def test_marker_that_excuses_nothing_fails(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        "pinecone/_client.py",
+        "import os  # sdk-lint: allow import-layer - left over\n",
+    )
+    violations, problems = check_layers(tmp_path)
+    assert violations == []
+    assert len(problems) == 1 and "excuses nothing" in problems[0]

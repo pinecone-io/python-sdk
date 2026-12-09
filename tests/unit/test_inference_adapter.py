@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import typing
 
 import pytest
 
@@ -12,7 +13,12 @@ from pinecone._internal.adapters.inference_adapter import (
     normalize_rerank_documents,
 )
 from pinecone.errors.exceptions import PineconeTypeError, ValidationError
-from pinecone.models.inference.embed import DenseEmbedding, SparseEmbedding
+from pinecone.models.inference.embed import (
+    DenseEmbedding,
+    Embedding,
+    SparseEmbedding,
+    UnknownEmbedding,
+)
 from pinecone.models.inference.model_list import ModelInfoList
 from pinecone.models.inference.models import ModelInfo
 from pinecone.models.inference.rerank import RankedDocument, RerankResult
@@ -71,6 +77,53 @@ class TestToEmbeddingsListSparse:
         assert result.data[0].sparse_indices == [1, 42]
         assert result.data[0].sparse_tokens == ["hello", "world"]
         assert result.usage.total_tokens == 5
+
+
+class TestToEmbeddingsListUnknownKind:
+    def test_unknown_vector_type_keeps_items_model_and_usage(self) -> None:
+        payload = json.dumps(
+            {
+                "model": "m",
+                "vector_type": "multivector",
+                "data": [
+                    {"vector_type": "multivector", "values": [[0.1, 0.2], [0.3, 0.4]]},
+                    {"multivector_values": [[0.5]]},
+                ],
+                "usage": {"total_tokens": 3},
+            }
+        ).encode()
+
+        result = InferenceAdapter.to_embeddings_list(payload)
+
+        assert result.model == "m"
+        assert result.vector_type == "multivector"
+        assert result.usage.total_tokens == 3
+        first, second = result
+        assert isinstance(first, UnknownEmbedding)
+        assert isinstance(second, UnknownEmbedding)
+        assert first.vector_type == "multivector"
+        assert first.raw["values"] == [[0.1, 0.2], [0.3, 0.4]]
+        assert second.vector_type == "multivector"
+        assert second.raw == {"multivector_values": [[0.5]]}
+
+    def test_embedding_alias_covers_unknown_items(self) -> None:
+        payload = json.dumps(
+            {
+                "model": "m",
+                "vector_type": "multivector",
+                "data": [{"values": [[0.1]]}],
+                "usage": {"total_tokens": 1},
+            }
+        ).encode()
+
+        items: list[Embedding] = list(InferenceAdapter.to_embeddings_list(payload))
+
+        assert all(isinstance(item, Embedding) for item in items)
+        assert set(typing.get_args(Embedding)) == {
+            DenseEmbedding,
+            SparseEmbedding,
+            UnknownEmbedding,
+        }
 
 
 class TestToRerankResult:
@@ -164,6 +217,41 @@ class TestToModelInfoList:
         assert isinstance(result, ModelInfoList)
         assert len(result) == 2
         assert result.names() == ["multilingual-e5-large", "bge-reranker-v2-m3"]
+
+
+class TestModelParameterValues:
+    def test_allowed_values_and_default_accept_any_json_value(self) -> None:
+        model = {
+            "model": "m",
+            "short_description": "d",
+            "type": "embed",
+            "supported_parameters": [
+                {
+                    "parameter": "p1",
+                    "type": "one_of",
+                    "value_type": "string",
+                    "required": False,
+                    "allowed_values": [["a", "b"], {"k": 1}, "c", 2],
+                    "default": {"x": 1},
+                },
+                {
+                    "parameter": "p2",
+                    "type": "any",
+                    "value_type": "integer",
+                    "required": False,
+                    "default": 2**53 + 1,
+                },
+            ],
+        }
+
+        info = InferenceAdapter.to_model_info(json.dumps(model).encode())
+        listed = InferenceAdapter.to_model_info_list(json.dumps({"models": [model]}).encode())
+
+        for result in (info, listed[0]):
+            p1, p2 = result.supported_parameters
+            assert p1.allowed_values == [["a", "b"], {"k": 1}, "c", 2]
+            assert p1.default == {"x": 1}
+            assert p2.default == 9007199254740993
 
 
 class TestNormalizeEmbedInputs:

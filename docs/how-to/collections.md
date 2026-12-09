@@ -12,7 +12,8 @@ types, and they are not interchangeable:
 For backups, see [backups and restore](indexes/backups-and-restore.md).
 
 ```{important}
-API version `2026-07`, the version this SDK targets, does not create pod-based indexes, so
+API version `2026-10`, the version this SDK targets, does not create pod-based
+indexes (no version since `2026-07` does), so
 there is no source for `pc.collections.create()` to copy. `list()`, `describe()`, and
 `delete()` still work on collections that already exist, on both `Pinecone` and
 `AsyncPinecone`. See [pod-based indexes](indexes/pod.md), and {ref}`pod-collections` in the

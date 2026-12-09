@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""2026-07 API conformance coverage: report, gaps, verify, and the release gate.
+"""2026-10 API conformance coverage: report, gaps, verify, and the release gate.
 
-The denominator is derived from the 2026-07 spec files themselves — every
-operation in ``~/workspace/apis/_build/2026-07/*.oas.yaml`` (keyed
-``<surface>:<operationId>``) plus every rpc in ``db_data_2026-07.proto``
+The denominator is derived from the 2026-10 spec files themselves — every
+operation in ``~/workspace/apis/_build/2026-10/*.oas.yaml`` (keyed
+``<surface>:<operationId>``) plus every rpc in ``db_data_2026-10.proto``
 (keyed ``db_data_grpc:<RpcName>``). Nothing is hand-maintained: a vendored
-manifest (``tests/unit/conformance/manifest_2026-07.json``) lets the
+manifest (``tests/unit/conformance/manifest_2026-10.json``) lets the
 ``@api_op`` decorator validate claims in CI without the specs checkout, and
 ``--verify`` / ``--gate`` re-derive the denominator from the specs and fail
 if the manifest has drifted.
@@ -29,7 +29,7 @@ declared objects sealed with ``additionalProperties: false``) so
 ``assert_roundtrip`` can validate each test's fixture against the spec
 before round-tripping it. Operations where the SDK deliberately implements
 backend behavior over the OAS carry a ``divergence`` entry — sourced from
-the hand-maintained ``tests/unit/conformance/divergences_2026-07.json``,
+the hand-maintained ``tests/unit/conformance/divergences_2026-10.json``,
 each referencing an open SPEC-vs-BACKEND question issue — that switches
 fixture validation to the documented alternative schema. No silent
 exceptions: ``--gate`` checks every referenced issue is still an open
@@ -70,11 +70,12 @@ if that issue closes, the ground truth moved and the gate says so.
    test, except operations named in :data:`COVERAGE_EXEMPTIONS`
 2. no claimed conformance test failed or was skipped, and no exemption is
    stale
-3. every version constant in pinecone/_internal/constants.py is 2026-07 or
-   excepted by a ``DECISION:`` comment on the epoch issue
-4. rust/proto/db_data_2026-07.proto exists and rust/build.rs references it
+3. every version constant in pinecone/_internal/constants.py is 2026-10 or
+   excepted by a ``DECISION:`` comment naming it, either in constants.py or on
+   the epoch issue
+4. rust/proto/db_data_2026-10.proto exists and rust/build.rs references it
 5. the four :data:`RELEASE_MILESTONES` together have zero open issues, and
-   every open ``release/2026-07`` issue is classified into that count or
+   every open ``release/2026-10`` issue is classified into that count or
    exempted from it — an unmilestoned, unlabelled ticket is invisible to the
    sum, so it fails the gate instead of passing quietly
 6. every divergence exception and base-path override references an open
@@ -103,25 +104,53 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFORMANCE_DIR = REPO_ROOT / "tests" / "unit" / "conformance"
-MANIFEST_PATH = CONFORMANCE_DIR / "manifest_2026-07.json"
-DIVERGENCES_PATH = CONFORMANCE_DIR / "divergences_2026-07.json"
+MANIFEST_PATH = CONFORMANCE_DIR / "manifest_2026-10.json"
+DIVERGENCES_PATH = CONFORMANCE_DIR / "divergences_2026-10.json"
 CONSTANTS_PATH = REPO_ROOT / "pinecone" / "_internal" / "constants.py"
-RUST_PROTO_PATH = REPO_ROOT / "rust" / "proto" / "db_data_2026-07.proto"
+RUST_PROTO_PATH = REPO_ROOT / "rust" / "proto" / "db_data_2026-10.proto"
 RUST_BUILD_RS_PATH = REPO_ROOT / "rust" / "build.rs"
 
-API_VERSION = "2026-07"
+API_VERSION = "2026-10"
 DEFAULT_SPECS_DIR = Path.home() / "workspace" / "apis" / "_build" / API_VERSION
-DEFAULT_EPOCH_ISSUE = 87
+DEFAULT_EPOCH_ISSUE: int | None = None
 GRPC_SURFACE = "db_data_grpc"
 RESULTS_ENV = "PINECONE_CONFORMANCE_RESULTS"
 
 _ISSUE_URL = "https://github.com/pinecone-io/python-sdk-internal/issues"
 
-# db_metrics:fetch_prometheus_targets — the Prometheus service-discovery
-# surface does not ship in 2026-07, so HTTP coverage lands at 101/102 by
-# decision. Delete this entry when the surface is picked up.
+_FENCED_COST_USAGE = (
+    "fenced from the 2026-10 release by decision: the SDK has never shipped cost-usage exports"
+)
+_FENCED_CONVERSION = (
+    "fenced from the 2026-10 release by decision: the SDK has never shipped index conversion"
+)
+
+
+# Operations whose 2026-10 response requires a field the SDK model does not
+# carry yet. Each one is claimed by a ``tracked_gap`` test, a strict xfail that
+# fails the suite the moment the field lands; delete the entry in that change.
+TRACKED_GAPS: dict[str, str] = {}
+
+# The value says why the operation is cut: an issue link or the decision text.
 COVERAGE_EXEMPTIONS: dict[str, str] = {
     "db_metrics:fetch_prometheus_targets": f"{_ISSUE_URL}/87#issuecomment-5365004482",
+    "admin:list_cost_usage_exports": _FENCED_COST_USAGE,
+    "admin:create_cost_usage_export": _FENCED_COST_USAGE,
+    "admin:fetch_cost_usage_export": _FENCED_COST_USAGE,
+    "db_control:convert_index": _FENCED_CONVERSION,
+    "db_control:list_conversion_jobs": _FENCED_CONVERSION,
+    "db_control:describe_conversion_job": _FENCED_CONVERSION,
+    "db_control:cancel_conversion_job": _FENCED_CONVERSION,
+    **TRACKED_GAPS,
+}
+
+# Whole spec files left out of the denominator, keyed by surface. Unlike an
+# exemption, these operations are not listed at all: Nexus is a separate
+# product with no client in this SDK, and its 60 operations would otherwise
+# swamp the report.
+EXCLUDED_SURFACES: dict[str, str] = {
+    "nexus_control": "Nexus is a separate product surface with no client in this SDK",
+    "nexus_data": "Nexus is a separate product surface with no client in this SDK",
 }
 
 # Operations whose conformance claim asserts a version header the server never
@@ -678,7 +707,11 @@ def parse_proto_file(path: Path) -> OperationMap:
 
 
 def derive_manifest(specs_dir: Path) -> dict[str, Any]:
-    oas_files = sorted(specs_dir.glob(f"*_{API_VERSION}.oas.yaml"))
+    oas_files = sorted(
+        path
+        for path in specs_dir.glob(f"*_{API_VERSION}.oas.yaml")
+        if path.name.removesuffix(f"_{API_VERSION}.oas.yaml") not in EXCLUDED_SURFACES
+    )
     proto_file = specs_dir / f"db_data_{API_VERSION}.proto"
     if not oas_files:
         raise SpecError(f"no *_{API_VERSION}.oas.yaml files in {specs_dir}")
@@ -827,8 +860,12 @@ def coverage_status(ops: OperationMap, verified: set[str]) -> CoverageStatus:
     problems = exemption_problems(ops, verified)
     missing = sorted(set(ops) - verified - set(exempt))
     detail = f"{len(verified)}/{len(ops)} operations verified by passing conformance tests"
-    if exempt:
-        detail += f"; {len(exempt)} deliberate omission(s): {', '.join(sorted(exempt))}"
+    omitted = sorted(op for op in exempt if op not in TRACKED_GAPS)
+    tracked = sorted(op for op in exempt if op in TRACKED_GAPS)
+    if omitted:
+        detail += f"; {len(omitted)} deliberate omission(s): {', '.join(omitted)}"
+    if tracked:
+        detail += f"; {len(tracked)} tracked gap(s): {', '.join(tracked)}"
     vacuous = vacuous_version_header_ops(ops)
     if vacuous:
         detail += (
@@ -876,6 +913,13 @@ def claimed_ops(results: dict[str, Any]) -> dict[str, list[str]]:
     return claims
 
 
+def firm_claims(results: dict[str, Any]) -> dict[str, list[str]]:
+    """Claims from tests not marked ``tracked_gap``, which are expected to fail."""
+    return claimed_ops(
+        {"tests": {k: v for k, v in results["tests"].items() if not v.get("tracked_gap")}}
+    )
+
+
 def verified_ops(results: dict[str, Any]) -> set[str]:
     verified: set[str] = set()
     for info in results["tests"].values():
@@ -889,7 +933,23 @@ def unverified_claimed_tests(results: dict[str, Any]) -> dict[str, str]:
         nodeid: info["outcome"]
         for nodeid, info in results["tests"].items()
         if info["outcome"] != "passed"
+        and not (
+            info["outcome"] == "xfailed"
+            and info.get("tracked_gap")
+            and set(info["ops"]) <= set(TRACKED_GAPS)
+        )
     }
+
+
+def untracked_gaps(results: dict[str, Any]) -> list[str]:
+    """Tracked gaps that no xfailed claiming test is holding open."""
+    held = {
+        op_id
+        for info in results["tests"].values()
+        if info["outcome"] == "xfailed"
+        for op_id in info["ops"]
+    }
+    return sorted(set(TRACKED_GAPS) - held)
 
 
 def version_constants(source: str) -> dict[str, str]:
@@ -930,6 +990,11 @@ def unexcepted_constants(constants: dict[str, str], decision_texts: list[str]) -
 def _gh(args: list[str]) -> str:
     proc = subprocess.run(["gh", *args], cwd=REPO_ROOT, capture_output=True, text=True, check=True)
     return proc.stdout
+
+
+def in_tree_decisions(source: str) -> list[str]:
+    """``DECISION:`` comment lines in a source file, as exception texts."""
+    return [line for line in source.splitlines() if line.lstrip().startswith("# DECISION:")]
 
 
 def fetch_decision_comments(epoch_issue: int) -> list[str]:
@@ -1032,7 +1097,7 @@ def fetch_open_release_issues() -> list[dict[str, Any]]:
     return issues
 
 
-def unclassified_release_issues(issues: list[dict[str, Any]], epoch_issue: int) -> list[int]:
+def unclassified_release_issues(issues: list[dict[str, Any]], epoch_issue: int | None) -> list[int]:
     """Open release issues the milestone sum cannot see.
 
     Two states are legitimate: a milestone :func:`release_milestone_status`
@@ -1178,11 +1243,16 @@ def print_report(ops: OperationMap, covered: set[str], basis: str) -> None:
     for surface in sorted(surfaces):
         total = len(surfaces[surface])
         done = sum(1 for op_id in surfaces[surface] if op_id in covered)
-        omitted = sum(1 for op_id in surfaces[surface] if op_id in exempt)
+        omitted = sum(
+            1 for op_id in surfaces[surface] if op_id in exempt and op_id not in TRACKED_GAPS
+        )
+        tracked = sum(1 for op_id in surfaces[surface] if op_id in TRACKED_GAPS)
         unread = sum(1 for op_id in surfaces[surface] if op_id in vacuous)
         notes = []
         if omitted:
             notes.append(f"{omitted} deliberate omission")
+        if tracked:
+            notes.append(f"{tracked} tracked gap")
         if unread:
             notes.append(f"{unread} of {total} with a vacuous version assertion")
         suffix = f"   ({'; '.join(notes)})" if notes else ""
@@ -1194,7 +1264,10 @@ def print_report(ops: OperationMap, covered: set[str], basis: str) -> None:
     print(f"overall http: {http_done}/{len(http_ops)}")
     print(f"overall grpc: {grpc_done}/{len(grpc_ops)}")
     for op_id, url in sorted(exempt.items()):
-        print(f"deliberate omission: {op_id} — {url}")
+        kind = "tracked gap" if op_id in TRACKED_GAPS else "deliberate omission"
+        print(f"{kind}: {op_id} — {url}")
+    for surface, reason in sorted(EXCLUDED_SURFACES.items()):
+        print(f"excluded from the denominator: {surface} — {reason}")
     if vacuous:
         print(
             f"vacuous version assertion: {len(vacuous)} of {len(ops)} operations claim "
@@ -1208,19 +1281,20 @@ def print_report(ops: OperationMap, covered: set[str], basis: str) -> None:
 
 def mode_report(ops: OperationMap) -> int:
     _, results = run_conformance_suite(collect_only=True)
-    print_report(ops, set(claimed_ops(results)), basis="claimed by collected tests")
+    print_report(ops, set(firm_claims(results)), basis="claimed by collected tests")
     return 0
 
 
 def mode_gaps(ops: OperationMap) -> int:
     _, results = run_conformance_suite(collect_only=True)
-    claims = claimed_ops(results)
+    claims = firm_claims(results)
     exempt = exempt_operations(ops)
     for op_id in sorted(ops):
         if op_id in claims:
             continue
         if op_id in exempt:
-            print(f"{op_id}\t[deliberate omission — {exempt[op_id]}]")
+            kind = "tracked gap" if op_id in TRACKED_GAPS else "deliberate omission"
+            print(f"{op_id}\t[{kind} — {exempt[op_id]}]")
         else:
             print(op_id)
     return 0
@@ -1233,9 +1307,13 @@ def run_verify(ops: OperationMap) -> tuple[bool, set[str], list[str]]:
         problems.append(f"pytest exited {exit_code} (test failures in tests/unit/conformance/)")
     for nodeid, outcome in sorted(unverified_claimed_tests(results).items()):
         problems.append(f"claimed test did not pass ({outcome}): {nodeid}")
+    problems.extend(
+        f"tracked gap {op_id} has no xfailed tracked_gap test holding it open"
+        for op_id in untracked_gaps(results)
+    )
     unknown = set(claimed_ops(results)) - set(ops)
     problems.extend(
-        f"claim for operation not in the 2026-07 specs: {op_id}" for op_id in sorted(unknown)
+        f"claim for operation not in the {API_VERSION} specs: {op_id}" for op_id in sorted(unknown)
     )
     verified = verified_ops(results) & set(ops)
     return not problems, verified, problems
@@ -1249,7 +1327,7 @@ def mode_verify(ops: OperationMap) -> int:
     return 0 if green else 1
 
 
-def mode_gate(ops: OperationMap, epoch_issue: int) -> int:
+def mode_gate(ops: OperationMap, epoch_issue: int | None) -> int:
     conditions: list[tuple[bool, str]] = []
 
     green, verified, problems = run_verify(ops)
@@ -1259,16 +1337,20 @@ def mode_gate(ops: OperationMap, epoch_issue: int) -> int:
         (False, f"conformance: {problem}") for problem in [*problems, *status.problems]
     )
 
-    constants = version_constants(CONSTANTS_PATH.read_text())
+    constants_source = CONSTANTS_PATH.read_text()
+    constants = version_constants(constants_source)
     try:
-        decisions = fetch_decision_comments(epoch_issue)
+        decisions = in_tree_decisions(constants_source)
+        if epoch_issue is not None:
+            decisions += fetch_decision_comments(epoch_issue)
         stale = unexcepted_constants(constants, decisions)
+        where = "in constants.py" + (f" or on #{epoch_issue}" if epoch_issue is not None else "")
         if stale:
             conditions.extend(
                 (
                     False,
                     f"constants: {name} = {value!r} is not {API_VERSION} and has no "
-                    f"DECISION exception on #{epoch_issue}",
+                    f"DECISION exception {where}",
                 )
                 for name, value in sorted(stale.items())
             )
@@ -1343,7 +1425,8 @@ def mode_gate(ops: OperationMap, epoch_issue: int) -> int:
                 (
                     True,
                     f"triage: every open {RELEASE_LABEL} issue is on a {API_VERSION} milestone "
-                    f"or marked 'question' (#{epoch_issue} excepted as the epoch parent)",
+                    "or marked 'question'"
+                    + (f" (#{epoch_issue} excepted as the epoch parent)" if epoch_issue else ""),
                 )
             )
     except (
@@ -1374,13 +1457,13 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument(
         "--write-manifest",
         action="store_true",
-        help="regenerate tests/unit/conformance/manifest_2026-07.json from the specs",
+        help=f"regenerate tests/unit/conformance/{MANIFEST_PATH.name} from the specs",
     )
     parser.add_argument(
         "--specs-dir",
         type=Path,
         default=DEFAULT_SPECS_DIR,
-        help=f"2026-07 spec checkout (default: {DEFAULT_SPECS_DIR})",
+        help=f"{API_VERSION} spec checkout (default: {DEFAULT_SPECS_DIR})",
     )
     parser.add_argument(
         "--epoch-issue",

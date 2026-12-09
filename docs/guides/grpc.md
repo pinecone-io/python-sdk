@@ -20,6 +20,17 @@ pc = Pinecone()
 index = pc.index(name="product-search", grpc=True)
 ```
 
+The index uses the client's settings, as an HTTP `Index` from the same client does:
+`additional_headers`, `proxy_url`, `proxy_headers`, `ssl_ca_certs`, `ssl_verify`,
+`connection_pool_maxsize`, `grpc_scheme`, and `timeout` when you set one. Without a
+`timeout`, the gRPC default of 20 seconds applies, not the client's 30. The gRPC channel
+has no equivalent for two of them, so they apply only to the methods that travel over
+REST: `ssl_verify=False`, because the channel always verifies the server's certificate,
+and `connection_pool_maxsize`, because the channel is a single HTTP/2 connection.
+`additional_headers` are sent as gRPC metadata, except `user-agent`, `content-type`, `te`
+and `grpc-status`, `grpc-message` and `grpc-message-type`, which the transport reserves. A
+name ending in `-bin` is binary metadata in gRPC, so its value is sent base64-encoded.
+
 If you already know the host, construct it directly. Every argument is keyword-only:
 
 ```python
@@ -35,8 +46,8 @@ index = GrpcIndex(
 `with` or call `close()` when you are done:
 
 ```python
-with GrpcIndex(host="product-search-abc123.svc.pinecone.io") as index:
-    index.upsert(vectors=[("product-42", [0.012, -0.087, 0.153])])
+with GrpcIndex(host="product-search-abc123.svc.pinecone.io") as scoped:
+    scoped.upsert(vectors=[("product-42", [0.012, -0.087, 0.153])])
 ```
 
 ## Endpoint scheme
@@ -57,7 +68,8 @@ wins. The scheme decides whether the connection uses TLS, and `secure` supplies 
 material, so `grpc_scheme="http"` is plaintext whatever `secure` says.
 `grpc_scheme="https"` with `secure=False` cannot connect, and `GrpcIndex` raises
 `PineconeValueError` when you build it. With `grpc_scheme` unset, the scheme follows
-`secure`.
+`secure`. A scheme you set also applies to the methods that travel over REST, and
+`index.host` reports it.
 
 ## Basic operations
 
@@ -86,13 +98,20 @@ for match in results.matches:
 `describe_import`, `cancel_import`, `list_imports`, `list_imports_paginated`) are also on
 `GrpcIndex`, but they go over REST because the gRPC API has no equivalent.
 
+Numbers read back by `fetch` and `query` can differ in type and precision from what
+the HTTP `Index` returns for the same record. gRPC carries metadata numbers as doubles,
+so integer metadata comes back as `float`: a stored `3` reads `3.0`. Dense `values` are
+the stored float32 widened to a Python `float`, so `0.1` reads `0.10000000149011612`.
+Compare values with a tolerance, and convert metadata with `int()` where you need an
+integer.
+
 ## Retries and timeouts
 
 [Retries and Resilience](retries.md#transport-differences) compares the two transports.
 Where gRPC differs:
 
-**What it retries.** Three status codes: `UNAVAILABLE`, `RESOURCE_EXHAUSTED` and
-`ABORTED`. The set is fixed; `RetryConfig.retryable_status_codes` holds HTTP statuses and
+**What it retries.** Three status codes: `UNAVAILABLE`, `RESOURCE_EXHAUSTED` (except
+when its reason is `MONTHLY_LIMIT_EXCEEDED`) and `ABORTED`. The set is fixed; `RetryConfig.retryable_status_codes` holds HTTP statuses and
 does not apply here. The defaults are `max_retries=5` and `backoff_factor=0.1`. A
 `Pinecone()` created without `retry_config` does not pass REST's defaults to
 `GrpcIndex`; pass a `RetryConfig` to `Pinecone()` or `GrpcIndex()` and it applies.
@@ -113,6 +132,9 @@ index = GrpcIndex(host=host, retry_config=RetryConfig(max_retries=20))
 # `timeout` is the per-attempt deadline in seconds (default 20).
 index = GrpcIndex(host=host, timeout=120.0)
 ```
+
+`pc.index(..., grpc=True)` passes on the `timeout` you gave `Pinecone()`. If you gave
+none, the index keeps the 20-second default.
 
 A per-call `timeout=` applies alongside the index-level one, and the shorter fires. For
 `upsert_from_dataframe`, `total_timeout` bounds the whole ingest.
@@ -185,7 +207,7 @@ df = pd.DataFrame([
 ])
 
 with GrpcIndex(host="product-search-abc123.svc.pinecone.io") as index:
-    response = index.upsert_from_dataframe(df, namespace="products-en", batch_size=500)
+    response = index.upsert_from_dataframe(df, namespace="products-en", batch_size=100)
     print(response.upserted_count)
 ```
 

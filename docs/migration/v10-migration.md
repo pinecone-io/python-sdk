@@ -561,9 +561,13 @@ Being views, they can only report what `2026-07` carries:
   schema as a dict. In `9.x` that key held the metadata-indexing schema and
   defaulted to `None`; the `2026-07` schema declares every field, vector
   fields included.
-- `embed.dimension` and `embed.vector_type` are always `None`. A
-  `semantic_text` field reports neither the width of the vectors it produces
-  nor whether its model is dense or sparse.
+- `embed.dimension` is the `semantic_text` field's `dimension`, and
+  `embed.vector_type` is `"dense"` when that is set. Both are `None` for a
+  sparse model, whose width the API reports as `0`, and for an older index
+  that reports no width. The deprecated `index.dimension`, `index.metric`
+  and `index.vector_type` read the same field. 10.3 and earlier returned
+  `None` for `embed.dimension` and raised `AttributeError` for the other
+  three.
 - `index.embed` is `None` for an index with no semantic text field, which is
   what `9.x` reported for a non-integrated index. A schema with more than one
   raises an `AttributeError` naming them: as with `metric`, there is no single
@@ -929,8 +933,9 @@ index = pc.indexes.configure(
         "mode": "Dedicated",
         "dedicated": {
             "node_type": "t1",
+            "shards": 2,
             "scaling": "Manual",
-            "manual": {"shards": 2, "replicas": 2},
+            "manual": {"replicas": 2},
         },
     },
 )
@@ -946,8 +951,9 @@ index = await pc.indexes.configure(
         "mode": "Dedicated",
         "dedicated": {
             "node_type": "t1",
+            "shards": 2,
             "scaling": "Manual",
-            "manual": {"shards": 2, "replicas": 2},
+            "manual": {"replicas": 2},
         },
     },
 )
@@ -1129,19 +1135,12 @@ If you were relying on a server 400 to find bad rows, you now get a
 both. The check runs on every input form `upsert()` accepts, including the
 gRPC path.
 
-A `None` value is accepted, not rejected. The server strips null metadata
-values on write rather than refusing them, so this has always silently
-dropped the key rather than storing it:
-
-```python
-idx.upsert(vectors=[("id-1", [0.1, 0.2], {"tag": None})])  # no error
-```
-
-This now holds on both transports. The gRPC transport used to encode a
-`None` metadata value in a way the server refused with a 400, so the same
-upsert succeeded over REST and failed over gRPC; now both sides silently drop
-the key. `None` inside a filter is still sent through on both transports and
-rejected by the server. An empty list and an empty string are also accepted.
+A `None` value you write passes this check and is sent to the server, which
+rejects it with a 400. The SDK sends only the `None` values you write; an
+argument you leave unset is not sent. In `10.x` the gRPC transport dropped the
+key instead and reported success; `11.0.0` sends it on both transports (see
+{doc}`/migration/v11-migration`). `None` inside a filter is rejected by the
+server the same way. An empty list and an empty string are accepted.
 
 Metadata keys may not begin with `$`, which is reserved for filter operators.
 The server rejects a `$`-prefixed key; the SDK doesn't check key names
@@ -1829,8 +1828,9 @@ index = pc.create_index_from_backup(
         "mode": "Dedicated",
         "dedicated": {
             "node_type": "t1",
+            "shards": 2,
             "scaling": "Manual",
-            "manual": {"shards": 2, "replicas": 2},
+            "manual": {"replicas": 2},
         },
     },
 )
@@ -1847,8 +1847,9 @@ index = await pc.create_index_from_backup(
         "mode": "Dedicated",
         "dedicated": {
             "node_type": "t1",
+            "shards": 2,
             "scaling": "Manual",
-            "manual": {"shards": 2, "replicas": 2},
+            "manual": {"replicas": 2},
         },
     },
 )
@@ -2491,9 +2492,13 @@ first request instead.
 the Admin API requests that follow it, the token exchange uses its own
 client, so before this release the setting was ignored on both.
 
-`GrpcIndex` has no `ssl_ca_certs` or `ssl_verify` of its own, but its
-`secure=False` is forwarded to the REST client that backs `upsert_records`
-and `search`, where it means the same as `ssl_verify=False` above. Those two
+`GrpcIndex` has no `ssl_ca_certs` or `ssl_verify` of its own. Built with
+`pc.index(..., grpc=True)`, it takes both from the client: `ssl_ca_certs`
+applies to the gRPC channel and to the REST client that backs `upsert_records`,
+`search` and the import methods, and `ssl_verify=False` applies to that REST
+client only, since the gRPC channel always verifies. Its `secure=False` is
+forwarded to the same REST client, where it means the same as
+`ssl_verify=False` above. Those two
 operations are unverified under `secure=False` where before they were
 verified. The gRPC channel itself is unaffected by that change; which scheme
 it dials is a separate setting, below.
@@ -2534,6 +2539,10 @@ certificate verification for the REST calls made alongside it — so
 combination that cannot connect, `grpc_scheme="https"` with `secure=False`,
 raises `PineconeValueError` when the index is constructed rather than
 failing on the first call.
+
+A scheme you set applies to the REST-backed methods too (`upsert_records`,
+`search` and the import methods), and `idx.host` reports it, so a plaintext
+data plane is not dialled over `https` for those calls.
 
 Leaving `grpc_scheme` unset keeps the scheme following `secure`: `https`
 when it is `True`, `http` when it is `False`. Code that reaches a plaintext

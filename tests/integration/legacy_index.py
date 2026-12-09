@@ -76,7 +76,7 @@ import httpx
 from pinecone import Pinecone
 from pinecone._internal.constants import API_VERSION_HEADER, DEFAULT_BASE_URL
 
-LEGACY_CREATE_API_VERSION = "2026-04"
+LEGACY_CREATE_API_VERSION = "2026-04"  # api-version-literal: ok - legacy create version
 """Previous API version whose index-create still yields a vectors-API index."""
 
 LEGACY_DENSE_FIELD = "_values"

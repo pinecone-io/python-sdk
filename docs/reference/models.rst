@@ -199,6 +199,26 @@ Read capacity models
    :members:
    :show-inheritance:
 
+.. autoclass:: pinecone.models.indexes.read_capacity.ScalingConfigAuto
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.indexes.read_capacity.ReadCapacityParams
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.indexes.read_capacity.ReadCapacityDedicatedParams
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.indexes.read_capacity.ReadCapacityManualScaling
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.indexes.read_capacity.ReadCapacityAutoScaling
+   :members:
+   :show-inheritance:
+
 Vector models
 -------------
 
@@ -474,6 +494,10 @@ Inference models
    :members:
    :show-inheritance:
 
+.. autoclass:: pinecone.models.inference.embed.UnknownEmbedding
+   :members:
+   :show-inheritance:
+
 .. autodata:: pinecone.models.inference.embed.Embedding
 
 .. autoclass:: pinecone.models.inference.embed.EmbeddingsList
@@ -520,6 +544,10 @@ Import models
    :show-inheritance:
 
    .. automethod:: to_dict
+
+.. autoclass:: pinecone.models.imports.model.ImportValidationResult
+   :members:
+   :show-inheritance:
 
 .. autoclass:: pinecone.models.imports.list.ImportList
    :members:
@@ -604,6 +632,36 @@ Backup schedule models
    :members:
    :show-inheritance:
 
+Incompatible resources
+----------------------
+
+.. automodule:: pinecone.models.incompatible
+   :no-members:
+
+.. autoclass:: pinecone.models.incompatible.IncompatibleResource
+   :members: resource_id
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.incompatible.IncompatibleIndex
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.incompatible.IncompatibleCollection
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.incompatible.IncompatibleBackup
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.incompatible.IncompatibleRestoreJob
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.incompatible.IncompatibleBackupSchedule
+   :members:
+   :show-inheritance:
+
 Namespace models
 ----------------
 
@@ -624,6 +682,14 @@ Namespace models
    :show-inheritance:
 
 .. autoclass:: pinecone.models.namespaces.models.IndexedFields
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.namespaces.models.NamespaceAliasDescription
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.namespaces.models.ListNamespaceAliasesResponse
    :members:
    :show-inheritance:
 
@@ -739,6 +805,10 @@ Admin models
    :show-inheritance:
 
 .. autoclass:: pinecone.models.admin.user.UserModel
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.admin.user.UserAccount
    :members:
    :show-inheritance:
 

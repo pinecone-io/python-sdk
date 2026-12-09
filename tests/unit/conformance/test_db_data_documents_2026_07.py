@@ -64,7 +64,7 @@ DOC_SEARCH: dict[str, Any] = {
         }
     ],
     "namespace": NAMESPACE,
-    "usage": {"read_units": 5},
+    "usage": {"read_units": 5, "egress_bytes": 1024},
 }
 DOC_FETCH: dict[str, Any] = {
     "documents": {
@@ -76,7 +76,7 @@ DOC_FETCH: dict[str, Any] = {
     },
     "pagination": {"next": "page-2"},
     "namespace": NAMESPACE,
-    "usage": {"read_units": 5},
+    "usage": {"read_units": 5, "egress_bytes": 2048},
 }
 DOC_DELETE: dict[str, Any] = {"matched_records": 42}
 DOC_UPDATE: dict[str, Any] = {"matched_records": 42}
@@ -88,7 +88,7 @@ DOC_LIST: dict[str, Any] = {
     "documents": [{"_id": "doc-1"}, {"_id": "doc-2"}],
     "pagination": {"next": "page-2"},
     "namespace": NAMESPACE,
-    "usage": {"read_units": 1},
+    "usage": {"read_units": 1, "egress_bytes": 256},
 }
 
 

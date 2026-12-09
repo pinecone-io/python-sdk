@@ -186,9 +186,10 @@ _SPEC_EXAMPLES: dict[str, dict[str, Any]] = {
         "name": "dedicated-index",
         "read_capacity": {
             "dedicated": {
-                "manual": {"replicas": 2, "shards": 2},
+                "manual": {"replicas": 2},
                 "node_type": "t1",
                 "scaling": "Manual",
+                "shards": 2,
             },
             "mode": "Dedicated",
         },
@@ -674,18 +675,6 @@ def test_create_tag_key_too_long_raises(indexes: Indexes) -> None:
 def test_create_tag_value_non_ascii_raises(indexes: Indexes) -> None:
     with pytest.raises(PineconeValueError, match="printable ASCII"):
         indexes.create(schema=DENSE_SCHEMA, tags={"key": "café"})
-
-
-def test_create_invalid_deletion_protection_raises(indexes: Indexes) -> None:
-    with pytest.raises(PineconeValueError, match="deletion_protection"):
-        indexes.create(schema=DENSE_SCHEMA, deletion_protection="on")
-
-
-@pytest.mark.parametrize("deployment_type", ["serverless", "MANAGED", "Pod"])
-def test_create_invalid_deployment_type_raises(indexes: Indexes, deployment_type: str) -> None:
-    with pytest.raises(PineconeValueError, match="deployment_type") as exc_info:
-        indexes.create(schema=DENSE_SCHEMA, deployment={"deployment_type": deployment_type})
-    assert type(exc_info.value) is PineconeValueError
 
 
 @pytest.mark.parametrize(

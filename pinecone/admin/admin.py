@@ -14,14 +14,22 @@ import orjson
 from pinecone import __version__
 from pinecone._internal.adapters._decode import decode_response
 from pinecone._internal.config import PineconeConfig, normalize_host, validate_proxy_url
-from pinecone._internal.constants import ADMIN_API_VERSION, API_VERSION_HEADER, DEFAULT_BASE_URL
+from pinecone._internal.constants import (
+    ADMIN_API_VERSION,
+    ADMIN_OAUTH_AUDIENCE,
+    ADMIN_OAUTH_URL,
+    API_VERSION_HEADER,
+    DEFAULT_BASE_URL,
+)
 from pinecone._internal.http_client import (
     HTTPClient,
     _build_socket_options,
+    _raise_for_status,
     _raise_transport_error,
     _RetryTransport,
 )
 from pinecone._internal.user_agent import build_user_agent
+from pinecone._internal.validation import RequestTimeout
 from pinecone.errors.exceptions import (
     ApiError,
     ResponseParsingError,
@@ -41,8 +49,8 @@ if TYPE_CHECKING:
     from pinecone.admin.service_accounts import ServiceAccounts
     from pinecone.admin.users import Users
 
-_OAUTH_URL: str = "https://login.pinecone.io/oauth/token"
-_OAUTH_AUDIENCE: str = "https://api.pinecone.io/"
+_OAUTH_URL: str = ADMIN_OAUTH_URL
+_OAUTH_AUDIENCE: str = ADMIN_OAUTH_AUDIENCE
 _TOKEN_REFRESH_MARGIN_SECONDS: float = 300.0
 
 
@@ -135,37 +143,27 @@ class _TokenRefreshingHTTPClient(HTTPClient):
                 raise
             return call()
 
-    def get(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
+    def get(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
         """Like :meth:`HTTPClient.get`, refreshing the token first if needed."""
         bound = super().get
         return self._with_refresh(lambda: bound(path, timeout=timeout, **kwargs))
 
-    def post(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
+    def post(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
         """Like :meth:`HTTPClient.post`, refreshing the token first if needed."""
         bound = super().post
         return self._with_refresh(lambda: bound(path, timeout=timeout, **kwargs))
 
-    def put(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
+    def put(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
         """Like :meth:`HTTPClient.put`, refreshing the token first if needed."""
         bound = super().put
         return self._with_refresh(lambda: bound(path, timeout=timeout, **kwargs))
 
-    def patch(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
+    def patch(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
         """Like :meth:`HTTPClient.patch`, refreshing the token first if needed."""
         bound = super().patch
         return self._with_refresh(lambda: bound(path, timeout=timeout, **kwargs))
 
-    def delete(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
+    def delete(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
         """Like :meth:`HTTPClient.delete`, refreshing the token first if needed."""
         bound = super().delete
         return self._with_refresh(lambda: bound(path, timeout=timeout, **kwargs))
@@ -226,8 +224,12 @@ class Admin:
             whitespace, or an unencoded ``#``, ``/`` or ``?`` in the username or
             password.
             Raised before the credential exchange is attempted.
-        :exc:`~pinecone.errors.exceptions.ApiError`: If the credential exchange is
-            rejected, usually because the ``client_secret`` is wrong or was rotated.
+        :exc:`~pinecone.errors.exceptions.UnauthorizedError`: If the credential
+            exchange is rejected, usually because the ``client_secret`` is wrong or
+            was rotated. Other failed exchanges raise the matching
+            :exc:`~pinecone.errors.exceptions.ApiError` subclass (for example
+            :exc:`~pinecone.errors.exceptions.ForbiddenError` for a disabled
+            client), carrying the token endpoint's own message.
 
     Examples:
 
@@ -406,7 +408,9 @@ class Admin:
             ``expires_in`` its lifetime is tracked from.
 
         Raises:
-            ApiError: If the token request fails.
+            ApiError: If the token request fails; the subclass follows the
+                status, as on every other call (``UnauthorizedError`` for
+                rejected credentials).
         """
         body = orjson.dumps(
             {
@@ -440,23 +444,20 @@ class Admin:
                 _raise_transport_error(exc)
 
         if not response.is_success:
-            err_body: dict[str, Any] | None = None
+            err_body: Any = None
             try:
                 err_body = response.json()
             except Exception:
                 err_body = None
 
-            message = "OAuth token request failed"
-            if err_body and isinstance(err_body.get("error_description"), str):
-                message = err_body["error_description"]
-            elif err_body and isinstance(err_body.get("error"), str):
-                message = err_body["error"]
-
-            raise ApiError(
-                message=message,
-                status_code=response.status_code,
-                body=err_body,
-            )
+            oauth_message: str | None = None
+            if isinstance(err_body, dict):
+                for key in ("error_description", "error"):
+                    value = err_body.get(key)
+                    if isinstance(value, str) and value:
+                        oauth_message = value
+                        break
+            _raise_for_status(response, message=oauth_message)
 
         try:
             token = decode_response(response.content, TokenResponse)

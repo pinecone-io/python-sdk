@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import pytest
 
+from pinecone._internal.constants import DATA_PLANE_API_VERSION
+
 pytest.importorskip(
     "pinecone._grpc", reason="Rust extension not available; run maturin develop first"
 )
@@ -19,7 +21,7 @@ from pinecone.errors.exceptions import PineconeValueError
 
 _ENDPOINT = "https://test-index-abc123.svc.us-east-1-aws.pinecone.io:443"
 _API_KEY = "test-api-key"
-_API_VERSION = "2025-10"
+_API_VERSION = DATA_PLANE_API_VERSION
 _VERSION = "0.1.0"
 
 

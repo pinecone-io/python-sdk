@@ -62,34 +62,34 @@ def grpc_index(mock_channel: MagicMock) -> GrpcIndex:
 class TestGrpcDataframeUpsert:
     """Tests for GrpcIndex.upsert_from_dataframe()."""
 
-    def test_dataframe_1200_rows_creates_3_batches(
+    def test_dataframe_250_rows_creates_3_batches(
         self, grpc_index: GrpcIndex, mock_channel: MagicMock
     ) -> None:
-        """1200 rows at batch_size=500 should produce 3 async calls: 500+500+200."""
+        """250 rows at the default batch_size of 100 produce 3 calls: 100+100+50."""
         pd = pytest.importorskip("pandas")
         df = pd.DataFrame(
             {
-                "id": [f"v{i}" for i in range(1200)],
-                "values": [[float(i)] for i in range(1200)],
+                "id": [f"v{i}" for i in range(250)],
+                "values": [[float(i)] for i in range(250)],
             }
         )
         mock_channel.upsert.side_effect = [
-            {"upserted_count": 500},
-            {"upserted_count": 500},
-            {"upserted_count": 200},
+            {"upserted_count": 100},
+            {"upserted_count": 100},
+            {"upserted_count": 50},
         ]
 
         result = grpc_index.upsert_from_dataframe(df, show_progress=False)
 
         assert _upsert_call_count(mock_channel) == 3
         batch_sizes = [len(call[0][0]) for call in mock_channel.upsert.call_args_list]
-        assert sorted(batch_sizes) == [200, 500, 500]
-        assert result.upserted_count == 1200
+        assert sorted(batch_sizes) == [50, 100, 100]
+        assert result.upserted_count == 250
 
-    def test_default_batch_size_is_500(self) -> None:
-        """The default batch_size parameter should be 500."""
+    def test_default_batch_size_is_100(self) -> None:
+        """The default batch_size parameter should be 100."""
         sig = inspect.signature(GrpcIndex.upsert_from_dataframe)
-        assert sig.parameters["batch_size"].default == 500
+        assert sig.parameters["batch_size"].default == 100
 
     def test_custom_batch_size(self, grpc_index: GrpcIndex, mock_channel: MagicMock) -> None:
         """A custom batch_size should control how many rows per async call."""

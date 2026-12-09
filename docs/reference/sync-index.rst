@@ -40,11 +40,14 @@ integrated index through the Legacy Records API. Get one from
 - **Stats**: :meth:`~pinecone.index.Index.describe_index_stats`
 - **Legacy Records API** (legacy integrated indexes): :meth:`~pinecone.index.Index.search`,
   :meth:`~pinecone.index.Index.search_records`
-- **Namespaces**: :meth:`~pinecone.index.Index.create_namespace`,
-  :meth:`~pinecone.index.Index.describe_namespace`,
-  :meth:`~pinecone.index.Index.delete_namespace`,
-  :meth:`~pinecone.index.Index.list_namespaces`,
-  :meth:`~pinecone.index.Index.list_namespaces_paginated`
+- **Namespaces**: :attr:`~pinecone.index.Index.namespaces`, a
+  :class:`~pinecone.client.namespaces.Namespaces` resource (``create``, ``describe``, ``delete``, ``list``,
+  ``list_paginated``). See `Namespaces`_ below. The flat methods it replaces
+  (``create_namespace``, ``describe_namespace``, ``delete_namespace``,
+  ``list_namespaces``, ``list_namespaces_paginated``) still work and are deprecated.
+- **Namespace aliases**: :attr:`~pinecone.index.Index.namespace_aliases`, a
+  :class:`~pinecone.client.namespace_aliases.NamespaceAliases` resource (``create``, ``describe``, ``update``,
+  ``delete``, ``list``, ``list_paginated``). See `NamespaceAliases`_ below.
 - **Bulk import**: :meth:`~pinecone.index.Index.start_import`,
   :meth:`~pinecone.index.Index.describe_import`,
   :meth:`~pinecone.index.Index.cancel_import`,
@@ -65,6 +68,22 @@ Documents
 ---------
 
 .. autoclass:: pinecone.client.documents.Documents
+   :members:
+   :undoc-members: False
+   :show-inheritance:
+
+Namespaces
+----------
+
+.. autoclass:: pinecone.client.namespaces.Namespaces
+   :members:
+   :undoc-members: False
+   :show-inheritance:
+
+NamespaceAliases
+----------------
+
+.. autoclass:: pinecone.client.namespace_aliases.NamespaceAliases
    :members:
    :undoc-members: False
    :show-inheritance:

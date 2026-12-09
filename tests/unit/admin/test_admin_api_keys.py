@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import httpx
@@ -13,7 +14,7 @@ from pinecone._internal.config import PineconeConfig
 from pinecone._internal.constants import ADMIN_API_VERSION
 from pinecone._internal.http_client import HTTPClient
 from pinecone.admin.api_keys import ApiKeys
-from pinecone.errors.exceptions import ValidationError
+from pinecone.errors.exceptions import ApiError, PineconeTypeError, ValidationError
 from pinecone.models.admin.api_key import APIKeyList, APIKeyModel, APIKeyRole, APIKeyWithSecret
 
 BASE_URL = "https://api.test.pinecone.io"
@@ -435,29 +436,51 @@ def test_update_with_enum_roles(api_keys: ApiKeys) -> None:
     assert request.content == expected_body.content
 
 
-def test_create_invalid_role_raises(api_keys: ApiKeys) -> None:
-    with pytest.raises(ValidationError, match="Invalid role"):
-        api_keys.create(project_id="p1", name="mykey", roles=["NotARealRole"])
+_BAD_ROLE_400 = {
+    "error": {"code": "INVALID_ARGUMENT", "message": "Unknown role 'ProjectAuditor'"},
+    "status": 400,
+}
 
 
-def test_update_invalid_role_raises(api_keys: ApiKeys) -> None:
-    with pytest.raises(ValidationError, match="Invalid role"):
-        api_keys.update(api_key_id="k1", roles=["NotARealRole"])
+@respx.mock
+def test_create_sends_a_role_this_sdk_does_not_know(api_keys: ApiKeys) -> None:
+    route = respx.post(f"{BASE_URL}/admin/projects/p1/api-keys").mock(
+        return_value=httpx.Response(400, json=_BAD_ROLE_400)
+    )
 
-
-def test_invalid_role_message_names_parameter_value_and_all_allowed_values(
-    api_keys: ApiKeys,
-) -> None:
-    with pytest.raises(ValidationError) as exc_info:
+    with pytest.raises(ApiError) as exc_info:
         api_keys.create(
-            project_id="p1", name="mykey", roles=[APIKeyRole.PROJECT_EDITOR, "NotARealRole"]
+            project_id="p1",
+            name="mykey",
+            roles=[APIKeyRole.PROJECT_EDITOR, "ProjectAuditor", "DataPlaneViewer"],
         )
 
-    message = str(exc_info.value)
-    assert "roles[1]" in message
-    assert "'NotARealRole'" in message
-    for role in APIKeyRole:
-        assert repr(role.value) in message
+    assert exc_info.value.status_code == 400
+    sent = json.loads(route.calls.last.request.content)
+    assert sent["roles"] == ["ProjectEditor", "ProjectAuditor", "DataPlaneViewer"]
+
+
+@respx.mock
+def test_update_sends_a_role_this_sdk_does_not_know(api_keys: ApiKeys) -> None:
+    route = respx.patch(f"{BASE_URL}/admin/api-keys/k1").mock(
+        return_value=httpx.Response(400, json=_BAD_ROLE_400)
+    )
+
+    with pytest.raises(ApiError):
+        api_keys.update(api_key_id="k1", roles=["ProjectAuditor"])
+
+    assert json.loads(route.calls.last.request.content)["roles"] == ["ProjectAuditor"]
+
+
+@pytest.mark.parametrize("role", [None, 3, b"ProjectEditor"])
+def test_a_role_that_is_not_a_string_is_refused_before_sending(
+    api_keys: ApiKeys, role: Any
+) -> None:
+    with respx.mock(assert_all_called=False) as router:
+        router.route().mock(return_value=httpx.Response(200, json={}))
+        with pytest.raises(PineconeTypeError, match=r"roles\[1\]"):
+            api_keys.create(project_id="p1", name="mykey", roles=["ProjectEditor", role])
+        assert not router.calls
 
 
 @respx.mock

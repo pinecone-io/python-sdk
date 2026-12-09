@@ -68,25 +68,6 @@ def async_assistants() -> AsyncAssistants:
 # ---------------------------------------------------------------------------
 
 
-async def test_create_assistant_region_validation(async_assistants: AsyncAssistants) -> None:
-    """Invalid region raises PineconeValueError before any HTTP call."""
-    with pytest.raises(PineconeValueError, match="region") as exc_info:
-        await async_assistants.create(name="test-assistant", region="ap-southeast-1")
-    message = str(exc_info.value)
-    assert "ap-southeast-1" in message
-    assert "'us'" in message
-    assert "'eu'" in message
-
-
-async def test_create_assistant_region_case_sensitive(async_assistants: AsyncAssistants) -> None:
-    """Uppercase 'US' and 'EU' are rejected — validation is case-sensitive."""
-    with pytest.raises(PineconeValueError, match="region"):
-        await async_assistants.create(name="test-assistant", region="US")
-
-    with pytest.raises(PineconeValueError, match="region"):
-        await async_assistants.create(name="test-assistant", region="EU")
-
-
 # ---------------------------------------------------------------------------
 # create() — defaults
 # ---------------------------------------------------------------------------
@@ -1277,7 +1258,7 @@ async def test_close_closes_data_plane_clients(async_assistants: AsyncAssistants
 
     # Inject a fake data-plane client into the cache
     fake_client = AsyncHTTPClient(
-        PineconeConfig(api_key="test-key", host="https://fake.host"), "2025-10"
+        PineconeConfig(api_key="test-key", host="https://fake.host"), ASSISTANT_API_VERSION
     )
     fake_client.close = AsyncMock()  # type: ignore[method-assign]
     async_assistants._data_plane_clients["my-assistant"] = fake_client
@@ -2051,17 +2032,16 @@ async def test_async_upload_file_with_metadata_and_file_id(
 
     The 202 and poll bodies here are the *minimal* ``2026-04`` operation shape,
     so this doubles as the backward-compatibility case: a server that omits
-    ``operation_type``/``file_id`` and reports the older ``"Succeeded"``
-    terminal status must still be understood.
+    ``operation_type``/``file_id`` must still be understood.
     """
     respx.get(f"{BASE_URL}/assistant/assistants/test-assistant").mock(
         return_value=httpx.Response(200, json=make_assistant_response()),
     )
     upsert_route = respx.put(f"{DATA_PLANE_URL}/files/test-assistant/custom-file-id").mock(
-        return_value=httpx.Response(202, json=make_operation_response(status="Succeeded")),
+        return_value=httpx.Response(202, json=make_operation_response(status="Completed")),
     )
     respx.get(f"{DATA_PLANE_URL}/operations/test-assistant/op-abc123").mock(
-        return_value=httpx.Response(200, json=make_operation_response(status="Succeeded")),
+        return_value=httpx.Response(200, json=make_operation_response(status="Completed")),
     )
     respx.get(f"{DATA_PLANE_URL}/files/test-assistant/custom-file-id").mock(
         return_value=httpx.Response(
@@ -2743,36 +2723,6 @@ async def test_async_list_operations_page_surfaces_the_backend_limit_ceiling(
 
     assert exc_info.value.message == "Limit cannot exceed 100"
     assert route.calls.last.request.url.params["limit"] == "101"
-
-
-@pytest.mark.parametrize("bad", ["upload", "UploadFile", "", "upload_file "])
-async def test_async_list_operations_rejects_an_unknown_operation_type(
-    async_assistants: AsyncAssistants, bad: str
-) -> None:
-    with pytest.raises(PineconeValueError) as exc_info:
-        await async_assistants.list_operations_page(
-            assistant_name="test-assistant", operation_type=bad
-        )
-
-    message = str(exc_info.value)
-    assert message.startswith("operation_type must be one of (")
-    for valid in ("upload_file", "upsert_file", "update_file_metadata", "delete_file"):
-        assert repr(valid) in message
-    assert repr(bad) in message
-
-
-@pytest.mark.parametrize("bad", ["completed", "Succeeded", "PartiallyFailed", ""])
-async def test_async_list_operations_rejects_an_unknown_status(
-    async_assistants: AsyncAssistants, bad: str
-) -> None:
-    with pytest.raises(PineconeValueError) as exc_info:
-        await async_assistants.list_operations_page(assistant_name="test-assistant", status=bad)
-
-    message = str(exc_info.value)
-    assert message.startswith("status must be one of (")
-    for valid in ("Processing", "Completed", "Failed"):
-        assert repr(valid) in message
-    assert repr(bad) in message
 
 
 # ---------------------------------------------------------------------------
@@ -4151,7 +4101,7 @@ async def test_async_control_plane_sends_2026_07_api_version(
     await _CONTROL_PLANE_CALLS[operation](async_assistants)
 
     request = respx.calls.last.request
-    assert request.headers[_API_VERSION_HEADER] == "2026-07"
+    assert request.headers[_API_VERSION_HEADER] == ASSISTANT_API_VERSION
 
 
 _DATA_PLANE_CALLS: dict[str, Callable[[AsyncAssistants], Awaitable[Any]]] = {
@@ -4234,7 +4184,7 @@ async def test_async_chat_surface_sends_2026_07_api_version(
 
     await _DATA_PLANE_CALLS[operation](async_assistants)
 
-    assert respx.calls.last.request.headers[_API_VERSION_HEADER] == "2026-07"
+    assert respx.calls.last.request.headers[_API_VERSION_HEADER] == ASSISTANT_API_VERSION
 
 
 @pytest.mark.parametrize("operation", sorted(_STREAMING_DATA_PLANE_CALLS))
@@ -4249,7 +4199,7 @@ async def test_async_streaming_chat_sends_2026_07_api_version(
     chunks = [chunk async for chunk in stream]
 
     assert len(chunks) == 1, "the [DONE] sentinel must not surface as a chunk"
-    assert respx.calls.last.request.headers[_API_VERSION_HEADER] == "2026-07"
+    assert respx.calls.last.request.headers[_API_VERSION_HEADER] == ASSISTANT_API_VERSION
 
 
 @respx.mock
@@ -4272,7 +4222,7 @@ async def test_async_list_page_sends_limit_and_pagination_token_together(
     assert page.next == "tok-page3"
     request = route.calls.last.request
     assert dict(request.url.params) == {"limit": "20", "pagination_token": "tok-page2"}
-    assert request.headers[_API_VERSION_HEADER] == "2026-07"
+    assert request.headers[_API_VERSION_HEADER] == ASSISTANT_API_VERSION
 
 
 _FILE_SURFACE_CALLS: dict[str, Callable[[AsyncAssistants], Awaitable[Any]]] = {
@@ -4348,4 +4298,4 @@ async def test_async_file_surface_sends_2026_07_api_version(
     await _FILE_SURFACE_CALLS[operation](async_assistants)
 
     for call_obj in respx.calls:
-        assert call_obj.request.headers[_API_VERSION_HEADER] == "2026-07"
+        assert call_obj.request.headers[_API_VERSION_HEADER] == ASSISTANT_API_VERSION

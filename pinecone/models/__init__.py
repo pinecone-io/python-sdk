@@ -40,7 +40,7 @@ if TYPE_CHECKING:
         ServiceAccountWithSecret,
     )
     from pinecone.models.admin.token import TokenResponse  # noqa: F401
-    from pinecone.models.admin.user import UserList, UserModel  # noqa: F401
+    from pinecone.models.admin.user import UserAccount, UserList, UserModel  # noqa: F401
     from pinecone.models.assistant.chat import (  # noqa: F401
         ChatCitation,
         ChatCompletionChoice,
@@ -157,7 +157,19 @@ if TYPE_CHECKING:
         VectorType,
     )
     from pinecone.models.imports.list import ImportList  # noqa: F401
-    from pinecone.models.imports.model import ImportModel, StartImportResponse  # noqa: F401
+    from pinecone.models.imports.model import (  # noqa: F401
+        ImportModel,
+        ImportValidationResult,
+        StartImportResponse,
+    )
+    from pinecone.models.incompatible import (  # noqa: F401
+        IncompatibleBackup,
+        IncompatibleBackupSchedule,
+        IncompatibleCollection,
+        IncompatibleIndex,
+        IncompatibleResource,
+        IncompatibleRestoreJob,
+    )
     from pinecone.models.indexes.deployment import (  # noqa: F401
         ByocDeployment,
         IndexDeployment,
@@ -176,11 +188,16 @@ if TYPE_CHECKING:
     )
     from pinecone.models.indexes.list import IndexList  # noqa: F401
     from pinecone.models.indexes.read_capacity import (  # noqa: F401
+        ReadCapacityAutoScaling,
         ReadCapacityDedicatedConfig,
+        ReadCapacityDedicatedParams,
         ReadCapacityDedicatedResponse,
+        ReadCapacityManualScaling,
         ReadCapacityOnDemandResponse,
+        ReadCapacityParams,
         ReadCapacityResponse,
         ReadCapacityStatus,
+        ScalingConfigAuto,
         ScalingConfigManual,
     )
     from pinecone.models.indexes.requests import (  # noqa: F401
@@ -217,6 +234,7 @@ if TYPE_CHECKING:
         EmbeddingsList,
         EmbedUsage,
         SparseEmbedding,
+        UnknownEmbedding,
     )
     from pinecone.models.inference.model_list import ModelInfoList  # noqa: F401
     from pinecone.models.inference.models import (  # noqa: F401
@@ -230,7 +248,9 @@ if TYPE_CHECKING:
     )
     from pinecone.models.namespaces.models import (  # noqa: F401
         IndexedFields,
+        ListNamespaceAliasesResponse,
         ListNamespacesResponse,
+        NamespaceAliasDescription,
         NamespaceDescription,
         NamespaceFieldConfig,
         NamespaceSchema,
@@ -289,6 +309,7 @@ _LAZY_IMPORTS: dict[str, str] = {
     "ServiceAccountModel": "pinecone.models.admin.service_account",
     "ServiceAccountWithSecret": "pinecone.models.admin.service_account",
     "TokenResponse": "pinecone.models.admin.token",
+    "UserAccount": "pinecone.models.admin.user",
     "UserList": "pinecone.models.admin.user",
     "UserModel": "pinecone.models.admin.user",
     # Assistant — chat
@@ -342,6 +363,13 @@ _LAZY_IMPORTS: dict[str, str] = {
     "CreateIndexFromBackupRequest": "pinecone.models.backups.model",
     "CreateIndexFromBackupResponse": "pinecone.models.backups.model",
     "RestoreJobModel": "pinecone.models.backups.model",
+    # Resources this API version cannot describe
+    "IncompatibleBackup": "pinecone.models.incompatible",
+    "IncompatibleBackupSchedule": "pinecone.models.incompatible",
+    "IncompatibleCollection": "pinecone.models.incompatible",
+    "IncompatibleIndex": "pinecone.models.incompatible",
+    "IncompatibleResource": "pinecone.models.incompatible",
+    "IncompatibleRestoreJob": "pinecone.models.incompatible",
     # Backup schedules
     "BackupScheduleHistoryList": "pinecone.models.backups.list",
     "BackupScheduleList": "pinecone.models.backups.list",
@@ -392,6 +420,7 @@ _LAZY_IMPORTS: dict[str, str] = {
     # Imports
     "ImportList": "pinecone.models.imports.list",
     "ImportModel": "pinecone.models.imports.model",
+    "ImportValidationResult": "pinecone.models.imports.model",
     "StartImportResponse": "pinecone.models.imports.model",
     # Indexes
     "IndexModel": "pinecone.models.indexes.index",
@@ -413,6 +442,11 @@ _LAZY_IMPORTS: dict[str, str] = {
     "ReadCapacityResponse": "pinecone.models.indexes.read_capacity",
     "ReadCapacityStatus": "pinecone.models.indexes.read_capacity",
     "ScalingConfigManual": "pinecone.models.indexes.read_capacity",
+    "ReadCapacityAutoScaling": "pinecone.models.indexes.read_capacity",
+    "ReadCapacityDedicatedParams": "pinecone.models.indexes.read_capacity",
+    "ReadCapacityManualScaling": "pinecone.models.indexes.read_capacity",
+    "ReadCapacityParams": "pinecone.models.indexes.read_capacity",
+    "ScalingConfigAuto": "pinecone.models.indexes.read_capacity",
     "ConfigureIndexRequest": "pinecone.models.indexes.requests",
     "CreateIndexRequest": "pinecone.models.indexes.requests",
     "BooleanField": "pinecone.models.indexes.schema",
@@ -441,6 +475,7 @@ _LAZY_IMPORTS: dict[str, str] = {
     "EmbeddingsList": "pinecone.models.inference.embed",
     "EmbedUsage": "pinecone.models.inference.embed",
     "SparseEmbedding": "pinecone.models.inference.embed",
+    "UnknownEmbedding": "pinecone.models.inference.embed",
     "ModelInfoList": "pinecone.models.inference.model_list",
     "ModelInfo": "pinecone.models.inference.models",
     "ModelInfoSupportedParameter": "pinecone.models.inference.models",
@@ -449,7 +484,9 @@ _LAZY_IMPORTS: dict[str, str] = {
     "RerankUsage": "pinecone.models.inference.rerank",
     # Namespaces
     "IndexedFields": "pinecone.models.namespaces.models",
+    "ListNamespaceAliasesResponse": "pinecone.models.namespaces.models",
     "ListNamespacesResponse": "pinecone.models.namespaces.models",
+    "NamespaceAliasDescription": "pinecone.models.namespaces.models",
     "NamespaceDescription": "pinecone.models.namespaces.models",
     "NamespaceFieldConfig": "pinecone.models.namespaces.models",
     "NamespaceSchema": "pinecone.models.namespaces.models",

@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from pinecone._internal.config import PineconeConfig, RetryConfig
+from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import HTTPClient
 
 
@@ -18,7 +19,7 @@ def _make_client(max_retries: int = 2) -> HTTPClient:
         host="https://test.example.com",
         retry_config=retry_config,
     )
-    return HTTPClient(config, "2025-10")
+    return HTTPClient(config, CONTROL_PLANE_API_VERSION)
 
 
 def test_fast_path_post_retried_on_connect_error() -> None:

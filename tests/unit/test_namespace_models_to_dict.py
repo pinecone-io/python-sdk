@@ -87,7 +87,7 @@ def test_namespace_description_to_dict_nested_schema() -> None:
 
 def test_list_namespaces_response_to_dict_empty() -> None:
     result = ListNamespacesResponse().to_dict()
-    assert result == {"namespaces": [], "pagination": None, "total_count": 0}
+    assert result == {"namespaces": [], "pagination": None, "total_count": None}
 
 
 def test_list_namespaces_response_to_dict_nested() -> None:

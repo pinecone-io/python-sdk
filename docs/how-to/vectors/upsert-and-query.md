@@ -75,8 +75,8 @@ vector written to `"movies-en"` is invisible to a query that does not name it. S
 
 A single upsert request is capped on both vector count and encoded size. Wide vectors or
 heavy metadata usually reach the size cap first, so a vector count that worked for one
-dataset can be rejected for another. Pass `batch_size` to split the upload into requests
-that stay under both caps, and lower it if a request is rejected for size. The client
+dataset can be rejected for another. Pass `batch_size` to split the upload into requests;
+a batch rejected for size is halved and each half resent, so it still lands. The client
 sends up to `max_concurrency` batches at once and retries transient failures per batch.
 
 ```python
@@ -305,6 +305,8 @@ index.update(
     set_metadata={"category": "classic"},
 )
 ```
+
+`dry_run` applies only to an update by `filter`; don't set it on an update by `id`.
 
 An update applies asynchronously, so a read straight afterwards can still see the old
 value.

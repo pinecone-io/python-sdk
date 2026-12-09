@@ -388,3 +388,19 @@ class TestSearch:
         idx = _make_index()
         with pytest.raises(ValidationError, match="top_k is required"):
             idx.search(namespace="test-ns", inputs={"text": "x"})
+
+
+@respx.mock
+def test_search_reports_the_namespace_that_served_it() -> None:
+    respx.post(SEARCH_URL_NS).mock(
+        return_value=httpx.Response(200, json={**SEARCH_RESPONSE, "namespace": "target-ns"})
+    )
+    result = _make_index().search(namespace="test-ns", top_k=2, inputs={"text": "q"})
+    assert result.namespace == "target-ns"
+
+
+@respx.mock
+def test_search_namespace_is_none_when_not_reported() -> None:
+    respx.post(SEARCH_URL_NS).mock(return_value=httpx.Response(200, json=SEARCH_RESPONSE))
+    result = _make_index().search(namespace="test-ns", top_k=2, inputs={"text": "q"})
+    assert result.namespace is None

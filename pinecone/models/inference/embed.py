@@ -91,7 +91,23 @@ class SparseEmbedding(StructDictMixin, Struct, kw_only=True):
         return f"SparseEmbedding({', '.join(parts)})"
 
 
-Embedding = DenseEmbedding | SparseEmbedding
+class UnknownEmbedding(StructDictMixin, Struct, kw_only=True):
+    """One embedding of a ``vector_type`` this SDK version does not know.
+
+    A newer model can return a kind of vector that is neither dense nor
+    sparse. Rather than fail the whole response, the SDK keeps each such item
+    as it arrived, so the model, the usage and the other items stay readable.
+
+    Attributes:
+        vector_type: The kind the server reported, e.g. ``"multivector"``.
+        raw: The item exactly as the server sent it.
+    """
+
+    vector_type: str
+    raw: dict[str, Any]
+
+
+Embedding = DenseEmbedding | SparseEmbedding | UnknownEmbedding
 
 
 class EmbeddingsList(Struct, kw_only=True):
@@ -106,7 +122,8 @@ class EmbeddingsList(Struct, kw_only=True):
         model: The model that served the request.
         vector_type: ``"dense"`` or ``"sparse"``, saying which of
             :class:`DenseEmbedding` or :class:`SparseEmbedding` ``data`` holds,
-            and so which fields each item carries.
+            and so which fields each item carries. Any other value means
+            ``data`` holds :class:`UnknownEmbedding` items.
         data: The embeddings themselves.
         usage: Token usage, as ``usage.total_tokens``.
 
@@ -131,11 +148,11 @@ class EmbeddingsList(Struct, kw_only=True):
 
     model: str
     vector_type: str
-    data: list[DenseEmbedding] | list[SparseEmbedding]
+    data: list[DenseEmbedding] | list[SparseEmbedding] | list[UnknownEmbedding]
     usage: EmbedUsage
 
     @overload
-    def __getitem__(self, key: int) -> DenseEmbedding | SparseEmbedding: ...
+    def __getitem__(self, key: int) -> DenseEmbedding | SparseEmbedding | UnknownEmbedding: ...
 
     @overload
     def __getitem__(self, key: str) -> Any: ...
@@ -164,7 +181,7 @@ class EmbeddingsList(Struct, kw_only=True):
     def __len__(self) -> int:
         return len(self.data)
 
-    def __iter__(self) -> Iterator[DenseEmbedding | SparseEmbedding]:
+    def __iter__(self) -> Iterator[DenseEmbedding | SparseEmbedding | UnknownEmbedding]:
         return iter(self.data)
 
     def to_dict(self) -> dict[str, Any]:

@@ -51,11 +51,14 @@ connection pool.
 - **Stats**: :meth:`~pinecone.async_client.async_index.AsyncIndex.describe_index_stats`
 - **Legacy Records API** (legacy integrated indexes): :meth:`~pinecone.async_client.async_index.AsyncIndex.search`,
   :meth:`~pinecone.async_client.async_index.AsyncIndex.search_records`
-- **Namespaces**: :meth:`~pinecone.async_client.async_index.AsyncIndex.create_namespace`,
-  :meth:`~pinecone.async_client.async_index.AsyncIndex.describe_namespace`,
-  :meth:`~pinecone.async_client.async_index.AsyncIndex.delete_namespace`,
-  :meth:`~pinecone.async_client.async_index.AsyncIndex.list_namespaces`,
-  :meth:`~pinecone.async_client.async_index.AsyncIndex.list_namespaces_paginated`
+- **Namespaces**: :attr:`~pinecone.async_client.async_index.AsyncIndex.namespaces`, a
+  :class:`~pinecone.async_client.namespaces.AsyncNamespaces` resource (``create``, ``describe``, ``delete``, ``list``,
+  ``list_paginated``). See `AsyncNamespaces`_ below. The flat methods it replaces
+  (``create_namespace``, ``describe_namespace``, ``delete_namespace``,
+  ``list_namespaces``, ``list_namespaces_paginated``) still work and are deprecated.
+- **Namespace aliases**: :attr:`~pinecone.async_client.async_index.AsyncIndex.namespace_aliases`, a
+  :class:`~pinecone.async_client.namespace_aliases.AsyncNamespaceAliases` resource (``create``, ``describe``, ``update``,
+  ``delete``, ``list``, ``list_paginated``). See `AsyncNamespaceAliases`_ below.
 - **Bulk import**: :meth:`~pinecone.async_client.async_index.AsyncIndex.start_import`,
   :meth:`~pinecone.async_client.async_index.AsyncIndex.describe_import`,
   :meth:`~pinecone.async_client.async_index.AsyncIndex.cancel_import`,
@@ -76,6 +79,22 @@ AsyncDocuments
 --------------
 
 .. autoclass:: pinecone.async_client.documents.AsyncDocuments
+   :members:
+   :undoc-members: False
+   :show-inheritance:
+
+AsyncNamespaces
+---------------
+
+.. autoclass:: pinecone.async_client.namespaces.AsyncNamespaces
+   :members:
+   :undoc-members: False
+   :show-inheritance:
+
+AsyncNamespaceAliases
+---------------------
+
+.. autoclass:: pinecone.async_client.namespace_aliases.AsyncNamespaceAliases
    :members:
    :undoc-members: False
    :show-inheritance:

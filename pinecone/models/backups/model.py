@@ -352,12 +352,17 @@ class CreateIndexFromBackupRequest(Struct, kw_only=True, omit_defaults=True):
         read_capacity: Optional read capacity configuration, letting the
             restore land directly on dedicated read nodes instead of
             defaulting to on-demand capacity.
+        deployment: Optional placement for the restored index, discriminated
+            on ``"deployment_type"`` (``"managed"`` with ``cloud`` and
+            ``region``, or ``"byoc"`` with ``environment``). When omitted,
+            the server restores to where the backup was taken.
     """
 
     name: str
     tags: dict[str, str] | None = None
     deletion_protection: str | None = None
     read_capacity: dict[str, Any] | None = None
+    deployment: dict[str, Any] | None = None
 
 
 class CreateIndexFromBackupResponse(StructDictMixin, Struct, kw_only=True):

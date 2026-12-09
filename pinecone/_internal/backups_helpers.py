@@ -109,9 +109,9 @@ def schedule_request_validation() -> Iterator[None]:
 
     :class:`~pinecone.models.backups.schedules.CreateBackupScheduleRequest`
     and its update twin validate ``frequency`` and ``retention_days`` on
-    construction and raise a bare :exc:`ValueError`. Every other client
-    method raises a :exc:`PineconeError` subclass for bad input, so this
-    widens the type without narrowing it: :class:`PineconeValueError` *is* a
+    construction and raise :class:`PineconeValueError`, which passes through
+    unchanged. Any other :exc:`ValueError` raised inside the block is widened
+    to :class:`PineconeValueError` without narrowing it: that class *is* a
     :exc:`ValueError`, so ``except ValueError`` keeps working and
     ``except PineconeError`` starts working.
     """
@@ -155,6 +155,7 @@ def annotate_plan_gated_forbidden(exc: ForbiddenError) -> ForbiddenError:
         body=exc.body,
         reason=exc.reason,
         headers=exc.headers,
-        error_code=exc.error_code,
+        code=exc.code,
         request_id=exc.request_id,
+        details=exc.details,
     )

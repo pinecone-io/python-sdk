@@ -301,7 +301,10 @@ where
                 }
                 return Ok(val);
             }
-            Err(status) if config.retryable_codes.contains(&(status.code() as i32)) => {
+            Err(status)
+                if config.retryable_codes.contains(&(status.code() as i32))
+                    && !crate::transport::is_monthly_limit_exceeded(&status) =>
+            {
                 if let Some(cb) = &config.on_throttle {
                     cb(config.host.clone());
                 }

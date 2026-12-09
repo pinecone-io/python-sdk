@@ -185,12 +185,14 @@ class ServiceAccounts:
             ``.client_secret``.
 
         Raises:
-            :exc:`~pinecone.errors.exceptions.PineconeTypeError`: If *name* is not a ``str``.
+            :exc:`~pinecone.errors.exceptions.PineconeTypeError`: If *name* is not a ``str``,
+                or if a *role_bindings* entry's ``resource_type`` or ``role`` is not a ``str``.
             :exc:`~pinecone.errors.exceptions.PineconeValueError`:
                 If *name* is empty, or if any *role_bindings* entry is missing
-                ``resource_type``/``role``, carries an unrecognized key, or names
-                a value this SDK release does not know. The message names the
-                index of the offending entry. Raised before any network call.
+                ``resource_type``/``role`` or carries an unrecognized key. The
+                message names the index of the offending entry. Raised before any
+                network call. A ``resource_type`` or ``role`` this SDK does not
+                list is sent as given.
             :exc:`~pinecone.errors.exceptions.ForbiddenError`:
                 If the caller lacks permission to create service accounts or to
                 create one of the requested *role_bindings*, would be granting a

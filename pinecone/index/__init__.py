@@ -13,6 +13,8 @@ if TYPE_CHECKING:
     import pandas as pd  # type: ignore[import-untyped]
 
     from pinecone.client.documents import Documents
+    from pinecone.client.namespace_aliases import NamespaceAliases
+    from pinecone.client.namespaces import Namespaces
 
 from pinecone._internal.adapters.imports_adapter import ImportsAdapter
 from pinecone._internal.adapters.vectors_adapter import VectorsAdapter, extract_response_info
@@ -33,24 +35,26 @@ from pinecone._internal.validation import (
     FETCH_BY_METADATA_EMPTY_FILTER_MESSAGE,
     QUERY_TOP_K_MAX,
     UPDATE_EMPTY_FILTER_MESSAGE,
-    require_creatable_namespace_name,
     require_delete_selectors,
     require_in_range,
+    require_non_empty,
     require_non_empty_filter,
     require_query_selectors,
     require_update_selectors,
     require_valid_fetch_by_metadata_limit,
     require_valid_id_prefix,
     require_valid_list_limit,
-    require_valid_namespace_limit,
-    require_valid_namespace_name,
-    require_valid_namespace_prefix,
-    require_valid_namespace_schema,
     require_valid_vector_id,
     require_valid_vector_ids,
+    validate_request_timeout,
 )
 from pinecone._internal.vector_factory import VectorFactory
-from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError, ValidationError
+from pinecone.errors.exceptions import (
+    PineconeRuntimeError,
+    PineconeTypeError,
+    PineconeValueError,
+    ValidationError,
+)
 from pinecone.models.imports.list import ImportList
 from pinecone.models.imports.model import ImportModel, StartImportResponse
 from pinecone.models.namespaces.models import ListNamespacesResponse, NamespaceDescription
@@ -160,7 +164,7 @@ class Index:
     ) -> None:
         legacy_pool_threads = kwargs.pop("pool_threads", None)
         if kwargs:
-            raise TypeError(f"Index() got unexpected keyword arguments: {sorted(kwargs)!r}")
+            raise PineconeTypeError(f"Index() got unexpected keyword arguments: {sorted(kwargs)!r}")
         # Resolve API key: explicit arg > env var (check BEFORE host per unified-ord-0001)
         resolved_key = api_key or os.environ.get("PINECONE_API_KEY", "")
         if not resolved_key:
@@ -194,6 +198,8 @@ class Index:
         self._adapter = VectorsAdapter()
         self._imports_adapter = ImportsAdapter()
         self._documents: Documents | None = None
+        self._namespace_aliases: NamespaceAliases | None = None
+        self._namespaces: Namespaces | None = None
 
         from pinecone._legacy.async_req import (
             _DEFAULT_POOL_THREADS,
@@ -211,6 +217,32 @@ class Index:
     def host(self) -> str:
         """The data plane host URL for this index."""
         return self._host
+
+    @property
+    def namespace_aliases(self) -> NamespaceAliases:
+        """Entry point for namespace alias operations on this index.
+
+        An alias is a second name for a namespace. Reads that use it are served from the
+        namespace it points at. The returned resource creates, describes, repoints,
+        deletes and lists aliases. The same instance is returned on every access.
+
+        Returns:
+            :class:`~pinecone.client.namespace_aliases.NamespaceAliases` instance.
+
+        Examples:
+            >>> idx = pc.index(name="movie-search")
+            >>> idx.namespace_aliases.describe(name="movies").target_namespace
+            'movies-2026-09'
+
+        .. seealso::
+           :class:`~pinecone.client.namespace_aliases.NamespaceAliases`: every alias
+           operation, with an example each.
+        """
+        if self._namespace_aliases is None:
+            from pinecone.client.namespace_aliases import NamespaceAliases as _NamespaceAliases
+
+            self._namespace_aliases = _NamespaceAliases(http=self._http, adapter=self._adapter)
+        return self._namespace_aliases
 
     @property
     def documents(self) -> Documents:
@@ -250,6 +282,33 @@ class Index:
             self._documents = _Documents(http=self._http, host=self._host)
         return self._documents
 
+    @property
+    def namespaces(self) -> Namespaces:
+        """Create, describe, delete, and list this index's namespaces.
+
+        The same instance is returned on every access.
+
+        Returns:
+            :class:`~pinecone.client.namespaces.Namespaces` resource instance.
+
+        Examples:
+            .. code-block:: python
+
+                ns = idx.namespaces.create(name="movies-en")
+                for page in idx.namespaces.list(prefix="movies-"):
+                    for ns in page.namespaces:
+                        print(ns.name, ns.record_count)
+
+        .. seealso::
+           :class:`~pinecone.client.namespaces.Namespaces`:
+           every namespace operation, with an example each.
+        """
+        if self._namespaces is None:
+            from pinecone.client.namespaces import Namespaces as _Namespaces
+
+            self._namespaces = _Namespaces(http=self._http)
+        return self._namespaces
+
     def upsert(
         self,
         *,
@@ -284,7 +343,9 @@ class Index:
                 index's default namespace.
             batch_size (int | None): Split *vectors* into chunks of this size and send
                 one request per chunk, e.g. ``100``. ``None`` (default) sends every vector
-                in one request. Must be a positive integer.
+                in one request. Must be a positive integer. A chunk the server rejects
+                as over its request-size cap is halved and each half resent, so it
+                still lands; only a single vector over the cap is reported as failed.
             show_progress (bool): When ``True`` (default) and ``tqdm`` is installed,
                 display a progress bar that advances as batches complete. No effect when
                 ``batch_size`` is ``None``.
@@ -314,9 +375,11 @@ class Index:
 
         Raises:
             :exc:`PineconeTypeError`: If a vector element is not one of the forms listed
-                above.
+                above, or ``timeout`` is not a number.
             :exc:`PineconeValueError`: If a vector element is malformed, *batch_size* is
-                not a positive integer, or *max_concurrency* is out of range.
+                not a positive integer, *max_concurrency* is out of range, or
+                ``timeout`` is zero, negative or NaN. A bad ``timeout``
+                raises before any batch is sent.
             :exc:`~pinecone.errors.exceptions.PayloadTooLargeError`: If ``batch_size`` is
                 ``None`` and the request exceeds the server's cap on encoded size. Set a
                 ``batch_size`` and retry.
@@ -362,6 +425,7 @@ class Index:
            - :meth:`start_import`: millions of vectors from cloud storage, server-side
              and asynchronous.
         """
+        validate_request_timeout(timeout)
         if batch_size is None:
             return self._upsert_one_batch(vectors=vectors, namespace=namespace, timeout=timeout)
 
@@ -383,6 +447,7 @@ class Index:
             desc="Upserting",
             host=self._host,
             total_timeout=total_timeout,
+            split_on_payload_too_large=True,
         )
 
         synth_headers: dict[str, str] = {}
@@ -449,7 +514,7 @@ class Index:
         self,
         df: pd.DataFrame,
         namespace: str | None = None,
-        batch_size: int = 500,
+        batch_size: int = 100,
         show_progress: bool = True,
         timeout: float | None = None,
         *,
@@ -472,8 +537,10 @@ class Index:
                 ``NaN``) in an optional column leaves that field off the vector.
             namespace (str | None): Target namespace, e.g. ``"articles-en"``. ``None``
                 (default) targets the index's default namespace.
-            batch_size (int): Rows per upsert request, e.g. ``100``. Defaults to ``500``.
-                Lower it for wide vectors or large metadata.
+            batch_size (int): Rows per upsert request, e.g. ``50``. Defaults to ``100``.
+                A batch the server rejects as over its request-size cap is halved and
+                resent, so wide vectors or large metadata need no smaller value; a
+                smaller one saves the rejected requests.
             show_progress (bool): When ``True`` (default) and ``tqdm`` is installed,
                 display a progress bar that advances as batches complete.
             timeout (float | None): Timeout in seconds for one attempt of one batch's
@@ -504,11 +571,13 @@ class Index:
             ``failed_items`` can be passed straight back to :meth:`upsert`.
 
         Raises:
-            :exc:`RuntimeError`: If ``pandas`` is not installed.
+            :exc:`PineconeRuntimeError`: If ``pandas`` is not installed.
+            :exc:`PineconeTypeError`: If ``timeout`` is not a number.
             :exc:`PineconeValueError`: If *df* is not a ``pandas.DataFrame`` or lacks an
                 ``id`` or ``values`` column, *batch_size* is not a positive integer,
-                *max_concurrency* is out of range, or *on_error* is not ``"collect"`` or
-                ``"raise"``.
+                *max_concurrency* is out of range, *on_error* is not ``"collect"`` or
+                ``"raise"``, or ``timeout`` is zero, negative or NaN. A bad
+                ``timeout`` raises before any batch is sent.
             :exc:`PineconeTimeoutError`: If ``on_error="raise"`` and a batch exhausted
                 its retries on timeout.
 
@@ -553,7 +622,7 @@ class Index:
         try:
             import pandas as pd
         except ImportError:
-            raise RuntimeError(
+            raise PineconeRuntimeError(
                 "pandas is required for upsert_from_dataframe, and is not a "
                 "dependency of this SDK — it is only needed by this one method. "
                 "Install it in your own environment: pip install pandas"
@@ -1114,7 +1183,8 @@ class Index:
             ids (list[str] | None): Vector IDs to delete, e.g.
                 ``["article-101", "article-102"]``.
             delete_all (bool): Delete every vector in *namespace*. The namespace itself
-                survives; :meth:`delete_namespace` removes that too.
+                survives; :meth:`namespaces.delete()
+                <pinecone.client.namespaces.Namespaces.delete>` removes that too.
             filter (dict[str, Any] | None): Metadata filter expression selecting what
                 to delete, e.g. ``{"status": {"$eq": "retracted"}}``. Must carry at
                 least one condition. The client refuses *ids* alongside *filter*, because
@@ -1160,8 +1230,9 @@ class Index:
                 idx.delete(delete_all=True, namespace="articles-staging")
 
         .. seealso::
-           :meth:`delete_namespace`: removes the namespace along with everything in it,
-           where ``delete_all=True`` empties it and leaves it in place.
+           :meth:`namespaces.delete() <pinecone.client.namespaces.Namespaces.delete>`:
+           removes the namespace along with everything in it, where
+           ``delete_all=True`` empties it and leaves it in place.
         """
         require_delete_selectors(ids=ids, delete_all=delete_all, filter=filter)
         if ids is not None:
@@ -1217,8 +1288,9 @@ class Index:
                 vectors to patch, e.g. ``{"genre": {"$eq": "drama"}}``. Must carry at
                 least one condition.
             dry_run (bool): Report how many records the *filter* would touch without
-                writing anything. Ignored for a by-ID update. Run it first when the
-                filter is broader than you can check by eye.
+                writing anything. Applies only to an update by *filter*; don't set it
+                on an update by *id*. Run it first when the filter is broader than you
+                can check by eye.
             timeout (float | None): Per-request timeout in seconds. Overrides the
                 client-level default for this call only.
 
@@ -1233,6 +1305,9 @@ class Index:
                 given, if *filter* is combined with *values* or *sparse_values*, if
                 *filter* is empty, or if *id* is not a legal vector ID. Raised before
                 any request is sent.
+            :exc:`ApiError`: With ``status_code`` 400 if a *set_metadata* value you pass
+                is ``None``, which is not a metadata value. To keep a key as it is, leave
+                it out of *set_metadata*.
 
         Examples:
             Replacing one vector's values, truncated here to three floats:
@@ -1341,8 +1416,9 @@ class Index:
                 for name, summary in stats.namespaces.items():
                     print(name, summary.vector_count)
         .. seealso::
-           :meth:`list_namespaces`: per-namespace record counts alongside each
-           namespace's schema and ``size_bytes``.
+           :meth:`namespaces.list() <pinecone.client.namespaces.Namespaces.list>`:
+           per-namespace record counts alongside each namespace's schema and
+           ``size_bytes``.
         """
         body: dict[str, Any] = {}
         if filter is not None:
@@ -1424,7 +1500,7 @@ class Index:
                 is missing or below 1, no query source is given, a *vector* dict has an
                 unsupported key, or *rerank* lacks ``model`` or ``rank_fields``. Raised
                 before any request is made.
-            :exc:`TypeError`: If ``query`` is combined with any of the flat keyword
+            :exc:`PineconeTypeError`: If ``query`` is combined with any of the flat keyword
                 arguments it replaces (``top_k``, ``inputs``, ``vector``, ``id``,
                 ``filter``, ``match_terms``), so pass one form or the other, not both;
                 or if ``query`` is neither a :class:`SearchQuery` nor a mapping.
@@ -1532,136 +1608,83 @@ class Index:
         *,
         name: str,
         schema: dict[str, Any] | None = None,
+        timeout: float | None = None,
     ) -> NamespaceDescription:
         """Create a named namespace in the index.
 
-        Optional: upserting into a name that does not exist yet creates the namespace.
-        Create one explicitly when it must exist before any data lands in it, or to choose
-        which metadata fields it indexes. Not idempotent: an existing name raises
-        :exc:`~pinecone.errors.exceptions.ConflictError`.
+        .. deprecated:: 11.0.0
+           Use :meth:`index.namespaces.create()
+           <pinecone.client.namespaces.Namespaces.create>`, which takes the
+           same arguments. This method calls it and still works, with no warning.
 
         Args:
-            name (str): Name for the new namespace, e.g. ``"movies-en"``. Must be
-                non-empty ASCII without the NUL character, and no longer than the API's
-                maximum name length. ``__default__`` is reserved and cannot be created.
-                On an index created with ``dimension``/``metric`` it names the namespace
-                requests address when they omit one, which always exists; on a document
-                index, upserting documents into ``__default__`` creates it.
+            name (str): Name for the new namespace, e.g. ``"movies-en"``.
             schema (dict[str, Any] | None): Optional metadata-index configuration,
-                ``{"fields": {<field>: {"filterable": True}}}``. Omitting it does not
-                mean "index everything": the namespace inherits the index's own
-                metadata-index configuration. Supply *schema* to index exactly the
-                fields listed in this namespace. Each field must set ``filterable`` to
-                ``True``; to leave a field unindexed, omit it from ``fields``.
+                ``{"fields": {<field>: {"filterable": True}}}``.
+            timeout (float | None): Per-request timeout in seconds. Overrides the
+                client-level default for this call only.
 
         Returns:
-            :class:`~pinecone.models.namespaces.models.NamespaceDescription` with the
-            namespace ``name``, ``record_count``, ``schema``, ``indexed_fields`` and
-            ``size_bytes``.
+            :class:`~pinecone.models.namespaces.models.NamespaceDescription` for the
+            new namespace.
 
         Raises:
-            :exc:`PineconeValueError`: If *name* violates the rules above, or *schema*
-                is malformed. Raised before any request is sent.
-            :exc:`ConflictError`: a namespace of that name already exists.
+            :exc:`PineconeValueError`: If *name* or *schema* is invalid. Raised before
+                any request is sent.
+            :exc:`ConflictError`: a namespace of that name already exists, or a
+                namespace alias holds the name (``reason``
+                ``"NAME_IN_USE_BY_ALIAS"``).
 
         Examples:
             .. code-block:: python
 
                 ns = idx.create_namespace(name="movies-en")
-                print(ns.name, ns.record_count, ns.size_bytes)
-
-            Naming the filterable fields up front overrides what the namespace would
-            otherwise inherit from the index:
-
-            .. code-block:: python
-
-                ns = idx.create_namespace(
-                    name="movies-fr",
-                    schema={"fields": {"genre": {"filterable": True}}},
-                )
-                print(ns.indexed_fields)
-
-        .. seealso::
-           - :meth:`describe_namespace`: the same description for a namespace that
-             already exists.
-           - :meth:`list_namespaces`: the namespaces the index already has.
         """
-        require_creatable_namespace_name("name", name)
-
-        body: dict[str, Any] = {"name": name}
-        if schema is not None:
-            require_valid_namespace_schema("schema", schema)
-            body["schema"] = schema
-
-        logger.info("Creating namespace %r", name)
-        response = self._http.post("/namespaces", json=body)
-        return self._adapter.to_namespace_description(response.content)
+        return self.namespaces.create(name=name, schema=schema, timeout=timeout)
 
     def describe_namespace(
         self,
         *,
         name: str | None = None,
+        timeout: float | None = None,
         **kwargs: str,
     ) -> NamespaceDescription:
         """Describe a namespace by name.
 
-        Rate limited per index. To describe more than one namespace, use
-        :meth:`list_namespaces`, which returns a whole page of descriptions per request.
+        .. deprecated:: 11.0.0
+           Use :meth:`index.namespaces.describe()
+           <pinecone.client.namespaces.Namespaces.describe>`, which takes the
+           same arguments. This method calls it and still works, with no warning.
 
         Args:
-            name (str): Name of the namespace to describe, e.g. ``"movies-en"``. Must
-                be non-empty ASCII without the NUL character, and no longer than the
-                API's maximum name length. On an index created with
-                ``dimension``/``metric``, pass ``__default__`` to describe the namespace
-                requests address when they omit one. On a document index ``__default__``
-                is an ordinary name, so describing it raises
-                :exc:`~pinecone.errors.exceptions.NotFoundError` until documents are
-                upserted into it.
+            name (str): Name of the namespace to describe, e.g. ``"movies-en"``.
+            timeout (float | None): Per-request timeout in seconds. Overrides the
+                client-level default for this call only.
 
         Returns:
-            :class:`~pinecone.models.namespaces.models.NamespaceDescription` with the
-            namespace ``name``, ``record_count``, ``schema``, ``indexed_fields`` and
-            ``size_bytes``. ``size_bytes`` is approximate.
+            :class:`~pinecone.models.namespaces.models.NamespaceDescription` for the
+            namespace.
 
         Raises:
-            :exc:`PineconeValueError`: If *name* violates the rules above. Raised
-                before any request is sent.
-            :exc:`TypeError`: If unexpected keyword arguments are passed.
+            :exc:`PineconeValueError`: If *name* is invalid. Raised before any request
+                is sent.
+            :exc:`PineconeTypeError`: If unexpected keyword arguments are passed.
             :exc:`NotFoundError`: no namespace of that name exists on the index.
-            :exc:`RateLimitError`: this operation's per-index limit was exceeded.
-                Use :meth:`list_namespaces` to describe many namespaces.
 
         Examples:
             .. code-block:: python
 
                 ns = idx.describe_namespace(name="movies-en")
-                print(ns.name, ns.record_count, ns.size_bytes)
-
-            On an index created with ``dimension``/``metric``, the namespace that
-            unnamespaced requests address answers to ``__default__``:
-
-            .. code-block:: python
-
-                ns = idx.describe_namespace(name="__default__")
-                print(ns.record_count)
-
-        .. seealso::
-           :meth:`list_namespaces`: every namespace, a page of descriptions per
-           request.
         """
         legacy_namespace: str | None = kwargs.pop("namespace", None)
         if kwargs:
-            raise TypeError(
+            raise PineconeTypeError(
                 f"describe_namespace() got unexpected keyword arguments: {sorted(kwargs)!r}"
             )
         if name is not None and legacy_namespace is not None:
             raise ValidationError("Provide either name= or namespace=, not both")
         effective: str = name if name is not None else (legacy_namespace or "")
-        require_valid_namespace_name("name", effective)
-
-        logger.info("Describing namespace %r", effective)
-        response = self._http.get(f"/namespaces/{quote(effective, safe='')}")
-        return self._adapter.to_namespace_description(response.content)
+        return self.namespaces.describe(name=effective, timeout=timeout)
 
     def delete_namespace(
         self,
@@ -1672,47 +1695,39 @@ class Index:
     ) -> None:
         """Delete a namespace and everything in it.
 
-        Irreversible: every record in the namespace is deleted, and the namespace itself
-        stops existing. To empty a namespace but keep it, use :meth:`delete` with
-        ``delete_all=True``.
+        .. deprecated:: 11.0.0
+           Use :meth:`index.namespaces.delete()
+           <pinecone.client.namespaces.Namespaces.delete>`, which takes the
+           same arguments. This method calls it and still works, with no warning.
 
         Args:
             name (str): Name of the namespace to delete, e.g. ``"movies-deprecated"``.
-                Must be non-empty ASCII without the NUL character, and no longer than
-                the API's maximum name length.
             timeout (float | None): Per-request timeout in seconds. Overrides the
                 client-level default for this call only.
 
-        Returns:
-            None. A successful delete returns no payload.
-
         Raises:
-            :exc:`PineconeValueError`: If *name* violates the rules above. Raised
-                before any request is sent.
-            :exc:`TypeError`: If unexpected keyword arguments are passed.
+            :exc:`PineconeValueError`: If *name* is invalid. Raised before any request
+                is sent.
+            :exc:`PineconeTypeError`: If unexpected keyword arguments are passed.
             :exc:`NotFoundError`: no namespace of that name exists on the index.
+            :exc:`FailedPreconditionError`: a namespace alias points at the namespace
+                (``reason`` ``"NAMESPACE_TARGETED_BY_ALIAS"``). Repoint or delete
+                the alias, then retry.
 
         Examples:
             .. code-block:: python
 
                 idx.delete_namespace(name="movies-deprecated")
-
-        .. seealso::
-           :meth:`delete`: ``delete_all=True`` empties a namespace and leaves it in
-           place.
         """
         legacy_namespace: str | None = kwargs.pop("namespace", None)
         if kwargs:
-            raise TypeError(
+            raise PineconeTypeError(
                 f"delete_namespace() got unexpected keyword arguments: {sorted(kwargs)!r}"
             )
         if name is not None and legacy_namespace is not None:
             raise ValidationError("Provide either name= or namespace=, not both")
         effective: str = name if name is not None else (legacy_namespace or "")
-        require_valid_namespace_name("name", effective)
-
-        logger.info("Deleting namespace %r", effective)
-        self._http.delete(f"/namespaces/{quote(effective, safe='')}", timeout=timeout)
+        self.namespaces.delete(name=effective, timeout=timeout)
 
     def list_namespaces_paginated(
         self,
@@ -1720,27 +1735,27 @@ class Index:
         prefix: str | None = None,
         limit: int | None = None,
         pagination_token: str | None = None,
+        timeout: float | None = None,
     ) -> ListNamespacesResponse:
         """Fetch one page of namespace descriptions, holding the token yourself.
 
-        :meth:`list_namespaces` walks the pages for you; reach for this one when you
-        need to persist the token between calls or hand it to a caller of your own.
+        .. deprecated:: 11.0.0
+           Use :meth:`index.namespaces.list_paginated()
+           <pinecone.client.namespaces.Namespaces.list_paginated>`, which takes the
+           same arguments. This method calls it and still works, with no warning.
 
         Args:
             prefix (str | None): Return only namespaces whose names start with this
-                prefix, e.g. ``"movies-"``. Same character rules as namespace names; the
-                empty prefix matches every namespace.
+                prefix, e.g. ``"movies-"``.
             limit (int | None): Maximum number of namespaces in this page, e.g. ``50``.
-                ``None`` (default) lets the server choose.
             pagination_token (str | None): ``pagination.next`` from the previous
                 response. ``None`` (default) fetches the first page.
+            timeout (float | None): Per-request timeout in seconds. Overrides the
+                client-level default for this call only.
 
         Returns:
-            :class:`~pinecone.models.namespaces.models.ListNamespacesResponse` with
-            ``namespaces`` (each a
-            :class:`~pinecone.models.namespaces.models.NamespaceDescription`),
-            ``total_count`` across every page, and ``pagination``, whose ``next`` is
-            ``None`` on the last page.
+            :class:`~pinecone.models.namespaces.models.ListNamespacesResponse` for the
+            page.
 
         Raises:
             :exc:`PineconeValueError`: If *prefix* or *limit* is out of range. Raised
@@ -1750,55 +1765,35 @@ class Index:
             .. code-block:: python
 
                 response = idx.list_namespaces_paginated(prefix="movies-", limit=10)
-                for ns in response.namespaces:
-                    print(ns.name, ns.record_count, ns.size_bytes)
-                next_token = response.pagination.next if response.pagination else None
-
-        .. seealso::
-           - :meth:`list_namespaces`: the same listing with the token handled for
-             you.
-           - `Pagination <https://sdk.pinecone.io/python/guides/pagination.html>`__:
-             how the SDK pages generally.
         """
-        params: dict[str, Any] = {}
-        if prefix is not None:
-            require_valid_namespace_prefix("prefix", prefix)
-            params["prefix"] = prefix
-        if limit is not None:
-            require_valid_namespace_limit("limit", limit)
-            params["limit"] = limit
-        if pagination_token is not None:
-            params["paginationToken"] = pagination_token
-
-        logger.info("Listing namespaces")
-        response = self._http.get("/namespaces", params=params)
-        return self._adapter.to_list_namespaces_response(response.content)
+        return self.namespaces.list_paginated(
+            prefix=prefix, limit=limit, pagination_token=pagination_token, timeout=timeout
+        )
 
     def list_namespaces(
         self,
         *,
         prefix: str | None = None,
         limit: int | None = None,
+        timeout: float | None = None,
     ) -> Iterator[ListNamespacesResponse]:
         """List every namespace, a page at a time.
 
-        Yields one :class:`~pinecone.models.namespaces.models.ListNamespacesResponse`
-        per page and follows the pagination tokens itself, so nothing is requested until
-        you iterate. Each page describes many namespaces in one request, so prefer this
-        over repeated :meth:`describe_namespace` calls, which are rate limited per index.
+        .. deprecated:: 11.0.0
+           Use :meth:`index.namespaces.list()
+           <pinecone.client.namespaces.Namespaces.list>`, which takes the
+           same arguments. This method calls it and still works, with no warning.
 
         Args:
             prefix (str | None): Return only namespaces whose names start with this
-                prefix, e.g. ``"movies-"``. Same character rules as namespace names; the
-                empty prefix matches every namespace.
+                prefix, e.g. ``"movies-"``.
             limit (int | None): Maximum number of namespaces per page, e.g. ``50``.
-                ``None`` (default) lets the server choose.
+            timeout (float | None): Per-request timeout in seconds. Overrides the
+                client-level default for this call only.
 
         Yields:
-            :class:`~pinecone.models.namespaces.models.ListNamespacesResponse` per page,
-            each carrying ``namespaces`` of
-            :class:`~pinecone.models.namespaces.models.NamespaceDescription`. A page
-            with no namespaces is skipped rather than yielded.
+            :class:`~pinecone.models.namespaces.models.ListNamespacesResponse` per
+            non-empty page.
 
         Raises:
             :exc:`PineconeValueError`: If *prefix* or *limit* is out of range. Raised
@@ -1809,28 +1804,9 @@ class Index:
 
                 for page in idx.list_namespaces(prefix="movies-"):
                     for ns in page.namespaces:
-                        print(ns.name, ns.record_count, ns.size_bytes)
-
-        .. seealso::
-           - :meth:`list_namespaces_paginated`: one page, with the token in your
-             hands.
-           - :meth:`describe_namespace`: one namespace, when you know its name.
-           - `Pagination <https://sdk.pinecone.io/python/guides/pagination.html>`__:
-             how the SDK pages generally.
+                        print(ns.name, ns.record_count)
         """
-        pagination_token: str | None = None
-        while True:
-            page = self.list_namespaces_paginated(
-                prefix=prefix,
-                limit=limit,
-                pagination_token=pagination_token,
-            )
-            if page.namespaces:
-                yield page
-            if page.pagination is not None and page.pagination.next is not None:
-                pagination_token = page.pagination.next
-            else:
-                break
+        yield from self.namespaces.list(prefix=prefix, limit=limit, timeout=timeout)
 
     def list_paginated(
         self,
@@ -2035,12 +2011,17 @@ class Index:
             handle the other import methods take.
 
         Raises:
-            :exc:`PineconeValueError`: If *error_mode* is supplied but is neither
-                ``"continue"`` nor ``"abort"``. Raised before any HTTP request is
-                made.
+            :exc:`PineconeValueError`: If *error_mode* is blank. Raised before
+                any HTTP request is made. A mode this SDK does not list is sent as
+                given, lowercased, and the server decides.
+            :exc:`PineconeTypeError`: If *error_mode* is not a string.
             :exc:`ApiError`: If the server rejects *uri* (for example, an
                 ``s3://`` URI on an index not hosted on AWS) or the index uses
                 integrated embedding.
+            :exc:`PineconeTimeoutError` or :exc:`PineconeConnectionError`: If the
+                request fails in transit. ``start_import`` does not automatically
+                retry a request that may already have reached the server: check
+                :meth:`list_imports` before calling again.
 
         Examples:
             The call returns the moment the import is accepted:
@@ -2081,11 +2062,8 @@ class Index:
              import.
         """
         if error_mode is not None:
+            require_non_empty("error_mode", error_mode)
             error_mode = error_mode.lower()
-            if error_mode not in ("continue", "abort"):
-                raise ValidationError(
-                    f"error_mode must be 'continue' or 'abort', got {error_mode!r}"
-                )
 
         body: dict[str, Any] = {"uri": uri}
         if error_mode is not None:
@@ -2094,7 +2072,11 @@ class Index:
             body["integrationId"] = integration_id
 
         logger.info("Starting bulk import from %s", uri)
-        response = self._http.post("/bulk/imports", json=body)
+        from pinecone._internal.http_client import NO_RETRY_AFTER_SEND
+
+        response = self._http.post(
+            "/bulk/imports", json=body, extensions={NO_RETRY_AFTER_SEND: True}
+        )
         return self._imports_adapter.to_start_import_response(response.content)
 
     def describe_import(self, id: str | int) -> ImportModel:

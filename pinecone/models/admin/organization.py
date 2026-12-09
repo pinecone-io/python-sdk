@@ -22,13 +22,22 @@ class OrganizationModel(StructDictMixin, Struct, kw_only=True):
         id (str): Unique identifier for the organization. Also what an
             organization-scoped role binding reports as its ``resource_id``.
         name (str): Name of the organization.
-        plan (str): The organization's plan tier, as the server names it. Which
-            features and roles are available depends on it, so a
+        plan (str): The organization's plan tier, as the server names it, such
+            as ``"standard"`` or ``"enterprise"``. Which features and roles are
+            available depends on it, so a
             :exc:`~pinecone.errors.exceptions.ForbiddenError` naming a plan is
             about this field.
-        payment_status (str): Current payment status.
+        payment_status (str): Current payment status, such as ``"active"`` or
+            ``"past_due"``.
         created_at (str): Timestamp when the organization was created.
-        support_tier (str): Support tier for the organization.
+        support_tier (str): Support tier for the organization, such as
+            ``"developer"`` or ``"enterprise"``.
+
+    The server reports ``plan``, ``payment_status`` and ``support_tier`` in
+    lowercase (``"standard"``, not ``"Standard"``), as it did under API
+    version 2026-07; earlier SDK docs showed them capitalized. The SDK passes
+    them through unchanged, so compare against the lowercase names, and
+    expect values not listed here.
 
     Examples:
         >>> from pinecone import Admin
@@ -37,7 +46,7 @@ class OrganizationModel(StructDictMixin, Struct, kw_only=True):
         >>> org.name
         'Acme Corp'
         >>> org["plan"]
-        'Standard'
+        'standard'
     """
 
     id: str
@@ -78,10 +87,10 @@ class OrganizationList:
         ...         OrganizationModel(
         ...             id="org-abc123",
         ...             name="Acme Corp",
-        ...             plan="Standard",
-        ...             payment_status="Active",
+        ...             plan="standard",
+        ...             payment_status="active",
         ...             created_at="2026-01-01T00:00:00Z",
-        ...             support_tier="Standard",
+        ...             support_tier="developer",
         ...         )
         ...     ]
         ... )

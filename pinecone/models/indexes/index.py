@@ -50,11 +50,12 @@ class IndexStatus(StructDictMixin, Struct, kw_only=True):
             and the one :meth:`create <pinecone.client.indexes.Indexes.create>`
             waits on for you unless you passed ``timeout=-1``.
         state: What the index is doing, as a readable label —
-            ``"Initializing"``, ``"InitializationFailed"``, ``"ScalingUp"``,
-            ``"ScalingDown"``, ``"ScalingUpPodSize"``, ``"ScalingDownPodSize"``,
-            ``"Terminating"``, ``"Ready"``, or ``"Disabled"``. An index can
-            report ``ready`` while a scaling state is in progress, so the two
-            answer different questions.
+            ``"Initializing"``, ``"InitializationFailed"``, ``"Failed"``,
+            ``"ScalingUp"``, ``"ScalingDown"``, ``"ScalingUpPodSize"``,
+            ``"ScalingDownPodSize"``, ``"Terminating"``, ``"Ready"``, or
+            ``"Disabled"``. An index can report ``ready`` while a scaling
+            state is in progress, so the two answer different questions. The
+            server can also report a ``Disabled`` index as ready.
     """
 
     ready: bool
@@ -198,11 +199,13 @@ class ModelIndexEmbed(StructDictMixin, Struct, kw_only=True):
         model: Embedding model, from the semantic field's ``model``.
         metric: Distance metric, from the semantic field's ``metric``, or
             ``None`` when the field uses the model's own default.
-        dimension: Always ``None``. A 2026-07 ``semantic_text`` field does
-            not report the width of the vectors it produces.
-        vector_type: Always ``None``. The field does not say whether its
-            model is dense or sparse, and guessing ``"dense"`` would be wrong
-            for a sparse embedding model.
+        dimension: From the semantic field's ``dimension``: the width of the
+            model's dense vectors, or ``None`` for a sparse model or an older
+            index that does not report it.
+        vector_type: ``"dense"`` when the field reports a ``dimension``,
+            otherwise ``None``: the API reports a sparse model's width as
+            ``0`` or ``null``, the same as an older index that reports
+            nothing, so the two can't be told apart.
         field_map: ``{"text": "<field name>"}``, rebuilt from the name of the
             semantic field. ``create_for_model`` names the field after the
             ``field_map`` text entry, so this recovers what was passed.
@@ -238,6 +241,12 @@ _REMOVED_FIELD_HINTS: dict[str, str] = {
 }
 
 
+def _deployment_name(deployment: IndexDeployment | None) -> str | None:
+    if deployment is None:
+        return None
+    return type(deployment).__name__.replace("Deployment", "")
+
+
 def _removed_field_message(name: str) -> str:
     """Build the guided message for a field the 2026-07 API no longer returns.
 
@@ -250,7 +259,7 @@ def _removed_field_message(name: str) -> str:
     )
 
 
-class IndexModel(Struct, kw_only=True):
+class IndexModel(Struct, kw_only=True, dict=True):
     """Everything the control plane knows about one index.
 
     What :meth:`describe <pinecone.client.indexes.Indexes.describe>`,
@@ -281,11 +290,13 @@ class IndexModel(Struct, kw_only=True):
             :class:`~pinecone.models.indexes.deployment.ManagedDeployment`,
             :class:`~pinecone.models.indexes.deployment.PodDeployment`, or
             :class:`~pinecone.models.indexes.deployment.ByocDeployment`,
-            discriminated on ``deployment_type``.
+            discriminated on ``deployment_type``. ``None`` when the server
+            reports a ``deployment_type`` this SDK version does not know.
         deletion_protection: Whether deletion protection is enabled
             (``"enabled"`` or ``"disabled"``).
         read_capacity: Read capacity configuration and status, or ``None``
-            if the server response omits it.
+            if the server response omits it or reports a ``mode`` this SDK
+            does not know.
         tags: User-defined key-value tags attached to the index, or ``None``
             if no tags are set (the API returns ``"tags": null`` rather
             than ``{}``).
@@ -319,7 +330,8 @@ class IndexModel(Struct, kw_only=True):
        spelling agrees: ``index.metric``, ``index["metric"]``,
        ``"metric" in index`` and the ``"metric"`` key of :meth:`to_dict` all
        answer from the same lookup. Where an accessor is ambiguous — two
-       dense fields, say — the attribute raises :exc:`AttributeError`, the
+       dense fields, say, or a field of a type this SDK version does not know
+       that may be a dense vector — the attribute raises :exc:`AttributeError`, the
        item access raises :exc:`KeyError` carrying that same explanation,
        ``in`` is ``False``, and :meth:`to_dict` omits the key.
 
@@ -331,7 +343,7 @@ class IndexModel(Struct, kw_only=True):
     name: str
     status: IndexStatus
     schema: IndexSchema
-    deployment: IndexDeployment
+    deployment: IndexDeployment | None
     deletion_protection: str
     host: str | None = None
     read_capacity: ReadCapacityResponse | None = None
@@ -359,6 +371,24 @@ class IndexModel(Struct, kw_only=True):
             raise AttributeError(_removed_field_message(name))
         raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
 
+    def __copy__(self) -> IndexModel:
+        new = msgspec.structs.replace(self)
+        new.__dict__.update(self.__dict__)
+        return new
+
+    def __reduce__(self) -> Any:
+        base = super().__reduce__()
+        if not self.__dict__:
+            return base
+        return (base[0], base[1], dict(self.__dict__))
+
+    def _mark_skipped_dense_field(self, name: str) -> None:
+        self.__dict__["_skipped_dense_name"] = name
+
+    def _skipped_dense_field(self) -> str | None:
+        name: str | None = self.__dict__.get("_skipped_dense_name")
+        return name
+
     def _dense_fields(self) -> list[DenseVectorField | FieldEmbedConfig]:
         return [cfg for _, cfg in self._dense_field_items()]
 
@@ -385,10 +415,24 @@ class IndexModel(Struct, kw_only=True):
             "field directly, e.g. index.schema.fields['<field-name>']."
         )
 
+    def _sole_semantic_field(self) -> SemanticTextField | None:
+        if self._dense_fields() or self._sparse_fields():
+            return None
+        semantic = self._semantic_fields()
+        return semantic[0][1] if len(semantic) == 1 else None
+
     def _sparse_fields(self) -> list[SparseVectorField]:
         return [f for f in self.schema.fields.values() if isinstance(f, SparseVectorField)]
 
     def _legacy_vector_accessor_error(self, name: str) -> AttributeError:
+        skipped = self._skipped_dense_field()
+        if skipped is not None:
+            return AttributeError(
+                f"IndexModel.{name} could not be determined: the schema field "
+                f"{skipped!r} has a type this SDK version does not know, and it may "
+                "be a vector field. Upgrade the SDK, or read the known fields in "
+                "index.schema.fields directly."
+            )
         dense = self._dense_fields()
         if len(dense) > 1:
             names = ", ".join(
@@ -438,7 +482,8 @@ class IndexModel(Struct, kw_only=True):
 
         A string field's ``embed`` counts as a dense vector field, so an index
         whose only dense vector comes from integrated embedding reports the
-        embedding's width.
+        embedding's width. A legacy integrated index, whose only vector field
+        is a semantic text field, reports that field's ``dimension``.
 
         ``None`` for a sparse-only schema, since sparse vectors have no fixed
         dimension. Raises :exc:`AttributeError` when the schema has more than
@@ -454,11 +499,16 @@ class IndexModel(Struct, kw_only=True):
            ``index.schema.fields["<field-name>"].embed.dimension`` when the
            width comes from a string field's ``embed``.
         """
+        if self._skipped_dense_field() is not None:
+            raise AttributeError("dimension")
         dense = self._dense_fields()
         if len(dense) == 1 and dense[0].dimension is not None:
             return dense[0].dimension
         if not dense and self._sparse_fields():
             return None
+        semantic = self._sole_semantic_field()
+        if semantic is not None and semantic.dimension is not None:
+            return semantic.dimension
         raise AttributeError("dimension")
 
     @property
@@ -467,7 +517,8 @@ class IndexModel(Struct, kw_only=True):
 
         A string field's ``embed`` counts as a dense vector field, so an index
         whose only dense vector comes from integrated embedding reports the
-        embedding's metric.
+        embedding's metric. A legacy integrated index reports its semantic
+        text field's ``metric``.
 
         Resolves to ``"dotproduct"`` for a schema whose only vector field is
         sparse, since sparse scoring is always dot product. Raises
@@ -482,6 +533,8 @@ class IndexModel(Struct, kw_only=True):
            ``index.schema.fields["<field-name>"].embed.metric`` when the
            metric comes from a string field's ``embed``.
         """
+        if self._skipped_dense_field() is not None:
+            raise AttributeError("metric")
         dense = self._dense_fields()
         if len(dense) == 1 and dense[0].metric is not None:
             return dense[0].metric
@@ -489,6 +542,9 @@ class IndexModel(Struct, kw_only=True):
             sparse = self._sparse_fields()
             if len(sparse) == 1:
                 return "dotproduct"
+        semantic = self._sole_semantic_field()
+        if semantic is not None and semantic.metric is not None:
+            return semantic.metric
         raise AttributeError("metric")
 
     @property
@@ -497,7 +553,8 @@ class IndexModel(Struct, kw_only=True):
 
         A string field's ``embed`` counts as a dense vector field, so an index
         whose only dense vector comes from integrated embedding reports
-        ``"dense"``.
+        ``"dense"``, as does a legacy integrated index whose semantic text
+        field reports a ``dimension``.
 
         Raises :exc:`AttributeError` when the schema has several fields of one
         kind — a hybrid schema has no single vector type to report.
@@ -509,6 +566,8 @@ class IndexModel(Struct, kw_only=True):
         .. deprecated:: 10.0
            Inspect the field types in ``index.schema.fields`` instead.
         """
+        if self._skipped_dense_field() is not None:
+            raise AttributeError("vector_type")
         dense = self._dense_fields()
         if len(dense) > 1:
             raise AttributeError("vector_type")
@@ -519,6 +578,9 @@ class IndexModel(Struct, kw_only=True):
             raise AttributeError("vector_type")
         if sparse:
             return "sparse"
+        semantic = self._sole_semantic_field()
+        if semantic is not None and semantic.dimension is not None:
+            return "dense"
         raise AttributeError("vector_type")
 
     def _read_capacity_dict(self) -> dict[str, Any] | None:
@@ -568,6 +630,8 @@ class IndexModel(Struct, kw_only=True):
                     source_collection=self.source_collection,
                 )
             )
+        if deployment is None:
+            return IndexSpec()
         if isinstance(deployment, ByocDeployment):
             return IndexSpec(
                 byoc=ByocSpecInfo(
@@ -598,11 +662,12 @@ class IndexModel(Struct, kw_only=True):
         index whose string fields use integrated embedding: read those from
         :attr:`schema`.
 
-        ``dimension`` and ``vector_type`` are always ``None``: a 2026-07
-        ``semantic_text`` field reports neither, and inventing them would mean
-        guessing. Raises :exc:`AttributeError` when the schema has more than
-        one semantic text field, naming them — as with :attr:`metric`, there
-        is no single field to resolve to.
+        ``dimension`` is the field's ``dimension`` and ``vector_type`` is
+        ``"dense"`` when that is set; both are ``None`` for a sparse model or
+        an older index that does not report a width. Raises
+        :exc:`AttributeError` when the schema has more than one semantic text
+        field, naming them — as with :attr:`metric`, there is no single field
+        to resolve to.
 
         Examples:
             >>> idx = pc.indexes.describe("semantic-search")
@@ -622,8 +687,8 @@ class IndexModel(Struct, kw_only=True):
         return ModelIndexEmbed(
             model=field.model,
             metric=field.metric,
-            dimension=None,
-            vector_type=None,
+            dimension=field.dimension,
+            vector_type="dense" if field.dimension is not None else None,
             field_map={"text": name},
             read_parameters=field.read_parameters,
             write_parameters=field.write_parameters,
@@ -710,7 +775,7 @@ class IndexModel(Struct, kw_only=True):
         return result
 
     def __repr__(self) -> str:
-        dep_name = type(self.deployment).__name__.replace("Deployment", "")
+        dep_name = _deployment_name(self.deployment)
         parts = [
             f"name={self.name!r}",
             f"status={self.status.state!r}",
@@ -757,7 +822,7 @@ class IndexModel(Struct, kw_only=True):
 
     def _repr_html_(self) -> str:
         """Jupyter notebook HTML representation."""
-        dep_name = type(self.deployment).__name__.replace("Deployment", "")
+        dep_name = _deployment_name(self.deployment)
         dep_detail = ""
         if hasattr(self.deployment, "cloud") and hasattr(self.deployment, "region"):
             cloud = getattr(self.deployment, "cloud", "")
@@ -770,7 +835,7 @@ class IndexModel(Struct, kw_only=True):
             ("Name:", self.name),
             ("Status:", self.status.state),
             ("Ready:", "Yes" if self.status.ready else "No"),
-            ("Deployment:", f"{dep_name}{dep_detail}"),
+            ("Deployment:", f"{dep_name or 'unknown'}{dep_detail}"),
             ("Host:", self.host if self.host is not None else "not yet assigned"),
             ("Deletion Protection:", self.deletion_protection),
             ("Schema fields:", len(self.schema.fields)),

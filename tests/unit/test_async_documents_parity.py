@@ -32,7 +32,7 @@ import orjson
 import pytest
 import respx
 
-from pinecone._internal.constants import API_VERSION_HEADER
+from pinecone._internal.constants import API_VERSION_HEADER, DATA_PLANE_API_VERSION
 from pinecone.async_client.async_index import AsyncIndex
 from pinecone.async_client.documents import AsyncDocuments
 from pinecone.client.documents import Documents
@@ -166,7 +166,7 @@ _ERROR_CASES: list[tuple[str, dict[str, Any]]] = [
         "search",
         {"namespace": NS, "top_k": 10001, "score_by": [QueryStringQuery(query="r")]},
     ),
-    ("search", {"namespace": NS, "top_k": 5, "score_by": [{"type": "bogus"}]}),
+    ("search", {"namespace": NS, "top_k": 5, "score_by": [{"type": ""}]}),
     ("search", {"namespace": "", "top_k": 5, "score_by": [QueryStringQuery(query="r")]}),
     ("fetch", {"namespace": NS}),
     ("fetch", {"namespace": NS, "ids": ["a"], "filter": {"x": {"$eq": 1}}}),
@@ -307,7 +307,7 @@ async def test_request_snapshot_parity(
 
     assert len(respx.calls) == 2, "each transport must have issued exactly one request"
     assert async_snapshot == sync_snapshot
-    assert async_snapshot["api_version"] == "2026-07"
+    assert async_snapshot["api_version"] == DATA_PLANE_API_VERSION
     assert async_snapshot["raw_path"].startswith(f"/namespaces/{ENCODED_NS}/documents/")
 
 
@@ -327,7 +327,7 @@ async def test_paginated_request_snapshot_parity(
 
     assert len(respx.calls) == 2, "each transport must have issued exactly one request"
     assert async_snapshot == sync_snapshot
-    assert async_snapshot["api_version"] == "2026-07"
+    assert async_snapshot["api_version"] == DATA_PLANE_API_VERSION
     assert async_snapshot["raw_path"] == f"/namespaces/{ENCODED_NS}/documents/list"
     assert [item.id for item in async_items] == [item.id for item in sync_items]
 

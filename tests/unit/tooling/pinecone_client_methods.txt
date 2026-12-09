@@ -1,0 +1,33 @@
+# Public top-level methods allowed on the Pinecone clients.
+# Checked by tests/unit/tooling/test_pinecone_client_methods.py.
+#
+# New operations go under a resource property (pc.indexes, pc.collections,
+# pc.backups, pc.restore_jobs, pc.backup_schedules, pc.inference,
+# pc.assistants), not here. Adding a name needs human code-owner approval;
+# agents must not add names on their own.
+#
+# A bare name is allowed on Pinecone, AsyncPinecone and PineconeGRPC.
+# "Class: name" is allowed on that class only.
+IndexAsyncio
+close
+configure_index
+create_backup
+create_collection
+create_index
+create_index_for_model
+create_index_from_backup
+delete_backup
+delete_collection
+delete_index
+describe_backup
+describe_collection
+describe_index
+describe_restore_job
+has_index
+index
+list_backups
+list_collections
+list_indexes
+list_restore_jobs
+Pinecone: Index
+PineconeGRPC: Index

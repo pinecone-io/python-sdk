@@ -160,3 +160,16 @@ def test_field_comparison_returns_exported_condition() -> None:
     import pinecone
 
     assert isinstance(pinecone.Field("year").gte(2020), pinecone.Condition)
+
+
+def test_unknown_embedding_is_exported() -> None:
+    import pinecone
+    import pinecone.models
+    from pinecone.models.inference.embed import UnknownEmbedding
+
+    assert pinecone.UnknownEmbedding is UnknownEmbedding
+    lazy_name = "UnknownEmbedding"
+    assert getattr(pinecone.models, lazy_name) is UnknownEmbedding
+    assert "UnknownEmbedding" in pinecone.__all__
+    assert "UnknownEmbedding" in pinecone.models.__all__
+    assert "UnknownEmbedding" in dir(pinecone)

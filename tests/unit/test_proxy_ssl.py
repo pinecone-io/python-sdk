@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from pinecone._internal.config import PineconeConfig
+from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import (
     AsyncHTTPClient,
     HTTPClient,
@@ -19,7 +20,7 @@ from pinecone._internal.http_client import (
     _RetryTransport,
 )
 
-API_VERSION = "2025-10"
+API_VERSION = CONTROL_PLANE_API_VERSION
 
 
 def _make_config(**overrides: object) -> PineconeConfig:

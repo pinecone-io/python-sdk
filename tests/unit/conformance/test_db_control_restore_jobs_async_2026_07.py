@@ -59,6 +59,7 @@ RESTORE_JOB_OPTIONALS = ["completed_at", "percent_complete"]
 RESTORE_JOB_LIST: dict[str, Any] = {
     "data": [RESTORE_JOB],
     "pagination": {"next": "dXNlcl9pZD11c2VyXzE="},
+    "incompatible_data": [],
 }
 
 

@@ -21,8 +21,8 @@ Out of the box, no configuration needed:
 |------|------------------|
 | Max retries (after initial attempt) | 3 for REST (4 total attempts), 5 for gRPC (6 total attempts) |
 | HTTP methods retried | All of them: GET, HEAD, POST, PUT, PATCH, DELETE |
-| Retryable HTTP status codes | 408, 429, 500, 502, 503, 504 |
-| Retried transport failures | Any `httpx.TransportError`: connect, read, write, and pool timeouts, and connection resets |
+| Retryable HTTP status codes | 408, 429, 500, 502, 503, 504. `start_import` excepted (see [Writes are retried too](#writes-are-retried-too)) |
+| Retried transport failures | Any `httpx.TransportError`: connect, read, write, and pool timeouts, and connection resets. `start_import` excepted (see [Writes are retried too](#writes-are-retried-too)) |
 | Retryable gRPC status codes | UNAVAILABLE, RESOURCE\_EXHAUSTED, ABORTED. DEADLINE\_EXCEEDED is **not** retried |
 | Backoff algorithm | Decorrelated jitter: random walk floored at `backoff_factor` and capped at `max_wait` |
 | `Retry-After` header | Honored when it parses as a number of seconds, capped at `max_wait`, plus a random smear. The HTTP-date form is not parsed |
@@ -39,10 +39,9 @@ are idempotent at the server: upsert overwrites by ID, and delete-by-ID and upda
 converge on the same state however many times they land.
 
 `start_import` is the exception. The server creates a new import job for every request it
-accepts and does not de-duplicate them, so a retry after the server accepted the first
-attempt (a read timeout, or a 5xx sent after the job was created) starts a second job over
-the same data, and the SDK returns only the second job's id. Check `list_imports()` after a
-`start_import` that took retries, and cancel any duplicate.
+accepts and does not de-duplicate them, so `start_import` does not automatically retry a
+request that may already have reached the server. Check `list_imports()` before you call
+`start_import` again after it raises.
 
 A retryable failure never tells you the write did *not* land: a response can be lost after
 the server applied it. That is harmless for a data-plane write, but control-plane deletes are
@@ -108,13 +107,22 @@ pc = Pinecone(
 | `max_wait` | `float` | `60.0` | Maximum delay cap in seconds. Also caps how long a server's `Retry-After` can hold a request. |
 | `retryable_status_codes` | `frozenset[int]` | `{408, 429, 500, 502, 503, 504}` | HTTP status codes that trigger a retry. The SDK retries on these codes and raises on all others. |
 
+`RetryConfig` checks these when you build it. A `max_retries` that isn't an integer, a
+`backoff_factor` or `max_wait` that isn't a real number, a status code that isn't an
+integer, or a `bool` in any of them raises `PineconeTypeError`. A negative `max_retries`, a
+negative, NaN or infinite `backoff_factor` or `max_wait`, or a status code outside 100-599
+raises `PineconeValueError`. Other integer and real types, such as NumPy scalars, are
+accepted and stored as `int` and `float`. `retryable_status_codes` can be any collection of
+integers, and is kept as a `frozenset`.
+
 Those four are the whole configurable surface. `RetryConfig` carries a fifth field,
 `on_throttle`, which is how the SDK wires its own adaptive-concurrency callback: the client
 overwrites whatever you pass there, so it is not a hook you can use.
 
 Transport-level failures are retried regardless of `retryable_status_codes`, which only classifies
 responses that arrived. A connection reset or a read timeout never produces a status code, and the
-retry loop treats every `httpx.TransportError` as retryable.
+retry loop treats every `httpx.TransportError` as retryable, except on `start_import` (see
+[Writes are retried too](#writes-are-retried-too)).
 
 There is no method filter to configure, and no way to add one. See
 [Writes are retried too](#writes-are-retried-too).
@@ -134,7 +142,10 @@ error. Data-plane REST calls keep their four attempts.
 
 ### Handling rate limits without retrying
 
-By default, 429 responses are retried automatically. To receive `RateLimitError` immediately from
+By default, 429 responses are retried automatically. The exception is a 429 whose `reason` is
+`MONTHLY_LIMIT_EXCEEDED`: a spent monthly quota does not clear until it resets, so the SDK raises
+`RateLimitError` for it at once, on every client and transport. Only a response that names that
+reason counts: a 429 whose body names no reason, or can't be read, is retried like any other. To receive `RateLimitError` immediately from
 control-plane calls instead, exclude 429 from the retryable set:
 
 ```python
@@ -390,9 +401,8 @@ to REST because the gRPC channel uses gRPC status codes.
 
 These methods retry like any REST call, connection errors and timeouts included, so
 `max_retries` multiplies the per-call `timeout` here. A gRPC call whose deadline expires is
-not retried. `start_import` is not idempotent: each retry that reaches the server after it
-accepted the request can start a [duplicate import job](#writes-are-retried-too), and a
-higher `max_retries` allows more of them.
+not retried. `start_import` is not idempotent, so it does not automatically retry a
+request that may already have reached the server; see [Writes are retried too](#writes-are-retried-too).
 
 Omission or `None` preserves the shipped defaults: REST allows four total attempts with a
 0.25s backoff floor, while gRPC allows six with a 0.1s floor. An explicit `RetryConfig()`

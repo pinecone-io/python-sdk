@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import math
+import numbers
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+import httpx
+
 from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError, ValidationError
+from pinecone.models.enums import VectorType
 
 
 def require_str(name: str, value: Any) -> None:
@@ -28,6 +33,26 @@ def require_non_empty(name: str, value: str) -> None:
         raise ValidationError(f"{name} must be a non-empty string")
 
 
+def require_vector_type_filter(value: str) -> None:
+    """Refuse a blank ``vector_type`` filter and the ``str()`` of a ``VectorType``.
+
+    Any other value goes to the server as given, so a vector type added after
+    this SDK was released still works. ``"VectorType.DENSE"`` is what
+    ``str(VectorType.DENSE)`` produces, never a value the API defines.
+    """
+    require_non_empty("vector_type", value)
+    if type(value) is str and value.startswith("VectorType."):
+        member = VectorType.__members__.get(value.removeprefix("VectorType."))
+        if member is None:
+            raise ValidationError(
+                f"vector_type got {value!r}, which is not the value of any vector type."
+            )
+        raise ValidationError(
+            f"vector_type got {value!r}, the str() of a VectorType member. "
+            f"Pass VectorType.{member.name} or its value {member.value!r}."
+        )
+
+
 def require_positive(name: str, value: int) -> None:
     """Raise ValidationError if value is not a positive integer."""
     if value <= 0:
@@ -46,13 +71,6 @@ def require_max_length(name: str, value: str, max_length: int) -> None:
         raise ValidationError(f"{name} is too long (max {max_length} characters)")
 
 
-def require_one_of(name: str, value: str, allowed: Sequence[str]) -> None:
-    """Raise ValidationError if *value* is not in the *allowed* set."""
-    if value not in allowed:
-        opts = ", ".join(repr(a) for a in allowed)
-        raise ValidationError(f"{name} must be one of {opts}, got {value!r}")
-
-
 def require_rerank_top_n(value: int | None) -> None:
     """Raise ValidationError unless *value* is a legal ``rerank`` result count.
 
@@ -68,6 +86,9 @@ NAMESPACE_NAME_MAX_LEN = 512
 
 NAMESPACE_LIST_LIMIT_MAX = 100
 """Largest ``limit`` ``listNamespaces`` accepts."""
+
+UINT32_MAX = 2**32 - 1
+"""Largest value a protobuf ``uint32`` field can carry."""
 
 RESERVED_DEFAULT_NAMESPACE = "__default__"
 """Alias for the namespace requests address when they omit one.
@@ -218,8 +239,10 @@ FETCH_BY_METADATA_LIMIT_MAX = 10_000
 DELETE_EMPTY_FILTER_MESSAGE = "Delete with empty metadata filter is not allowed"
 """``deleteVectors``' own wording for an empty filter, quoted in the client-side error."""
 
-UPDATE_EMPTY_FILTER_MESSAGE = "Update with empty metadata filter is not allowed"
-"""``updateVector``' own wording for an empty filter, quoted in the client-side error."""
+UPDATE_EMPTY_FILTER_MESSAGE = (
+    "The metadata filter matches every record, so the update was rejected."
+)
+"""The opening of ``updateVector``'s rejection of an empty filter, quoted client-side."""
 
 FETCH_BY_METADATA_EMPTY_FILTER_MESSAGE = "Empty filter provided for fetch by metadata request"
 """``fetch_by_metadata``' own wording for an empty filter, quoted in the client-side error."""
@@ -281,6 +304,18 @@ def require_valid_list_limit(param: str, value: Any) -> None:
     if isinstance(value, bool) or not isinstance(value, int):
         raise ValidationError(f"{param} must be an integer, got {type(value).__name__}")
     require_in_range(param, value, 1, LIST_LIMIT_MAX)
+
+
+def require_valid_alias_list_limit(param: str, value: Any) -> None:
+    """Raise unless *value* fits the ``uint32`` field ``listNamespaceAliases`` sends it in.
+
+    The server owns the page-size range and rejects a value outside it. This check only
+    stops a value gRPC cannot encode from failing as a raw ``OverflowError`` or
+    ``TypeError``, and applies on REST too so both transports reject the same values.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise PineconeTypeError(f"{param} must be an integer, got {type(value).__name__}")
+    require_in_range(param, value, 0, UINT32_MAX)
 
 
 def require_valid_fetch_by_metadata_limit(param: str, value: Any) -> None:
@@ -436,14 +471,26 @@ def validate_index_tags(tags: Mapping[str, str] | None) -> None:
 
     Keys: 1-80 ASCII alphanumerics, ``_`` or ``-``. Values: 0-120 printable
     ASCII characters. At most 20 tags. Raises
+    :class:`~pinecone.errors.exceptions.PineconeTypeError` when *tags*, a key
+    or a value has the wrong type, and
     :class:`~pinecone.errors.exceptions.PineconeValueError` naming the
     offending key and the limit.
     """
     if tags is None:
         return
+    if not isinstance(tags, Mapping):
+        raise PineconeTypeError(f"tags must be a mapping of str to str, got {type(tags).__name__}")
+    if not tags:
+        raise PineconeValueError("tags cannot be an empty dict")
     if len(tags) > _MAX_TAGS:
         raise ValidationError(f"tags exceeded the maximum of {_MAX_TAGS}. Got {len(tags)} tags.")
     for key, value in tags.items():
+        if not isinstance(key, str):
+            raise PineconeTypeError(f"Tag keys must be str, got {type(key).__name__} {key!r}.")
+        if not isinstance(value, str):
+            raise PineconeTypeError(
+                f"Tag value for key {key!r} must be str, got {type(value).__name__}."
+            )
         if not key:
             raise ValidationError("tags contains an empty key; tag keys must be 1-80 characters.")
         if len(key) > _MAX_TAG_KEY_LEN:
@@ -474,3 +521,28 @@ def validate_timeout(name: str, value: float | None) -> None:
         return
     if not value > 0:
         raise PineconeValueError(f"{name} must be a positive number of seconds, got {value!r}")
+
+
+RequestTimeout = float | tuple[Any, ...] | httpx.Timeout | None
+
+
+def validate_request_timeout(value: object) -> RequestTimeout:
+    """Check a per-call REST ``timeout=`` and return the value to hand to httpx.
+
+    Unlike :func:`validate_timeout`, this refuses a non-number, which httpx would
+    otherwise meet with a builtin exception. An httpx-style tuple passes through
+    untouched, and any other real number is returned as a ``float``, so ``True``
+    is one second, ``False`` is refused like zero, and an integer too large for a
+    ``float`` keeps its sign as infinity.
+    """
+    if value is None or isinstance(value, (tuple, httpx.Timeout)):
+        return value
+    if not isinstance(value, numbers.Real):
+        raise PineconeTypeError(f"timeout must be a number of seconds, got {type(value).__name__}")
+    try:
+        seconds = float(value)
+    except OverflowError:
+        seconds = -math.inf if value < 0 else math.inf
+    if not seconds > 0:
+        raise PineconeValueError(f"timeout must be a positive number of seconds, got {value!r}")
+    return seconds

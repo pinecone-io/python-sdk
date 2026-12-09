@@ -15,6 +15,7 @@ Class hierarchy
    PineconeError
    ├── PineconeValueError  (also ValueError)
    ├── PineconeTypeError   (also TypeError)
+   ├── PineconeRuntimeError  (also RuntimeError)
    ├── PineconeConnectionError
    ├── PineconeTimeoutError  (also TimeoutError)
    ├── ResponseParsingError
@@ -43,6 +44,10 @@ Base & configuration errors
    :show-inheritance:
 
 .. autoexception:: pinecone.errors.exceptions.PineconeTypeError
+   :members:
+   :show-inheritance:
+
+.. autoexception:: pinecone.errors.exceptions.PineconeRuntimeError
    :members:
    :show-inheritance:
 
@@ -110,6 +115,25 @@ API errors
 
 .. autoexception:: pinecone.errors.exceptions.ServiceError
    :members:
+   :show-inheritance:
+
+Error reasons and details
+-------------------------
+
+.. autoclass:: pinecone.errors.exceptions.ErrorReason
+
+.. autoclass:: pinecone.errors.exceptions.ErrorDetails
+   :no-members:
+   :no-special-members:
+
+Warnings
+--------
+
+Warnings are not exceptions and do not derive from ``PineconeError``. The
+standard :mod:`warnings` filters control them: ``"ignore"`` silences one and
+``"error"`` turns it into a raised exception.
+
+.. autoexception:: pinecone.errors.exceptions.IncompatibleResourceWarning
    :show-inheritance:
 
 Deprecated aliases

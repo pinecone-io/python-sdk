@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from msgspec import Struct
 
+from pinecone.errors.exceptions import PineconeValueError
 from pinecone.models._mixin import StructDictMixin
 
 
@@ -50,6 +51,14 @@ class APIKeyRole(str, Enum):
     DATA_PLANE_VIEWER = "DataPlaneViewer"
 
 
+if TYPE_CHECKING:
+    _Role = APIKeyRole | str
+else:
+    _Role = str
+
+_KNOWN_ROLES = {role.value: role for role in APIKeyRole}
+
+
 class APIKeyModel(StructDictMixin, Struct, kw_only=True):
     """Response model for a Pinecone API key. The secret is not included.
 
@@ -60,8 +69,12 @@ class APIKeyModel(StructDictMixin, Struct, kw_only=True):
             no name.
         project_id (str): Identifier of the project the key belongs to. A key's
             authority never reaches outside that project.
-        roles (list[APIKeyRole]): List of roles assigned to the key
-            (see :class:`APIKeyRole`).
+        roles (list[APIKeyRole | str]): List of roles assigned to the key
+            (see :class:`APIKeyRole`). A role this SDK version does not know
+            is kept as the plain ``str`` the API sent, so a newer server's
+            key still decodes.
+        created_at (str | None): RFC 3339 timestamp for when the key was created, or
+            ``None`` when the server did not record one.
 
     Examples:
         >>> from pinecone import Admin
@@ -73,6 +86,8 @@ class APIKeyModel(StructDictMixin, Struct, kw_only=True):
         'prod-search-key'
         >>> key.roles
         [<APIKeyRole.DATA_PLANE_EDITOR: 'DataPlaneEditor'>]
+        >>> key.created_at
+        '2026-04-10T15:23:00Z'
 
     .. seealso::
        - :class:`APIKeyWithSecret`: what
@@ -83,17 +98,22 @@ class APIKeyModel(StructDictMixin, Struct, kw_only=True):
     id: str
     name: str | None = None
     project_id: str
-    roles: list[APIKeyRole]
+    roles: list[_Role]
+    created_at: str | None = None
+
+    def __post_init__(self) -> None:
+        self.roles = [_KNOWN_ROLES.get(role, role) for role in self.roles]
 
     @property
-    def role(self) -> APIKeyRole:
+    def role(self) -> APIKeyRole | str:
         """Singular alias for ``roles`` when the key has exactly one role.
 
         Returns:
-            :class:`APIKeyRole`: The single role assigned to this key.
+            :class:`APIKeyRole` | str: The single role assigned to this key,
+            as a plain ``str`` when this SDK version does not know it.
 
         Raises:
-            :exc:`ValueError`: If the key has no roles or more than one role.
+            :exc:`PineconeValueError`: If the key has no roles or more than one role.
 
         Examples:
             >>> from pinecone import Admin
@@ -102,7 +122,7 @@ class APIKeyModel(StructDictMixin, Struct, kw_only=True):
             >>> key.role
             <APIKeyRole.DATA_PLANE_EDITOR: 'DataPlaneEditor'>
 
-            Keys with two or more roles raise :exc:`ValueError`, so reach for
+            Keys with two or more roles raise :exc:`PineconeValueError`, so reach for
             this only where a key is known to hold exactly one:
 
             >>> from pinecone.models.admin.api_key import APIKeyModel, APIKeyRole
@@ -115,12 +135,14 @@ class APIKeyModel(StructDictMixin, Struct, kw_only=True):
             >>> multi_role_key.role
             Traceback (most recent call last):
                 ...
-            ValueError: API key has 2 roles; use .roles to access all
+            PineconeValueError: API key has 2 roles; use .roles to access all
         """
         if len(self.roles) == 0:
-            raise ValueError("API key has no roles")
+            raise PineconeValueError("API key has no roles")
         if len(self.roles) > 1:
-            raise ValueError(f"API key has {len(self.roles)} roles; use .roles to access all")
+            raise PineconeValueError(
+                f"API key has {len(self.roles)} roles; use .roles to access all"
+            )
         return self.roles[0]
 
     def __getitem__(self, key: str) -> Any:

@@ -7,6 +7,7 @@ from typing import Any
 
 from msgspec import Struct, field
 
+from pinecone.errors.exceptions import PineconeValueError
 from pinecone.models._mixin import StructDictMixin
 from pinecone.models.vectors.responses import QueryResponse
 from pinecone.models.vectors.usage import Usage
@@ -31,9 +32,10 @@ class QueryNamespacesResults(StructDictMixin, Struct, kw_only=True):
     Attributes:
         matches (list[ScoredVector]): The merged top-k across every namespace queried,
             ordered by the ``metric`` the query named.
-        usage (Usage): Read units summed over all the namespace queries.
-        ns_usage (dict[str, Usage]): Read units for each namespace, keyed by namespace
-            name, for attributing cost to one namespace rather than the fan-out.
+        usage (Usage): Read units summed over all the namespace queries, and egress
+            bytes summed over those that reported them (``None`` when none did).
+        ns_usage (dict[str, Usage]): The usage of each namespace's query, keyed by
+            namespace name, for attributing cost to one namespace rather than the fan-out.
 
     Examples:
         .. code-block:: python
@@ -92,7 +94,9 @@ class QueryResultsAggregator:
             Keyword-only.
 
     Raises:
-        ValueError: If *metric* is not one of the three, or *top_k* is below 1.
+        PineconeValueError: If *metric* is not one of the three.
+        QueryResultsAggregatorInvalidTopKError: If *top_k* is below 1. A
+            :exc:`ValueError` subclass.
 
     Examples:
         >>> from pinecone.models.vectors.query_aggregator import QueryResultsAggregator
@@ -116,6 +120,7 @@ class QueryResultsAggregator:
 
     __slots__ = (
         "_counter",
+        "_egress_bytes",
         "_finalized",
         "_heap",
         "_is_bigger_better",
@@ -127,7 +132,7 @@ class QueryResultsAggregator:
 
     def __init__(self, *, metric: str, top_k: int = 10) -> None:
         if metric not in _VALID_METRICS:
-            raise ValueError(
+            raise PineconeValueError(
                 f"Invalid metric {metric!r}. Must be one of: {', '.join(sorted(_VALID_METRICS))}"
             )
         if top_k < 1:
@@ -139,6 +144,7 @@ class QueryResultsAggregator:
         self._counter: int = 0
         self._finalized: bool = False
         self._read_units: int = 0
+        self._egress_bytes: int | None = None
         self._ns_usage: dict[str, Usage] = {}
         self._is_bigger_better: bool = metric in ("cosine", "dotproduct")
 
@@ -155,14 +161,16 @@ class QueryResultsAggregator:
             response (QueryResponse): What ``query`` returned for that namespace.
 
         Raises:
-            ValueError: If called after :meth:`get_results` — the merge is closed at that
+            PineconeValueError: If called after :meth:`get_results` — the merge is closed at that
                 point, so build a new aggregator instead.
         """
         if self._finalized:
-            raise ValueError("Cannot add results after get_results()")
+            raise PineconeValueError("Cannot add results after get_results()")
 
         if response.usage is not None:
             self._read_units += response.usage.read_units or 0
+            if response.usage.egress_bytes is not None:
+                self._egress_bytes = (self._egress_bytes or 0) + response.usage.egress_bytes
             self._ns_usage[namespace] = response.usage
 
         for match in response.matches:
@@ -185,14 +193,14 @@ class QueryResultsAggregator:
 
         Returns:
             :class:`QueryNamespacesResults` with ``matches`` (the merged top-k, best
-            first), ``usage`` (read units summed over every namespace) and ``ns_usage``
-            (read units per namespace).
+            first), ``usage`` (read units, and egress bytes where reported, summed over
+            every namespace) and ``ns_usage`` (the usage of each namespace's query).
         """
         self._finalized = True
         sorted_entries = sorted(self._heap)
         matches = [entry[2] for entry in sorted_entries[: self._top_k]]
         return QueryNamespacesResults(
             matches=matches,
-            usage=Usage(read_units=self._read_units),
+            usage=Usage(read_units=self._read_units, egress_bytes=self._egress_bytes),
             ns_usage=self._ns_usage,
         )

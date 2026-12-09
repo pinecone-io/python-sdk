@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import inspect
 import re
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -103,3 +104,29 @@ def test_text_query_example_executes() -> None:
     source = _doctest_source(TextQuery)
     assert source
     exec(source, namespace)  # noqa: S102
+
+
+SEARCH_GUIDE = Path(__file__).resolve().parents[2] / "docs/how-to/documents/search.md"
+SUMMED_PAIR = (
+    "writing one query as both a ``text`` and a ``query_string`` clause is not a repeat: "
+    "a document matching both scores the sum of the two"
+)
+
+
+@pytest.mark.parametrize(
+    "obj", [score_by, Documents.search, AsyncDocuments.search], ids=["module", "sync", "async"]
+)
+def test_text_and_query_string_pair_is_stated_as_summed(obj: Any) -> None:
+    text = _flat(obj).lower()
+
+    assert SUMMED_PAIR in text
+    assert "``query_string`` clause scores it once" not in text
+
+
+def test_search_guide_states_the_pair_is_summed() -> None:
+    text = re.sub(r"\s+", " ", SEARCH_GUIDE.read_text())
+
+    assert (
+        "one query written as both a `text` and a `query_string` clause is not a repeat: "
+        "a document matching both scores the sum of the two"
+    ) in text

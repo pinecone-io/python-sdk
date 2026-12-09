@@ -8,7 +8,7 @@ It is not the catch for calling the SDK wrongly. A misspelled or unsupported key
 argument fails the call before anything is sent, with the argument named:
 
 ```
-TypeError: Index() got unexpected keyword arguments: ['retry_config']
+PineconeTypeError: Index() got unexpected keyword arguments: ['retry_config']
 ```
 
 Depending on the method, that error is a built-in `TypeError`, a `PineconeTypeError`,
@@ -40,20 +40,22 @@ PineconeError
 │   └── ServiceError              # 5xx
 ├── PineconeValueError            # also a built-in ValueError
 ├── PineconeTypeError             # also a built-in TypeError
-├── PineconeConnectionError       # the request never got an answer
+├── PineconeRuntimeError          # also a built-in RuntimeError
+├── PineconeConnectionError       # no answer, or gRPC UNAVAILABLE
 ├── PineconeTimeoutError          # also a built-in TimeoutError
 ├── ResponseParsingError          # the answer arrived and could not be decoded
 ├── IndexInitFailedError          # a polled index entered InitializationFailed
-└── IndexTerminatedError          # a polled index entered Terminating or Disabled
+└── IndexTerminatedError          # a polled index entered Failed, Terminating or Disabled
 ```
 
-Three of these multiply inherit from a Python built-in, which changes what your
+Four of these multiply inherit from a Python built-in, which changes what your
 existing handlers catch:
 
 | Class | Also inherits | Consequence |
 |-------|---------------|-------------|
 | `PineconeValueError` | `ValueError` | An existing `except ValueError` already catches SDK validation failures |
 | `PineconeTypeError` | `TypeError` | An existing `except TypeError` already catches them, alongside bare `TypeError`s |
+| `PineconeRuntimeError` | `RuntimeError` | An existing `except RuntimeError` already catches it, such as when `pandas` is missing for `upsert_from_dataframe` |
 | `PineconeTimeoutError` | `TimeoutError` | An existing `except TimeoutError` already catches SDK timeouts |
 
 The inheritance runs one way only. `except PineconeError` does not catch a plain
@@ -74,8 +76,8 @@ validates everything else and reports a rejection as an `ApiError`:
 |-----------|-------|-------|
 | The SDK, before the request | `PineconeValueError` | An argument's value is unusable, such as an empty name, two mutually exclusive arguments passed together, a NaN or infinite float in a request body, or a request body nested too deep to encode |
 | The SDK, before the request | `PineconeTypeError` | An argument has the wrong type, such as non-dict metadata or a request body value of a type that cannot be JSON-encoded |
-| The transport | `PineconeConnectionError` | DNS failure, connection refused, TLS failure, or a reset mid-stream: the request never got an answer |
-| The transport or a readiness wait | `PineconeTimeoutError` | A request deadline elapsed, or a call that waits for an index or assistant to become ready or be deleted ran past its `timeout` |
+| The transport | `PineconeConnectionError` | DNS failure, connection refused, TLS failure, or a reset mid-stream: the request never got an answer. Over gRPC, also an `UNAVAILABLE` status the server sent |
+| The transport or a readiness wait | `PineconeTimeoutError` | A request deadline elapsed, a gRPC server sent `DEADLINE_EXCEEDED`, or a call that waits for an index or assistant to become ready or be deleted ran past its `timeout` |
 | The server | `ApiError` and its subclasses | The request reached Pinecone and came back with an error status |
 | The SDK, after the response | `ResponseParsingError` | The response arrived but did not decode into the expected shape |
 
@@ -135,19 +137,28 @@ those statuses first, so the specific clauses never run.
 
 ## ApiError Attributes
 
-`ApiError` and every subclass carry structured context:
+`ApiError` and every subclass carry structured context. The attributes mirror the
+API's error object:
 
 | Attribute | Type | Description |
 |-----------|------|-------------|
 | `status_code` | `int` | The HTTP status the server returned |
 | `message` | `str` | The server's own error message, already unwrapped from the response body |
 | `body` | `dict \| None` | The parsed JSON response body, or `None` when the body was not JSON |
-| `reason` | `str \| None` | HTTP reason phrase |
 | `headers` | `dict \| None` | Response headers |
-| `error_code` | `str \| None` | The server's machine-readable error code, when the body carries one |
+| `code` | `str \| None` | The server's machine-readable error code, when the body carries one |
+| `reason` | `str \| None` | The exact cause, such as `"TOO_MANY_DOCUMENTS"`, when the server names one; only some errors do |
+| `details` | `dict \| None` | Machine-readable facts that go with `reason`, when the server sends them as a JSON object. Any other shape, such as a list, reads `None` and stays in `body["error"]["details"]` |
+| `typed_details` | `ErrorDetails \| None` | The documented keys of `details` as typed attributes; `None` when there are no details |
 | `request_id` | `str \| None` | Request ID, for correlating with Pinecone support |
 
-`str(exc)` renders the ones that matter: `[404 NOT_FOUND] message (request_id: ...)`.
+`error_code` is the older name for `code` and returns the same value; it is kept so
+code written for earlier releases keeps working. Before 11.0, `reason` held the HTTP
+reason phrase; `http.HTTPStatus(exc.status_code).phrase` gives that phrase.
+{doc}`/migration/v11-error-fields` covers the change.
+
+`str(exc)` renders the ones that matter: `[404 NOT_FOUND] message (request_id: ...)`,
+with `(reason: ..., details: ...)` after the message when the server sends them.
 
 ```python
 from pinecone.errors import ApiError
@@ -164,21 +175,78 @@ You do not need to read `exc.body["error"]["message"]` yourself; `exc.message` a
 holds it. Reach for `body` only for fields the SDK does not lift
 out.
 
+### Branching on the reason
+
+Branch on `code`, and on `reason` where it is set, never on the message
+text. `ErrorReason` names the reasons the API documents, except those of the
+namespace-alias endpoints; its members are strings, so they compare equal to
+`reason`. Compare `reason` to a plain string for a reason it doesn't name. New
+reasons may be added, so treat a value you don't recognize as if `reason` were
+`None` and act on `code`.
+
+```python
+from pinecone import ErrorReason, FailedPreconditionError
+
+try:
+    pc.indexes.describe("movie-recommendations")
+except FailedPreconditionError as exc:
+    if exc.reason == ErrorReason.RESOURCE_INCOMPATIBLE_WITH_API_VERSION:
+        details = exc.typed_details
+        if details is not None and details.minimum_api_version is not None:
+            print("Use API version", details.minimum_api_version, "or later")
+    else:
+        raise
+```
+
+`typed_details` reads `api_version`, `minimum_api_version`, `preview_api_version`,
+`limit_documents`, `actual_documents`, `field`, and `model`; each is `None` when the key
+is absent or not of the documented type. The integer attributes also read a string of
+decimal digits, as a gRPC `ErrorInfo` sends them. Read `details` for any other key.
+
+For gRPC and REST index data errors, `code` is the gRPC status name. An
+undefined numeric code appears as `"UNKNOWN"`. Treat unfamiliar codes as
+`"UNKNOWN"` in your application.
+
+The first `google.rpc.ErrorInfo` supplies `reason` and `details` on both
+transports. For example, creating a namespace with an alias's name sets
+`reason` to `NAME_IN_USE_BY_ALIAS`. Error metadata values are strings.
+
+Without an `ErrorInfo` entry, both fields are `None`.
+
+Most gRPC statuses raise the same class as REST. For example,
+`FAILED_PRECONDITION` raises `FailedPreconditionError`, `ABORTED` raises
+`ConflictError`, and `RESOURCE_EXHAUSTED` raises `RateLimitError`. See
+{doc}`/migration/v11-error-fields` for the full table.
+
+| gRPC status | gRPC exception | REST equivalent |
+|---|---|---|
+| `UNAVAILABLE` | `PineconeConnectionError` | `ServiceError` (503) |
+| `DEADLINE_EXCEEDED` | `PineconeTimeoutError` | `ServiceError` (504) |
+
+The SDK skips automatic retry for gRPC `DEADLINE_EXCEEDED`. For REST, it
+retries 504 responses under the default retry policy.
+
+Deleting a namespace that an alias still points at raises
+`FailedPreconditionError` with `reason` set to `NAMESPACE_TARGETED_BY_ALIAS`.
+Its `status_code` is 412 over gRPC and the REST documents API, and 400 on
+other REST endpoints.
+
 `RateLimitError` adds one attribute of its own: `retry_after`, the response's
 `Retry-After` header as a number of seconds. It is `None` when the header was
 absent, negative, or an HTTP-date, which the SDK does not parse.
 
 ## Retry It, or Give Up
 
-Whether an exception is worth a second attempt is a property of the class, not of
-the call site:
+Whether an exception is worth a second attempt depends on its class, and for
+`RateLimitError` on its `reason`, not on the call site:
 
 | Class | Retry by hand? |
 |-------|----------------|
 | `PineconeConnectionError`, `PineconeTimeoutError` | Yes, but the write may already have landed |
-| `RateLimitError` | Yes, after `retry_after` if it is set |
+| `RateLimitError` with `reason` `MONTHLY_LIMIT_EXCEEDED` | No. It keeps failing until the monthly limit resets or the plan changes |
+| `RateLimitError` with any other `reason`, or none | Yes, after `retry_after` if it is set |
 | `ServiceError` | Yes |
-| `FailedPreconditionError` | Yes, once you satisfy the precondition; `message` names what is in the way |
+| `FailedPreconditionError` | Yes, once you satisfy the precondition; `message` names what is in the way. Not for a resource only a newer API version can describe: see {doc}`/migration/incompatible-resources` |
 | `PayloadTooLargeError` | Only after shrinking the request; a bare retry answers 413 again |
 | `ConflictError` | Only after resolving the conflict; a bare retry answers 409 again |
 | `NotFoundError` | No, with one exception: see [When 404 does not mean "not found"](#when-404-does-not-mean-not-found) |
@@ -189,7 +257,8 @@ the call site:
 
 The SDK retries connection errors, timeouts, `429` and most `5xx` responses several times
 before raising, so reaching one of them means those retries were spent and an
-immediate re-call is unlikely to help. {doc}`/guides/retries` covers what the SDK
+immediate re-call is unlikely to help. A `429` whose `reason` is
+`MONTHLY_LIMIT_EXCEEDED` is the exception: it is raised on the first response. {doc}`/guides/retries` covers what the SDK
 tried and how long it waited.
 
 If you wrap a control-plane delete such as `pc.indexes.delete()` in your own retry

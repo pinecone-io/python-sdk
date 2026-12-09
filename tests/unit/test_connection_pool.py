@@ -5,6 +5,7 @@ from __future__ import annotations
 from unittest.mock import patch
 
 from pinecone._internal.config import PineconeConfig
+from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import (
     AsyncHTTPClient,
     HTTPClient,
@@ -52,13 +53,13 @@ class TestDefaultPoolSize:
 class TestSyncClientPool:
     def test_sync_client_uses_default_pool(self) -> None:
         config = PineconeConfig(api_key="test-key")
-        client = HTTPClient(config, api_version="2025-10")
+        client = HTTPClient(config, api_version=CONTROL_PLANE_API_VERSION)
         assert _get_sync_max_connections(client) == _default_pool_size()
         client.close()
 
     def test_sync_client_uses_custom_pool(self) -> None:
         config = PineconeConfig(api_key="test-key", connection_pool_maxsize=50)
-        client = HTTPClient(config, api_version="2025-10")
+        client = HTTPClient(config, api_version=CONTROL_PLANE_API_VERSION)
         assert _get_sync_max_connections(client) == 50
         client.close()
 
@@ -66,12 +67,12 @@ class TestSyncClientPool:
 class TestAsyncClientPool:
     def test_async_client_uses_default_pool(self) -> None:
         config = PineconeConfig(api_key="test-key")
-        client = AsyncHTTPClient(config, api_version="2025-10")
+        client = AsyncHTTPClient(config, api_version=CONTROL_PLANE_API_VERSION)
         assert _get_async_max_connections(client) == _default_pool_size()
 
     def test_async_client_uses_custom_pool(self) -> None:
         config = PineconeConfig(api_key="test-key", connection_pool_maxsize=50)
-        client = AsyncHTTPClient(config, api_version="2025-10")
+        client = AsyncHTTPClient(config, api_version=CONTROL_PLANE_API_VERSION)
         assert _get_async_max_connections(client) == 50
 
 
