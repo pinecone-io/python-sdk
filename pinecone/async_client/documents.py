@@ -163,9 +163,15 @@ class AsyncDocuments:
                 a missing, empty, non-string, non-ASCII, overlong, or duplicate
                 ``_id``; the message names the offending document's position.
                 Also raised if ``timeout`` is zero, negative or NaN.
+                Also raised if a document holds NaN or infinity, or a dict or list
+                that contains itself or nests too deeply to encode; nothing is
+                sent.
             :exc:`PineconeTypeError`: If ``timeout`` is not a number or
                 ``documents`` is not a list, such as a lone
                 :class:`~pinecone.models.documents.document.DocumentRecord`.
+                Also raised if a document holds a value JSON cannot encode, such as
+                a numpy value, a ``Decimal`` or ``bytes``; nothing is sent, and the
+                message names the value's field where it can.
             :exc:`ApiError`: If a document lacks a field its schema requires
                 (400).
             :exc:`~pinecone.errors.exceptions.PayloadTooLargeError`: If one
@@ -292,7 +298,13 @@ class AsyncDocuments:
             :exc:`~pinecone.errors.exceptions.PayloadTooLargeError` in
             ``result.errors`` belongs to a single document over the server's
             size cap; resending it or lowering *batch_size* fails the same
-            way, so shrink that document instead.
+            way, so shrink that document instead. A document holding a value
+            JSON cannot encode (see the matching entries under :meth:`upsert`)
+            fails its whole batch without sending it: the batch's row in
+            ``result.errors`` carries the
+            :exc:`~pinecone.errors.exceptions.PineconeTypeError` or
+            :exc:`~pinecone.errors.exceptions.PineconeValueError`, with
+            ``retryable=False``.
 
         Raises:
             :exc:`PineconeValueError`: If ``namespace`` is empty, ``documents``
@@ -474,6 +486,9 @@ class AsyncDocuments:
                 combines a vector, ``embed`` or ``sparse_embed`` clause with any
                 other clause, or ``top_k`` is outside its accepted range.
                 Also raised if ``timeout`` is zero, negative or NaN.
+                Also raised if the request holds NaN or infinity, or a dict or list
+                that contains itself or nests too deeply to encode; nothing is
+                sent.
             :exc:`PineconeTypeError`: If ``top_k`` is not an integer (a bool is
                 not accepted), ``score_by`` is not a list of clauses (wrap a
                 single clause as ``[clause]``), holds an item that is neither a
@@ -483,6 +498,9 @@ class AsyncDocuments:
                 filter-builder :class:`~pinecone.utils.filter_builder.Condition`),
                 or ``include_fields`` is a bare ``str`` rather than a list.
                 Also raised if ``timeout`` is not a number.
+                Also raised if ``filter`` holds a value JSON cannot encode, such as
+                a numpy value, a ``Decimal`` or ``bytes``; nothing is sent, and the
+                message names the value's field.
 
         Examples:
             .. code-block:: python
@@ -610,6 +628,9 @@ class AsyncDocuments:
                 accepts, ``pagination_token`` is passed without ``filter``, or
                 ``limit`` is outside its accepted range.
                 Also raised if ``timeout`` is zero, negative or NaN.
+                Also raised if ``filter`` holds NaN or infinity, or a dict or list
+                that contains itself or nests too deeply to encode; nothing is
+                sent.
             :exc:`PineconeTypeError`: If ``limit`` is not an integer (a bool is
                 not accepted), ``filter`` is not a dict (call
                 ``.to_dict()`` on a filter-builder
@@ -617,6 +638,9 @@ class AsyncDocuments:
                 ``ids`` or ``include_fields`` is a bare ``str`` rather than
                 a list.
                 Also raised if ``timeout`` is not a number.
+                Also raised if the request holds a value JSON cannot encode, such as
+                a numpy array of ``ids``, a ``Decimal`` or ``bytes``; nothing is
+                sent, and the message names the value's field where it can.
 
         Examples:
             Fetch specific documents by ID. IDs that do not exist are absent
@@ -734,13 +758,17 @@ class AsyncDocuments:
                 ``filter`` is an empty dict, or ``ids`` holds more IDs than one
                 request accepts.
                 Also raised if ``timeout`` is zero, negative or NaN.
+                Also raised if ``filter`` holds NaN or infinity, or a dict or list
+                that contains itself or nests too deeply to encode; nothing is
+                sent.
             :exc:`PineconeTypeError`: If ``filter`` is not a dict (call
                 ``.to_dict()`` on a filter-builder
                 :class:`~pinecone.utils.filter_builder.Condition`), or
                 ``ids`` is a bare ``str`` rather than a list.
-                Also raised if ``timeout`` is not a number or ``documents`` is
-                not a list, such as a lone
-                :class:`~pinecone.models.documents.document.UpdateDocumentRecord`.
+                Also raised if ``timeout`` is not a number.
+                Also raised if the request holds a value JSON cannot encode, such as
+                a numpy value, a ``Decimal`` or ``bytes``; nothing is sent, and the
+                message names the value's field where it can.
             :exc:`NotFoundError`: If ``namespace`` does not exist in the index.
 
         Examples:
@@ -860,6 +888,9 @@ class AsyncDocuments:
                 longer than one request accepts, or a patch is malformed; the
                 message names the offending position.
                 Also raised if ``timeout`` is zero, negative or NaN.
+                Also raised if the request holds NaN or infinity, or a dict or list
+                that contains itself or nests too deeply to encode; nothing is
+                sent.
             :exc:`ApiError`: If a field value is ``None``, which the server
                 rejects; use ``_remove_fields`` (per-ID) or ``remove_fields``
                 (by-filter) to remove a field instead.
@@ -867,7 +898,12 @@ class AsyncDocuments:
                 ``.to_dict()`` on a filter-builder
                 :class:`~pinecone.utils.filter_builder.Condition`), or
                 ``remove_fields`` is a bare ``str`` rather than a list.
-                Also raised if ``timeout`` is not a number.
+                Also raised if ``timeout`` is not a number or ``documents`` is
+                not a list, such as a lone
+                :class:`~pinecone.models.documents.document.UpdateDocumentRecord`.
+                Also raised if the request holds a value JSON cannot encode, such as
+                a numpy value, a ``Decimal`` or ``bytes``; nothing is sent, and the
+                message names the value's field where it can.
             :exc:`NotFoundError`: If ``namespace`` does not exist in the index.
 
         Warns:
@@ -977,7 +1013,9 @@ class AsyncDocuments:
         Raises:
             :exc:`PineconeTypeError`: If ``limit`` is not an integer (a bool is
                 not accepted).
-                Also raised if ``timeout`` is not a number.
+                Also raised if ``timeout`` is not a number, or if ``prefix`` is
+                a ``str`` subclass JSON cannot encode, such as ``numpy.str_``;
+                nothing is sent.
             :exc:`PineconeValueError`: If ``namespace`` is empty, ``prefix``
                 is too long or not ASCII, or ``limit`` is outside its accepted
                 range.
