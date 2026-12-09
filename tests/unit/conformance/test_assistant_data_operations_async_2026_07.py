@@ -27,7 +27,7 @@ import respx
 from pinecone._internal.config import PineconeConfig
 from pinecone._internal.constants import ASSISTANT_API_VERSION
 from pinecone.async_client.assistants import AsyncAssistants
-from pinecone.errors.exceptions import NotFoundError, PineconeValueError
+from pinecone.errors.exceptions import NotFoundError
 from pinecone.models.assistant.list import ListOperationsResponse
 from pinecone.models.assistant.operation import OperationModel
 from tests.unit.conformance import api_op
@@ -233,62 +233,6 @@ async def test_async_no_filters_means_no_query_parameters(
     assert page.next is None
 
     assert str(route.calls.last.request.url) == f"{DATA_URL}/operations/{ASSISTANT_NAME}"
-
-
-@pytest.mark.parametrize(
-    ("kwargs", "expected"),
-    [
-        (
-            {"operation_type": "uploadfile"},
-            "operation_type must be one of ('upload_file', 'upsert_file', "
-            "'update_file_metadata', 'delete_file'), got 'uploadfile'",
-        ),
-        (
-            {"operation_type": "UPLOAD_FILE"},
-            "operation_type must be one of ('upload_file', 'upsert_file', "
-            "'update_file_metadata', 'delete_file'), got 'UPLOAD_FILE'",
-        ),
-        (
-            {"status": "processing"},
-            "status must be one of ('Processing', 'Completed', 'Failed'), got 'processing'",
-        ),
-        (
-            {"status": "Succeeded"},
-            "status must be one of ('Processing', 'Completed', 'Failed'), got 'Succeeded'",
-        ),
-    ],
-)
-async def test_async_an_invalid_filter_never_reaches_the_wire(
-    async_assistants: AsyncAssistants,
-    respx_mock: respx.MockRouter,
-    kwargs: dict[str, Any],
-    expected: str,
-) -> None:
-    """The enum is sealed backend-side; failing locally names the alternatives."""
-    route = respx_mock.get(f"{DATA_URL}/operations/{ASSISTANT_NAME}").mock(
-        return_value=httpx.Response(200, json=OPERATION_LIST)
-    )
-
-    with pytest.raises(PineconeValueError) as excinfo:
-        await async_assistants.list_operations_page(assistant_name=ASSISTANT_NAME, **kwargs)
-
-    assert str(excinfo.value) == expected
-    assert route.call_count == 0
-
-
-async def test_async_an_invalid_filter_on_the_paginator_raises_on_first_fetch(
-    async_assistants: AsyncAssistants, respx_mock: respx.MockRouter
-) -> None:
-    """``list_operations`` is lazy, so the check lands when a page is fetched."""
-    route = respx_mock.get(f"{DATA_URL}/operations/{ASSISTANT_NAME}").mock(
-        return_value=httpx.Response(200, json=OPERATION_LIST)
-    )
-
-    paginator = async_assistants.list_operations(assistant_name=ASSISTANT_NAME, status="done")
-    with pytest.raises(PineconeValueError, match=r"status must be one of"):
-        await paginator.to_list()
-
-    assert route.call_count == 0
 
 
 async def test_async_the_paginator_walks_the_cursor_the_response_hands_back(

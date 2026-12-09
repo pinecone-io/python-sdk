@@ -16,8 +16,9 @@ these only on ``2026-04`` and later — every version up to ``2025-10`` falls to
 (``svc-knowledge-engine/src/ingest/service/routes/mod.rs:38-58``). The
 ``2026-04`` handler seals the filters to the four file operation types and the
 three file statuses (``routes/v202604/mod.rs:508-552``), deserializing them from
-the query string with exactly the spec's wire spellings, which is why the SDK
-checks them client-side rather than spending a round trip on a typo. ``limit``
+the query string with exactly the spec's wire spellings. The spec lists them as
+open values, so the SDK sends a value it does not list as given and the
+server's answer decides. ``limit``
 defaults to 50 and is rejected above 100
 (``handler.rs:66-67``, ``:445-451``), and ``pagination`` is
 ``skip_serializing_if = Option::is_none`` (``routes/v202604/mod.rs:554-560``),
@@ -42,7 +43,7 @@ from hypothesis import strategies as st
 from pinecone._internal.config import PineconeConfig
 from pinecone._internal.constants import ASSISTANT_API_VERSION
 from pinecone.client.assistants import Assistants
-from pinecone.errors.exceptions import NotFoundError, PineconeValueError
+from pinecone.errors.exceptions import NotFoundError
 from pinecone.models.assistant.list import ListOperationsResponse
 from pinecone.models.assistant.operation import OperationModel
 from tests.unit.conformance import api_op
@@ -301,62 +302,6 @@ def test_no_filters_means_no_query_parameters(
     assert page.next is None
 
     assert str(route.calls.last.request.url) == f"{DATA_URL}/operations/{ASSISTANT_NAME}"
-
-
-@pytest.mark.parametrize(
-    ("kwargs", "expected"),
-    [
-        (
-            {"operation_type": "uploadfile"},
-            "operation_type must be one of ('upload_file', 'upsert_file', "
-            "'update_file_metadata', 'delete_file'), got 'uploadfile'",
-        ),
-        (
-            {"operation_type": "UPLOAD_FILE"},
-            "operation_type must be one of ('upload_file', 'upsert_file', "
-            "'update_file_metadata', 'delete_file'), got 'UPLOAD_FILE'",
-        ),
-        (
-            {"status": "processing"},
-            "status must be one of ('Processing', 'Completed', 'Failed'), got 'processing'",
-        ),
-        (
-            {"status": "Succeeded"},
-            "status must be one of ('Processing', 'Completed', 'Failed'), got 'Succeeded'",
-        ),
-    ],
-)
-def test_an_invalid_filter_never_reaches_the_wire(
-    assistants: Assistants,
-    respx_mock: respx.MockRouter,
-    kwargs: dict[str, Any],
-    expected: str,
-) -> None:
-    """The enum is sealed backend-side; failing locally names the alternatives."""
-    route = respx_mock.get(f"{DATA_URL}/operations/{ASSISTANT_NAME}").mock(
-        return_value=httpx.Response(200, json=OPERATION_LIST)
-    )
-
-    with pytest.raises(PineconeValueError) as excinfo:
-        assistants.list_operations_page(assistant_name=ASSISTANT_NAME, **kwargs)
-
-    assert str(excinfo.value) == expected
-    assert route.call_count == 0
-
-
-def test_an_invalid_filter_on_the_paginator_raises_on_first_fetch(
-    assistants: Assistants, respx_mock: respx.MockRouter
-) -> None:
-    """``list_operations`` is lazy, so the check lands when a page is fetched."""
-    route = respx_mock.get(f"{DATA_URL}/operations/{ASSISTANT_NAME}").mock(
-        return_value=httpx.Response(200, json=OPERATION_LIST)
-    )
-
-    paginator = assistants.list_operations(assistant_name=ASSISTANT_NAME, status="done")
-    with pytest.raises(PineconeValueError, match=r"status must be one of"):
-        paginator.to_list()
-
-    assert route.call_count == 0
 
 
 def test_the_paginator_walks_the_cursor_the_response_hands_back(

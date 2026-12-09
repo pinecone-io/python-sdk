@@ -34,8 +34,8 @@ that breaks follows these patterns. Each links to its section.
   legacy `metric` or `vector_type`, or API key role the SDK didn't know. `11.0.0`
   sends the value as written, so the server's refusal raises `ApiError` instead.
   The same holds for a `score_by` clause `type`, a `list_models` filter, an import
-  `error_mode`, and a role binding value. See
-  [Values this SDK doesn't list are sent](#v11-open-values).
+  `error_mode`, a role binding value, and an assistant region or operation
+  filter. See [Values this SDK doesn't list are sent](#v11-open-values).
 - Catching `ValueError` for one of those values that isn't a string, or
   `AttributeError` for an import `error_mode` that isn't one. It now raises
   `PineconeTypeError`. See [Values this SDK doesn't list are sent](#v11-open-values).
@@ -448,6 +448,7 @@ print(rc.dedicated.manual.shards)  # 2, deprecated
 | API key role (a role missing from `APIKeyRole`) | `admin.api_keys` |
 | `error_mode`, sent lowercased | `start_import()` |
 | role, resource type, and principal type of a role binding | `admin.role_bindings`, and the bindings passed to `admin.invites.create()` and `admin.service_accounts.create()` |
+| assistant `region`, and the `operation_type` and `status` filters | `pc.assistants.create()` (and legacy `create_assistant()`), `pc.assistants.list_operations()` and `list_operations_page()` |
 
 A value that isn't a string raises `PineconeTypeError` before sending, with a
 message such as `role must be a string, got int`. `10.x` raised
@@ -455,10 +456,11 @@ message such as `role must be a string, got int`. `10.x` raised
 catches `ValueError` around these calls misses the new class; catch
 `PineconeError`, which covers both.
 
-A blank `score_by` type, `list_models` filter, `error_mode`, or role binding value
-is still refused before sending, with `PineconeValueError`, and so is a dict
-`score_by` clause with no `type`. So is the `str()` of a `VectorType` member as a
-`list_models` filter, such as `"VectorType.DENSE"`, with the message
+A blank `score_by` type, `list_models` filter, `error_mode`, role binding value,
+assistant region, or operation filter is still refused before sending, with
+`PineconeValueError`, and so is a dict `score_by` clause with no `type`. So is
+the `str()` of a `VectorType` member as a `list_models` filter, such as
+`"VectorType.DENSE"`, with the message
 `vector_type got 'VectorType.DENSE', the str() of a VectorType member. Pass
 VectorType.DENSE or its value 'dense'.`
 
