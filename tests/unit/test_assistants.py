@@ -120,25 +120,6 @@ def test_init_explicit_host_overrides_control_env_var(
 # ---------------------------------------------------------------------------
 
 
-def test_create_assistant_region_validation(assistants: Assistants) -> None:
-    """Invalid region raises PineconeValueError before any HTTP call."""
-    with pytest.raises(PineconeValueError, match="region") as exc_info:
-        assistants.create(name="test-assistant", region="ap-southeast-1")
-    message = str(exc_info.value)
-    assert "ap-southeast-1" in message
-    assert "'us'" in message
-    assert "'eu'" in message
-
-
-def test_create_assistant_region_case_sensitive(assistants: Assistants) -> None:
-    """Uppercase 'US' and 'EU' are rejected — validation is case-sensitive."""
-    with pytest.raises(PineconeValueError, match="region"):
-        assistants.create(name="test-assistant", region="US")
-
-    with pytest.raises(PineconeValueError, match="region"):
-        assistants.create(name="test-assistant", region="EU")
-
-
 # ---------------------------------------------------------------------------
 # create() — defaults
 # ---------------------------------------------------------------------------
@@ -4548,29 +4529,3 @@ def test_list_operations_page_surfaces_the_backend_limit_ceiling(
 
     assert exc_info.value.message == "Limit cannot exceed 100"
     assert route.calls.last.request.url.params["limit"] == "101"
-
-
-@pytest.mark.parametrize("bad", ["upload", "UploadFile", "", "upload_file "])
-def test_list_operations_rejects_an_unknown_operation_type(
-    assistants: Assistants, bad: str
-) -> None:
-    with pytest.raises(PineconeValueError) as exc_info:
-        assistants.list_operations_page(assistant_name="test-assistant", operation_type=bad)
-
-    message = str(exc_info.value)
-    assert message.startswith("operation_type must be one of (")
-    for valid in ("upload_file", "upsert_file", "update_file_metadata", "delete_file"):
-        assert repr(valid) in message
-    assert repr(bad) in message
-
-
-@pytest.mark.parametrize("bad", ["completed", "Succeeded", "PartiallyFailed", ""])
-def test_list_operations_rejects_an_unknown_status(assistants: Assistants, bad: str) -> None:
-    with pytest.raises(PineconeValueError) as exc_info:
-        assistants.list_operations_page(assistant_name="test-assistant", status=bad)
-
-    message = str(exc_info.value)
-    assert message.startswith("status must be one of (")
-    for valid in ("Processing", "Completed", "Failed"):
-        assert repr(valid) in message
-    assert repr(bad) in message

@@ -89,18 +89,6 @@ def test_assistants_return_annotation_parity(method_name: str) -> None:
     )
 
 
-async def test_invalid_region_error_parity(
-    sync_assistants: Assistants, async_assistants: AsyncAssistants
-) -> None:
-    with pytest.raises(PineconeValueError) as sync_exc:
-        sync_assistants.create(name="test-assistant", region="ap-southeast-1")
-    with pytest.raises(PineconeValueError) as async_exc:
-        await async_assistants.create(name="test-assistant", region="ap-southeast-1")
-
-    assert type(sync_exc.value) is type(async_exc.value)
-    assert str(sync_exc.value) == str(async_exc.value)
-
-
 @pytest.mark.parametrize("method_name", ["create", "delete", "describe", "update"])
 async def test_missing_name_error_parity(
     method_name: str, sync_assistants: Assistants, async_assistants: AsyncAssistants

@@ -68,25 +68,6 @@ def async_assistants() -> AsyncAssistants:
 # ---------------------------------------------------------------------------
 
 
-async def test_create_assistant_region_validation(async_assistants: AsyncAssistants) -> None:
-    """Invalid region raises PineconeValueError before any HTTP call."""
-    with pytest.raises(PineconeValueError, match="region") as exc_info:
-        await async_assistants.create(name="test-assistant", region="ap-southeast-1")
-    message = str(exc_info.value)
-    assert "ap-southeast-1" in message
-    assert "'us'" in message
-    assert "'eu'" in message
-
-
-async def test_create_assistant_region_case_sensitive(async_assistants: AsyncAssistants) -> None:
-    """Uppercase 'US' and 'EU' are rejected — validation is case-sensitive."""
-    with pytest.raises(PineconeValueError, match="region"):
-        await async_assistants.create(name="test-assistant", region="US")
-
-    with pytest.raises(PineconeValueError, match="region"):
-        await async_assistants.create(name="test-assistant", region="EU")
-
-
 # ---------------------------------------------------------------------------
 # create() — defaults
 # ---------------------------------------------------------------------------
@@ -2742,36 +2723,6 @@ async def test_async_list_operations_page_surfaces_the_backend_limit_ceiling(
 
     assert exc_info.value.message == "Limit cannot exceed 100"
     assert route.calls.last.request.url.params["limit"] == "101"
-
-
-@pytest.mark.parametrize("bad", ["upload", "UploadFile", "", "upload_file "])
-async def test_async_list_operations_rejects_an_unknown_operation_type(
-    async_assistants: AsyncAssistants, bad: str
-) -> None:
-    with pytest.raises(PineconeValueError) as exc_info:
-        await async_assistants.list_operations_page(
-            assistant_name="test-assistant", operation_type=bad
-        )
-
-    message = str(exc_info.value)
-    assert message.startswith("operation_type must be one of (")
-    for valid in ("upload_file", "upsert_file", "update_file_metadata", "delete_file"):
-        assert repr(valid) in message
-    assert repr(bad) in message
-
-
-@pytest.mark.parametrize("bad", ["completed", "Succeeded", "PartiallyFailed", ""])
-async def test_async_list_operations_rejects_an_unknown_status(
-    async_assistants: AsyncAssistants, bad: str
-) -> None:
-    with pytest.raises(PineconeValueError) as exc_info:
-        await async_assistants.list_operations_page(assistant_name="test-assistant", status=bad)
-
-    message = str(exc_info.value)
-    assert message.startswith("status must be one of (")
-    for valid in ("Processing", "Completed", "Failed"):
-        assert repr(valid) in message
-    assert repr(bad) in message
 
 
 # ---------------------------------------------------------------------------

@@ -163,7 +163,9 @@ class AsyncDocuments:
                 a missing, empty, non-string, non-ASCII, overlong, or duplicate
                 ``_id``; the message names the offending document's position.
                 Also raised if ``timeout`` is zero, negative or NaN.
-            :exc:`PineconeTypeError`: If ``timeout`` is not a number.
+            :exc:`PineconeTypeError`: If ``timeout`` is not a number or
+                ``documents`` is not a list, such as a lone
+                :class:`~pinecone.models.documents.document.DocumentRecord`.
             :exc:`ApiError`: If a document lacks a field its schema requires
                 (400).
             :exc:`~pinecone.errors.exceptions.PayloadTooLargeError`: If one
@@ -300,7 +302,9 @@ class AsyncDocuments:
                 Also raised if ``timeout`` is zero, negative or NaN, or
                 ``total_timeout`` is zero or negative. A bad ``timeout`` raises
                 before any batch is sent.
-            :exc:`PineconeTypeError`: If ``timeout`` is not a number.
+            :exc:`PineconeTypeError`: If ``timeout`` is not a number or
+                ``documents`` is not a list, such as a lone
+                :class:`~pinecone.models.documents.document.DocumentRecord`.
 
         Examples:
             On an index whose schema declares ``embedding`` as a
@@ -734,7 +738,9 @@ class AsyncDocuments:
                 ``.to_dict()`` on a filter-builder
                 :class:`~pinecone.utils.filter_builder.Condition`), or
                 ``ids`` is a bare ``str`` rather than a list.
-                Also raised if ``timeout`` is not a number.
+                Also raised if ``timeout`` is not a number or ``documents`` is
+                not a list, such as a lone
+                :class:`~pinecone.models.documents.document.UpdateDocumentRecord`.
             :exc:`NotFoundError`: If ``namespace`` does not exist in the index.
 
         Examples:

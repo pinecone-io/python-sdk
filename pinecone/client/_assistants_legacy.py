@@ -238,7 +238,7 @@ class AssistantsLegacyNamespaceMixin:
                 to all responses.
             metadata: Optional metadata dictionary. When omitted, the
                 assistant is created without metadata.
-            region: Region to deploy the assistant in. Must be ``"us"``
+            region: Region to deploy the assistant in, such as ``"us"``
                 or ``"eu"``. Defaults to ``"us"``.
             timeout: Seconds to wait for the assistant to become ready.
                 Use ``None`` (default) to poll indefinitely, ``-1`` to
@@ -250,8 +250,9 @@ class AssistantsLegacyNamespaceMixin:
             :class:`AssistantModel` describing the created assistant.
 
         Raises:
-            :exc:`PineconeValueError`: If *region* is not ``"us"`` or
-                ``"eu"``.
+            :exc:`PineconeTypeError`: If *region* is not a ``str``.
+            :exc:`PineconeValueError`: If *region* is blank. A region this
+                SDK does not list is sent as given, and the server decides.
             :exc:`PineconeTimeoutError`: If the assistant does not become
                 ready before *timeout*.
 

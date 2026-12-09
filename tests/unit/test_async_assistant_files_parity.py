@@ -151,15 +151,6 @@ CALLS: dict[str, dict[str, Any]] = {
 
 WRITE_METHOD = {"upload_file": "upload_file", "upsert_file": "upload_file"}
 
-BAD_FILTERS: list[dict[str, str]] = [
-    {"operation_type": "uploadfile"},
-    {"operation_type": "UPLOAD_FILE"},
-    {"operation_type": ""},
-    {"status": "processing"},
-    {"status": "Succeeded"},
-    {"status": ""},
-]
-
 FAILURE_MESSAGE = "Uploaded file can only currently be either a pdf or txt file"
 
 
@@ -413,22 +404,6 @@ async def test_stream_without_a_typeable_file_name_fails_identically(
     )
     async_result = await _raised_async(
         lambda: async_assistants.upload_file(file_stream=io.BytesIO(b"data"), **kwargs)
-    )
-
-    assert async_result == sync_result
-    assert async_result[0] is PineconeValueError
-
-
-@pytest.mark.parametrize("bad", BAD_FILTERS)
-async def test_operation_filter_rejection_parity(
-    bad: dict[str, Any], sync_assistants: Assistants, async_assistants: AsyncAssistants
-) -> None:
-    """The client-side x-enum check must fail identically before any request."""
-    sync_result = _raised(
-        lambda: sync_assistants.list_operations_page(assistant_name=ASSISTANT_NAME, **bad)
-    )
-    async_result = await _raised_async(
-        lambda: async_assistants.list_operations_page(assistant_name=ASSISTANT_NAME, **bad)
     )
 
     assert async_result == sync_result

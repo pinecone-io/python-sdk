@@ -3,8 +3,7 @@
 From 11.0, `ApiError` and its subclasses carry the API's error object as flat
 attributes: `code`, `reason` and `details`, next to `message`, `status_code`,
 `request_id`, `headers` and `body`. The API sends `reason` and `details` for some
-errors: control-plane errors carry them on API version 2026-10 and later, and index
-data-plane errors on any API version.
+errors, on the control plane and the index data plane.
 
 The snippets run in order against one client:
 
@@ -16,10 +15,10 @@ pc = Pinecone(api_key="your-api-key")
 
 ## `reason` is the server's reason, not the HTTP phrase
 
-In 10.x, `exc.reason` held the HTTP reason phrase, such as `"Bad Request"`. From
-11.0 it holds the server's `error.reason`, such as `"TOO_MANY_DOCUMENTS"`, and is
-`None` when the server sends none, as on every control-plane error at API version
-2026-07. If you logged the phrase, build it from the status code:
+Over REST, 10.x put the HTTP reason phrase in `exc.reason`, such as `"Bad Request"`;
+over gRPC it was always `None`. From 11.0 it holds the server's `error.reason`, such
+as `"TOO_MANY_DOCUMENTS"`, and is `None` when the server sends none. If you logged
+the phrase, build it from the status code:
 
 ```python
 import http
@@ -29,7 +28,10 @@ from pinecone import ApiError
 try:
     pc.indexes.describe("movie-recommendations")
 except ApiError as exc:
-    print(http.HTTPStatus(exc.status_code).phrase)  # "Not Found", what 10.x put in exc.reason
+    try:
+        print(http.HTTPStatus(exc.status_code).phrase)  # "Not Found", what 10.x put in exc.reason
+    except ValueError:
+        print("")  # a status Python doesn't name, such as 499
     print(exc.reason)  # None, or the server's reason, such as "TOO_MANY_DOCUMENTS"
 ```
 
@@ -60,9 +62,11 @@ except ApiError as exc:
 
 `exc.details` is the dict of machine-readable facts that goes with `reason`, or
 `None`. It holds only a JSON object; a `details` value of another shape, such as a
-list or a string, reads `None` and stays in `exc.body["error"]["details"]`. `exc.typed_details` returns an `ErrorDetails`, which reads the documented
+list or a string, reads `None` and stays in `exc.body` (under
+`["error"]["details"]` for a control-plane error). `exc.typed_details` returns an `ErrorDetails`, which reads the documented
 keys as typed attributes; a key that is missing or of the wrong type reads `None`,
-except that an integer attribute also reads a string of decimal digits.
+except that an integer attribute also reads a whole-number float or a string of
+decimal digits.
 `ErrorReason` names the reasons the API documents, such as
 `NAMESPACE_TARGETED_BY_ALIAS`, except those of the namespace-alias endpoints; its
 members are strings, so they compare equal to `exc.reason`. Compare `exc.reason`
@@ -88,7 +92,8 @@ Index data-plane errors over REST arrive as a `google.rpc.Status` body: an integ
 From 11.0, `code` is the gRPC name of that integer, such as `"ALREADY_EXISTS"` for
 `6`, as it is over gRPC, and `reason` and `details` come from the first
 `google.rpc.ErrorInfo` in `details`. A number gRPC doesn't define reads as
-`"UNKNOWN"` and stays in `body["code"]`. A `FAILED_PRECONDITION`
+the body's `status` string when it has one, otherwise `"UNKNOWN"`, and stays in
+`body["code"]`. A `FAILED_PRECONDITION`
 status (`9`) arrives as HTTP 412 from the documents API (`index.documents`), which
 already raised `FailedPreconditionError` in 10.x, and as HTTP 400 from every other
 REST endpoint. The 400 now raises `FailedPreconditionError` with `status_code` 400,
@@ -129,7 +134,8 @@ does a handler that catches `ApiError` before `PineconeError` and relies on thes
 gRPC statuses skipping it.
 
 The gRPC channel still retries `UNAVAILABLE`, `RESOURCE_EXHAUSTED` and `ABORTED`
-before raising. In bulk results, `BatchError.retryable` stays `True` for
+before raising, except a status whose reason is `MONTHLY_LIMIT_EXCEEDED`, which
+raises at once. In bulk results, `BatchError.retryable` stays `True` for
 `ABORTED`, `CANCELLED` and `DATA_LOSS`, as in 10.x. It is now `False` for
 `FAILED_PRECONDITION`, `OUT_OF_RANGE` and `UNIMPLEMENTED`, which 10.x marked
 retryable: resending the same batch does not fix them. Over REST, a data-plane
@@ -138,7 +144,7 @@ retryable: resending the same batch does not fix them. Over REST, a data-plane
 
 | 10.x | 11.0 |
 |------|------|
-| `exc.reason` (HTTP phrase) | `http.HTTPStatus(exc.status_code).phrase` |
+| `exc.reason` (HTTP phrase) | `http.HTTPStatus(exc.status_code).phrase`, which raises `ValueError` for a status such as 499 |
 | `exc.error_code` | `exc.code`; `exc.error_code` still works |
 | no equivalent | `exc.reason`, `exc.details`, `exc.typed_details` (an `ErrorDetails`) |
 | `repr(exc)` shows `error_code=` | shows `code=`, and `reason=` and `details=` when set |
