@@ -259,6 +259,15 @@ def _refuse_sets(value: Any, path: str) -> None:
             )
 
 
+def _check_documents(documents: object) -> None:
+    """Reject a ``documents`` that is a lone document, a mapping, a string, or not iterable."""
+    if isinstance(documents, (str, bytes, Mapping)) or not isinstance(documents, Iterable):
+        raise PineconeTypeError(
+            f"documents must be a list of documents, got {type(documents).__name__}; "
+            "wrap a single document in a list, as in documents=[document]"
+        )
+
+
 def _encode_document_namespace(namespace: str) -> str:
     """Validate a documents-operation namespace and URL-encode it as a path segment.
 
@@ -300,7 +309,10 @@ def _validate_documents(
         :exc:`PineconeValueError`: If the list is empty or over *max_documents*,
             or any document violates the ``_id`` contract — the message names
             the position of the offending document.
+        :exc:`PineconeTypeError`: If *documents* is a lone document, a
+            mapping, a string, or not iterable.
     """
+    _check_documents(documents)
     docs = list(documents)
     if not docs:
         raise ValidationError("documents must be a non-empty list")
@@ -360,7 +372,10 @@ def _validate_update_documents(
         :exc:`PineconeValueError`: If the list is empty or over 1000 entries,
             or any patch is malformed — the message names the position of the
             offending patch.
+        :exc:`PineconeTypeError`: If *documents* is a lone patch, a mapping,
+            a string, or not iterable.
     """
+    _check_documents(documents)
     docs = list(documents)
     if not docs:
         raise ValidationError("documents must be a non-empty list")

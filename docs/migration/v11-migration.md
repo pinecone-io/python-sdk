@@ -609,6 +609,11 @@ NaN or infinite `backoff_factor` or `max_wait`, or a status code outside 100-599
 raises `PineconeValueError`. `10.x` accepted them and later failed the first request
 with a bare `RuntimeError`, `TypeError` or `ValueError`, or used them silently.
 
+**Passing a single document.** `documents.upsert`, `documents.batch_upsert` and
+`documents.update` raise `PineconeTypeError` when given a lone document, a dict,
+a string or bytes as `documents=`. Wrap a single document as
+`documents=[document]`.
+
 **Per-call `timeout=` on REST.** A REST call now checks its `timeout=` before
 sending anything. A string or another value that isn't a real number raises
 `PineconeTypeError`. Zero, `False`, a negative number, or NaN raises
