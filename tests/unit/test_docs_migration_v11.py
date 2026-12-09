@@ -127,6 +127,15 @@ NOT_FOUND = {
     "error": {"code": "NOT_FOUND", "message": "Index 'retired-index' not found."},
     "status": 404,
 }
+MODEL = {
+    "model": "llama-text-embed-v2",
+    "short_description": "A dense text embedding model.",
+    "type": "embed",
+    "vector_type": "dense",
+    "supported_parameters": [],
+    "modalities": ["text"],
+    "supported_on": ["standalone_inference", "integrated_index", "document_index"],
+}
 CONFLICTS_BEFORE_SUCCESS = 2
 GRPC_TIMEOUT_ARG = 5
 
@@ -212,8 +221,8 @@ class _ConfigureSupportTickets:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
-        auto = body.get("read_capacity", {}).get("dedicated", {}).get("auto", {})
-        if auto.get("max_replicas") == 6 and self.conflicts < CONFLICTS_BEFORE_SUCCESS:
+        manual = body.get("read_capacity", {}).get("dedicated", {}).get("manual", {})
+        if manual.get("replicas") == 2 and self.conflicts < CONFLICTS_BEFORE_SUCCESS:
             self.conflicts += 1
             return httpx.Response(409, json=ABORTED)
         return httpx.Response(200, json=AUTOSCALED)
@@ -292,6 +301,9 @@ def stubs(grpc_channel: MagicMock, monkeypatch: pytest.MonkeyPatch) -> Iterator[
         )
         router.get(f"{CONTROL}/admin/organizations/org-abc123").mock(
             return_value=httpx.Response(200, json=ORGANIZATION)
+        )
+        router.get(f"{CONTROL}/models/llama-text-embed-v2").mock(
+            return_value=httpx.Response(200, json=MODEL)
         )
         router.route(url__startswith=DATA).mock(side_effect=_data_plane)
         yield router
@@ -422,6 +434,13 @@ def test_the_paging_loop_stops_on_an_empty_next_token(stubs: respx.MockRouter) -
     _run_page(namespace)
     assert namespace["namespace_names"] == ["products"]
     assert namespace["token"] is None
+
+
+def test_the_deprecated_modality_and_modalities_agree(stubs: respx.MockRouter) -> None:
+    namespace: dict[str, Any] = {}
+    _run_page(namespace)
+    assert namespace["info"].modality == "text"
+    assert namespace["accepts_text"] is True
 
 
 def test_an_unknown_api_key_role_stays_a_string(stubs: respx.MockRouter) -> None:

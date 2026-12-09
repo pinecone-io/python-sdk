@@ -1,10 +1,5 @@
 # Migrating to V11 and the 2026-10 Pinecone API
 
-<!-- Each "TODO(doc-mig):" line marks a change from a pull request that has not
-merged into releases/2026-10 yet. Replace it with its entry when the pull request
-lands, and add the entry's snippets to tests/unit/test_docs_migration_v11.py's
-stubs. No TODO(doc-mig) line may reach a release. -->
-
 `11.0.0` moves the SDK to Pinecone API version `2026-10`. The API adds replica
 autoscaling for dedicated read capacity and namespace aliases, and it reports the
 indexes, collections, backups, backup schedules, and restore jobs that use features
@@ -18,65 +13,113 @@ its create and configure calls with `Dedicated` read capacity rejected by the
 server. Stay on `10.x` if you need `2026-07`.
 
 Most code runs unchanged: `11.0.0` removes no public name or parameter. The code
-that breaks follows a few patterns:
+that breaks follows these patterns. Each links to its section.
 
 - Reading `read_capacity.dedicated.manual.replicas` on an index that autoscales.
-  `manual` is `None` there, so the read raises `AttributeError`.
+  `manual` is `None` there, so the read raises `AttributeError`. See
+  [Describing an autoscaled index](#v11-autoscaled-index).
 - Treating `ListNamespacesResponse.total_count` as always a number. It is `None`
-  when the server doesn't report a count.
+  when the server doesn't report a count. See
+  [A namespace listing may not report a count](#v11-namespace-count).
 - Passing a `Decimal`, `bytes`, or `timedelta` value to `documents.update` or in a
-  documents `filter`, or a NaN or infinite float in any REST request body. These raise
-  before the request is sent.
+  documents `filter`, a `set` to `documents.update`, or a NaN or infinite float in
+  a REST request body other than index create, configure, and
+  `create_index_from_backup`. These raise before the request is sent. See
+  [More requests are checked before they're sent](#v11-client-side-checks).
 - Passing an `embed` key to `create_for_model` that the server doesn't accept,
-  such as `processing_location` or `"dimension": 0`. `10.x` dropped such keys;
-  `11.0.0` sends them, and the server rejects them with an `ApiError` (400 or 422).
+  such as `"dimension": 0`. `10.x` dropped keys it didn't know; `11.0.0` sends
+  them, and the server rejects the ones it doesn't accept with an `ApiError`. See
+  [`create_for_model` sends every `embed` key](#v11-create-for-model-embed).
 - Catching `PineconeValueError` for a `deletion_protection`, `deployment_type`,
   legacy `metric` or `vector_type`, or API key role the SDK didn't know. `11.0.0`
   sends the value as written, so the server's refusal raises `ApiError` instead.
+  The same holds for a `score_by` clause `type`, a `list_models` filter, an import
+  `error_mode`, and a role binding value. See
+  [Values this SDK doesn't list are sent](#v11-open-values).
+- Catching `ValueError` for one of those values that isn't a string, or
+  `AttributeError` for an import `error_mode` that isn't one. It now raises
+  `PineconeTypeError`. See [Values this SDK doesn't list are sent](#v11-open-values).
 - Calling `configure(schema=...)` with a `semantic_text` field under a name the
   index's field doesn't have. It now raises `PineconeValueError` before sending;
-  `10.x` let the server rename the field.
+  `10.x` let the server rename the field. See
+  [More requests are checked before they're sent](#v11-client-side-checks).
 - Catching `PineconeTypeError` for a request body nested more than 254 levels
-  deep. It now raises `PineconeValueError`.
+  deep. It now raises `PineconeValueError`. See
+  [More requests are checked before they're sent](#v11-client-side-checks).
 - Filtering documents with `$eq` on a `datetime` that a `10.x` update stored. A
   UTC `datetime` is now written with `+00:00` where `10.x` wrote `Z`, so the
-  filter stops matching.
+  filter stops matching. See
+  [More requests are checked before they're sent](#v11-client-side-checks).
 - Catching `ResponseParsingError` when describing an index whose read capacity
   mode or `deployment_type` this SDK doesn't know. Describe now succeeds with
   `read_capacity` or `deployment` set to `None`, so reading through it, as in
-  `.read_capacity.mode`, raises `AttributeError`.
+  `.read_capacity.mode`, raises `AttributeError`. See
+  [Values this SDK version doesn't know read as `None`](#v11-unknown-values).
 - Catching `ForbiddenError` when a read capacity change collides with one still
-  being applied. That collision now raises `ConflictError`.
+  being applied. That collision now raises `ConflictError`. See
+  [A read capacity change during another raises `ConflictError`](#v11-server-errors).
 - Reading `ApiError.reason` for the HTTP reason phrase, such as `"Not Found"`. It
-  now holds the server's reason, and is `None` when the server sends none.
+  now holds the server's reason, and is `None` when the server sends none. See
+  [`ApiError.reason` is the server's reason](#v11-error-reason).
 - Telling gRPC errors apart by class. Over gRPC, `ABORTED`, `FAILED_PRECONDITION`,
   `RESOURCE_EXHAUSTED`, and other statuses now raise the class REST raises, such
   as `ConflictError` or `FailedPreconditionError`, where `10.x` raised a bare
   `PineconeError` or a plain `ApiError`. `except PineconeError` and
   `except ApiError` still catch them, but a handler that catches `ApiError` first,
-  or a `type(e) is PineconeError` check, takes a different branch.
+  or a `type(e) is PineconeError` check, takes a different branch. See
+  [gRPC errors raise the same classes as REST](#v11-grpc-error-classes).
 - Checking for an exact built-in `ValueError`, `TypeError`, or `RuntimeError`, or
   catching `PineconeError` before one. Argument and state errors such as an
   unexpected keyword argument now raise `PineconeValueError`, `PineconeTypeError`,
-  or `PineconeRuntimeError`, which `except PineconeError` catches.
+  or `PineconeRuntimeError`, which `except PineconeError` catches. See
+  [Argument and state errors raise Pinecone classes](#v11-pinecone-error-classes).
 - Retrying failed bulk batches by `BatchError.retryable`. It is now `False` for
-  gRPC `FAILED_PRECONDITION`, `OUT_OF_RANGE`, and `UNIMPLEMENTED`, and `True` for
-  a REST `ABORTED` or `CANCELLED`.
+  gRPC `FAILED_PRECONDITION`, `OUT_OF_RANGE`, and `UNIMPLEMENTED`, and for a 429
+  whose reason is `MONTHLY_LIMIT_EXCEEDED`. It is now `True` for a REST `ABORTED`
+  or `CANCELLED`. See [gRPC errors raise the same classes as REST](#v11-grpc-error-classes)
+  and [A spent monthly quota isn't retried](#v11-monthly-limit).
+- Checking `has_errors` after a batched upsert given a bad `timeout=`. The call
+  now raises before sending anything. See
+  [More requests are checked before they're sent](#v11-client-side-checks).
+- Relying on `None` metadata values being dropped over gRPC. The server now
+  rejects them. See [`None` in gRPC metadata is rejected](#v11-grpc-none-metadata).
+- Relying on `admin.projects.exists()` returning `True` when the lookup fails. It
+  now raises. See [`admin.projects.exists()` raises instead of guessing](#v11-projects-exists).
 - Matching the message `"OAuth token request failed"`, or checking for a bare
   `ApiError`, when `Admin(...)` fails to get a token. It now raises the status
   class, such as `UnauthorizedError`, `ForbiddenError`, or `ServiceError`, with
   the server's message.
 - Using a client after `close()` or after its `with` block ends, or catching
-  `RuntimeError` from such a call. It now raises `PineconeError`.
+  `RuntimeError` from such a call. It now raises `PineconeError`. See
+  [A closed client stays closed](#v11-closed-clients).
 - Setting a short `Pinecone(timeout=...)` and using `pc.index(..., grpc=True)`. The
-  gRPC index now uses that timeout.
+  gRPC index now uses that timeout. See
+  [A gRPC index takes the client's settings](#v11-grpc-settings).
+- Counting on `start_import` to retry a read timeout, a dropped connection, or a
+  408, 500, 502, or 504. Those now raise on the first attempt, because the request
+  may have reached the server. See
+  [`start_import` isn't retried once the request may have arrived](#v11-start-import-retry).
+- Calling `admin.projects.delete_with_cleanup()` on a project that holds an index
+  `2026-10` can't describe. It now deletes that index too, or raises
+  `ForbiddenError` when the index has deletion protection on. See
+  [`admin.projects.delete_with_cleanup()` deletes what lists leave out](#v11-delete-with-cleanup).
+- Other calls raise where they returned, or raise a different class: a failed
+  index during the readiness wait, a `RetryConfig` with a bad value, a gRPC error
+  status on a 2xx response, an infinite timeout with `grpc=True`, and more.
+  [Behavior changes](#v11-behavior-changes) lists every one.
 
-Most entries under [Behavior changes](#v11-behavior-changes) change a result
-without an exception or a warning to point you to them. If you use dedicated read
-capacity, read [Describing an autoscaled index](#v11-autoscaled-index) and
-[Server errors follow 2026-10](#v11-server-errors) first. If you count or
-inventory indexes, collections, backups, backup schedules, or restore jobs, read
-[List calls can leave items out](#v11-list-omits-items).
+Many entries under [Behavior changes](#v11-behavior-changes) change a result, or
+the class of an exception, without a warning to point you to them. If you use
+dedicated read capacity, read [Describing an autoscaled index](#v11-autoscaled-index),
+[Shards moved out of the manual scaling block](#v11-shards-moved), and
+[A read capacity change during another raises `ConflictError`](#v11-server-errors)
+first. If you count or inventory indexes, collections, backups, backup schedules,
+or restore jobs, read [List calls can leave items out](#v11-list-omits-items),
+[Values this SDK version doesn't know read as `None`](#v11-unknown-values),
+[The last page of a list has a `None` token](#v11-last-page-token), and
+[A list with `limit` stops at the limit](#v11-paginator-limit). Before deleting a
+project, read
+[`admin.projects.delete_with_cleanup()` deletes what lists leave out](#v11-delete-with-cleanup).
 
 The snippets run in order against one client. `support-tickets` is a document
 index on dedicated read capacity that autoscales between one and three replicas.
@@ -84,9 +127,9 @@ index on dedicated read capacity that autoscales between one and three replicas.
 and one replica; its schema's dense vector field is `embedding`. `article-search`
 is an index created with the deprecated top-level `dimension=` and `metric=`,
 which the vector API (`query`, `upsert`) needs, so the gRPC snippets use it. In a
-before/after pair, the before block is code written for
-`10.x`, and a `# SomeError: ...` comment under a line shows what that line does in
-`11.0.0`.
+before/after pair, the before block is code written for `10.x`. A
+`# SomeError: ...` comment directly under a statement shows the exception that
+statement raises in `11.0.0`.
 
 ```python
 from pinecone import Pinecone
@@ -102,12 +145,14 @@ index = pc.index("product-search")
 pip install --upgrade "pinecone>=11,<12"
 ```
 
-Python 3.10 is still supported in `11.0.0`. A later major version will drop it.
-`pip install pinecone` still includes gRPC and asyncio support; there are no
-extras to add.
+Python 3.10 is still supported in `11.0.0`, and the runtime dependencies are
+unchanged.
 
 (v11-whats-new)=
-## What's new: replica autoscaling
+## What's new
+
+(v11-replica-autoscaling)=
+### Replica autoscaling
 
 Dedicated read capacity can now move its replica count between two bounds as read
 load changes. Set `"scaling": "Auto"` and an `auto` block with `min_replicas` and
@@ -135,25 +180,28 @@ Changing only `node_type` or `shards` keeps the current scaling, bounds included
 Switching to `"scaling": "Manual"` with a `manual` block turns autoscaling off.
 [Serverless indexes](../how-to/indexes/serverless.md) has the full how-to.
 
-Replica autoscaling is in private preview, available on request. For an
-organization without it, the SDK raises `ForbiddenError`.
+Replica autoscaling needs an organization enabled for it. For an organization
+that isn't, the request raises `ForbiddenError`.
 [Contact Pinecone support](https://support.pinecone.io) to request access.
 
-New in `11.0.0`, all additions:
+(v11-additions)=
+### Other additions
 
 - `ReadCapacityParams`, `ReadCapacityDedicatedParams`, `ReadCapacityManualScaling`,
   and `ReadCapacityAutoScaling` type the `read_capacity=` dict. `ScalingConfigAuto`
   is the response model for the bounds, and `ReadCapacityDedicatedConfig.shards`
   holds the shard count (see [Shards moved](#v11-shards-moved)).
-- `Usage.egress_bytes` on vector query, fetch, fetch-by-metadata, and list
-  responses, REST and gRPC:
-  the bytes the response was billed for, or `None` when the server doesn't report
-  it.
+- `egress_bytes` on the usage of vector query, fetch, fetch-by-metadata, and list
+  responses, REST and gRPC, of `documents.search` and `documents.fetch`, and of
+  `index.search`: the bytes the response was billed for, or `None` when the server
+  doesn't report it. `query_namespaces` totals it across the namespaces it queried. A page from `documents.list(...).pages()` carries its usage,
+  egress included, as `page.usage`.
 - Search results read by key. A `Document` from `documents.search` or
   `documents.fetch` supports `doc["title"]` and `"title" in doc` next to
   `doc.title`. Reading a field the document doesn't carry raises an
   `AttributeError` or `KeyError` that names the fields it has and, for a search
-  match, says to add the field to `include_fields`.
+  match, points to `include_fields`. When the name looks like a typo of a field
+  it has, the error suggests that field instead.
 
   ```python
   from pinecone import DenseVectorQuery
@@ -168,19 +216,22 @@ New in `11.0.0`, all additions:
   print(match["title"], "title" in match)  # Trail runner True
   ```
 
-- A search match converts to a record without `_score`, which the server rejected
-  as invalid. `DocumentRecord(match.to_dict())` can be upserted when the match
-  carries every field the schema requires.
-- A batched vector upsert (`upsert` with `batch_size`, and `upsert_from_dataframe`)
-  halves a batch the server rejects as over its request size limit and resends each
-  half, on REST and gRPC, as `documents.batch_upsert` does for a 413. Those vectors
-  now upsert instead of being reported as failed.
+- `DocumentRecord(match.to_dict())` drops `_score`, so `index.documents.upsert`
+  accepts the record when the match carries every field the schema requires.
+- A batched upsert halves a batch the server rejects as over its request size
+  limit and resends each half: vector `upsert` with `batch_size` and
+  `upsert_from_dataframe`, sync, async, and gRPC, and `documents.batch_upsert` on
+  an index with integrated embedding. Those records now upsert instead of being
+  reported as failed.
+- `SemanticTextField.dimension` reports the width of a legacy integrated index's
+  dense model, such as `1024`, and is `None` for a sparse model or when the index
+  doesn't report one.
 - Every SDK exception can be pickled, so an `ApiError` raised in a
   `ProcessPoolExecutor` worker reaches the parent instead of breaking the pool.
-- Over gRPC, `PineconeConnectionError.__cause__` holds a builtin `ConnectionError`
-  naming the transport error underneath, such as a refused connection, and
-  `grpc_status` is `"UNAVAILABLE"`. Over REST, `__cause__` is the httpx transport
-  error, as before.
+- `PineconeConnectionError.grpc_status` is `"UNAVAILABLE"` over gRPC and `None`
+  over REST. Over gRPC, when a transport error lies underneath, `__cause__` holds a
+  builtin `ConnectionError` naming it, such as a refused connection. Over REST,
+  `__cause__` is the httpx transport error, as before.
 - An integer larger than 2\*\*53 in magnitude in a document upsert or update
   emits a `UserWarning`. Pinecone stores document numbers as 64-bit floats, so such
   a value comes back rounded. Store it as a string to keep it exact.
@@ -198,10 +249,6 @@ New in `11.0.0`, all additions:
   )
   ```
 
-- `documents.batch_upsert` splits a batch that an index with integrated embedding
-  rejects with "request size exceeds the maximum limit", as it already did for
-  `PayloadTooLargeError`. Those documents now upsert instead of being reported as failed.
-
 - API errors carry the server's error object as `code`, `reason`, and `details`.
   `code` is the new name for `error_code`, which still works. `typed_details` reads
   the documented `details` keys as an `ErrorDetails`, and `ErrorReason` names the
@@ -217,13 +264,9 @@ New in `11.0.0`, all additions:
 
 - `pc.indexes.list_incompatible()` and `pc.collections.list_incompatible()`, sync
   and async, return the indexes and collections `2026-10` can't describe, as a
-  plain list, without a warning. Every list result of indexes, collections,
-  backups, restore jobs, backup schedules, and schedule history has an
-  `incompatible` attribute, an empty list when nothing was left out. The first
-  list response of each type that leaves something out emits one
-  `IncompatibleResourceWarning`. See [List calls can leave items
-  out](#v11-list-omits-items) and [Resources this API version can't
-  describe](incompatible-resources.md).
+  plain list, without a warning. List results also gain an `incompatible`
+  attribute. See [List calls can leave items out](#v11-list-omits-items) and
+  [Resources this API version can't describe](incompatible-resources.md).
 - `ImportModel.validation_result`, from `describe_import` and `list_imports`,
   counts the records that passed and failed validation in `import_successes` and
   `import_errors`. It is `None` until validation has run.
@@ -234,10 +277,17 @@ New in `11.0.0`, all additions:
   at an alias, load new data into another namespace, then move every reader to it with one
   `update` call. See [Serve reads from a stable
   name](../how-to/vectors/namespaces.md#serve-reads-from-a-stable-name-with-namespace-aliases).
-
-TODO(doc-mig): `ModelInfo.modalities` and `supported_on`, `list_models(modality=...)`,
-`APIKeyModel.created_at`, `UserModel.accounts`, `egress_bytes` on document and search
-usage, `Page.usage`, and `create_index_from_backup(deployment=...)`.
+- `ModelInfo.modalities` lists the kinds of input a model accepts, such as
+  `["text"]`, and `ModelInfo.supported_on` lists where it can be used, from
+  `"standalone_inference"`, `"integrated_index"`, and `"document_index"`. Each is
+  `None` when the server doesn't report it.
+  `pc.inference.list_models(modality="text")` keeps only the models that accept
+  that input. See [`ModelInfo.modality` is deprecated](#v11-modality-deprecated).
+- `create_index_from_backup(deployment=...)`, sync and async, restores into
+  another region of the backup's cloud, in the shape `indexes.create` takes. Left
+  out, the index is restored where the backup was taken.
+- `APIKeyModel.created_at`, and `UserModel.accounts`: one `UserAccount` per way the
+  user can log in, of type `"sso"` or `"personal"`.
 
 (v11-behavior-changes)=
 ## Behavior changes
@@ -264,13 +314,15 @@ index_count = sum(1 for _ in pc.indexes.list())  # under 11.0.0 this count leave
 
 ```python
 indexes = pc.indexes.list()
-index_count = sum(1 for _ in indexes) + len(indexes.incompatible)
-print([entry.name for entry in indexes.incompatible])  # ['docs-v2']
+listed = sum(1 for _ in indexes)  # iterate first: incompatible fills in as pages are read
+index_count = listed + len(indexes.incompatible)
+print([entry.resource_id for entry in indexes.incompatible])  # ['docs-v2']
 ```
 
-Every list result has an `incompatible` attribute that names what the server left
-out, with the API versions that can describe each one. It is an empty list when
-nothing was left out. A paginator, such as the one `pc.indexes.list()` returns,
+The list results of indexes, collections, backups, backup schedules, schedule
+history, and restore jobs have an `incompatible` attribute that names what the
+server left out, with the API versions that can describe each one. It is an empty
+list when nothing was left out. A paginator, such as the one `pc.indexes.list()` returns,
 fills it in as you iterate. A single page, such as `pc.backups.list()`, carries
 its own entries, and they count toward `limit`, so a page can hold fewer items
 than `limit`, or none, while `pagination.next` still points to more.
@@ -281,7 +333,8 @@ The first list response of each resource type that leaves something out emits
 one `IncompatibleResourceWarning`, a `UserWarning`. Describing or configuring one
 of these resources raises `FailedPreconditionError` with reason
 `RESOURCE_INCOMPATIBLE_WITH_API_VERSION`. Deleting it works unless deletion
-protection is on, and `pc.indexes.exists()` returns `True` for it.
+protection is on, which this API version can't turn off, and
+`pc.indexes.exists()` returns `True` for it.
 
 ```python
 pc.indexes.describe("docs-v2")
@@ -295,10 +348,10 @@ bulk deletes, async, and turning the warning into an error.
 ### Describing an autoscaled index
 
 For an index that autoscales, `read_capacity.dedicated.manual` is `None`, and the
-bounds are in `read_capacity.dedicated.auto`. Under `10.x` (`2026-07`), the same
-index was reported as manually scaled, with the live replica count in
-`manual.replicas`. That includes an index switched to autoscaling from the console
-or another SDK, so code you didn't change can meet one.
+bounds are in `read_capacity.dedicated.auto`. `10.x` had no `auto` block, so code
+written for it reads `manual.replicas` without checking. An index switched to
+autoscaling from the console or another SDK is reported this way too, so code you
+didn't change can meet one.
 
 **Before: `10.x`**
 
@@ -322,7 +375,8 @@ elif rc.dedicated.auto is not None:
 Nothing warns: the read raises only when it meets an autoscaled index. Check
 `manual` for `None` before reading from it, and read the live replica count from
 `status.current_replicas`. A `scaling` value this SDK doesn't know is reported as
-given in `dedicated.scaling`, with both `manual` and `auto` set to `None`.
+given in `dedicated.scaling`; `manual` and `auto` are `None` unless the server
+also sends one of those blocks.
 
 (v11-shards-moved)=
 ### Shards moved out of the manual scaling block
@@ -363,8 +417,9 @@ warning says so, so a block copied from an older describe response can't undo a
 shard change. On `configure`, a `manual` block that held only `shards` is dropped
 along with its `"scaling": "Manual"`, which keeps the index's current scaling.
 
-A `manual` block sent without `scaling` is now sent with `"scaling": "Manual"`.
-`10.x` sent it unchanged, and the server rejected it with a 400.
+A `manual` block sent without `scaling` or an `auto` block is now sent with
+`"scaling": "Manual"`, where `10.x` sent it unchanged. On an index that
+autoscales, such a block switches it to manual scaling, with no warning.
 
 On describe, `dedicated.shards` holds the count. `manual.shards` still reads the
 same number for a manually scaled index, with no warning. An autoscaled index has
@@ -377,25 +432,53 @@ print(rc.dedicated.shards)  # 2
 print(rc.dedicated.manual.shards)  # 2, deprecated
 ```
 
-(v11-open-score-by-type)=
-### A `score_by` clause type this SDK doesn't list is sent
+(v11-open-values)=
+### Values this SDK doesn't list are sent
 
-The `type` of a dict `score_by` clause in `index.documents.search()` is no longer
-checked against the clause types this SDK knows, since Pinecone can add clause
-types without a new API version. `10.x` raised `PineconeValueError` for an
-unknown type and sent nothing; `11.0.0` sends the clause as given, and the server
-accepts it or answers with an `ApiError`. A clause with no `type`, or a blank one,
-is still refused before sending with `PineconeValueError`, and a `type` that is not
-a string raises `PineconeTypeError`.
+`11.0.0` no longer checks the values below against a fixed list.
+`10.x` raised `PineconeValueError` for a value outside its list and sent nothing.
+`11.0.0` sends the value as written, and the server accepts it or answers with an
+`ApiError`, so a value newer than this SDK goes through.
+
+| Value | Call |
+|---|---|
+| `type` of a dict `score_by` clause | `index.documents.search()` |
+| `type` and `vector_type` filters | `pc.inference.list_models()` |
+| `deletion_protection`, `deployment_type`, legacy `metric` and `vector_type` | index create and configure calls |
+| API key role (a role missing from `APIKeyRole`) | `admin.api_keys` |
+| `error_mode`, sent lowercased | `start_import()` |
+| role, resource type, and principal type of a role binding | `admin.role_bindings`, and the bindings passed to `admin.invites.create()` and `admin.service_accounts.create()` |
+
+A value that isn't a string raises `PineconeTypeError` before sending, with a
+message such as `role must be a string, got int`. `10.x` raised
+`PineconeValueError` for it, or `AttributeError` for `error_mode`. Code that
+catches `ValueError` around these calls misses the new class; catch
+`PineconeError`, which covers both.
+
+A blank `score_by` type, `list_models` filter, `error_mode`, or role binding value
+is still refused before sending, with `PineconeValueError`, and so is a dict
+`score_by` clause with no `type`. So is the `str()` of a `VectorType` member as a
+`list_models` filter, such as `"VectorType.DENSE"`, with the message
+`vector_type got 'VectorType.DENSE', the str() of a VectorType member. Pass
+VectorType.DENSE or its value 'dense'.`
+
+```python
+from pinecone import ApiError
+
+try:
+    pc.indexes.configure("product-search", deletion_protection="on")
+except ApiError as e:  # 10.x: PineconeValueError, before any request
+    print(e.status_code)  # 400
+```
 
 (v11-deprecated-vector-fields)=
 ### Deprecated vector fields count integrated embedding
 
 On an index created with `create_for_model`, the deprecated `index.dimension`,
 `index.metric`, and `index.vector_type` now read the index's `semantic_text`
-field when it is the schema's only vector field, and `index.embed.dimension`
-reports the model's width. `10.x` raised `AttributeError` for all three and read
-`embed.dimension` as `None`. `docs` below is such an index, embedding its `body`
+field when it is the schema's only vector field, and `index.embed.dimension` and
+`index.embed.vector_type` report the model's width and `"dense"`. `10.x` raised
+`AttributeError` for all three and read both `embed` values as `None`. `docs` below is such an index, embedding its `body`
 field with `llama-text-embed-v2`.
 
 **Before: `10.x`**
@@ -424,11 +507,24 @@ reports one.
 (v11-modality-deprecated)=
 ### `ModelInfo.modality` is deprecated
 
-`2026-10` reports a list, `modalities`, instead of one `modality`.
+`2026-10` reports a list, `modalities`, instead of one `modality`. `modality`
+still reads one value, with no warning, taken from that list: `"text"` when the
+list includes it, otherwise its only entry, otherwise `None`. A model that
+accepts text and images reads `"text"`, so test the list for the input you send.
 
-TODO(doc-mig): what `modality` reads (`"text"` when `modalities` includes it,
-otherwise its only entry, otherwise `None`), that it emits no warning, and a
-before/after snippet.
+**Before: `10.x`**
+
+```python
+info = pc.inference.get_model(model="llama-text-embed-v2")
+accepts_text = info.modality == "text"
+```
+
+**After: `11.0.0`**
+
+```python
+info = pc.inference.get_model(model="llama-text-embed-v2")
+accepts_text = "text" in (info.modalities or [])
+```
 
 (v11-index-failed)=
 ### A failed index ends the readiness wait
@@ -436,9 +532,9 @@ before/after snippet.
 `pc.indexes.create()` and every other call that waits for an index to be ready
 raise `IndexTerminatedError` when the index reports state `Failed`, as they
 already did for `Terminating` and `Disabled`. `10.x` kept polling a failed index
-until the timeout ran out, and with no timeout it never returned. A state this SDK
-doesn't know still keeps the wait going. An index the server reports as `Disabled`
-but ready is returned as reported.
+until the timeout ran out and then raised `PineconeTimeoutError`; with no timeout it
+never returned. A state this SDK
+doesn't know still keeps the wait going.
 
 (v11-namespace-count)=
 ### A namespace listing may not report a count
@@ -466,27 +562,12 @@ else:
 
 Nothing raises, unless your code does arithmetic with the count.
 
-(v11-open-list-models)=
-### `list_models` filters this SDK doesn't list are sent
-
-The `type` and `vector_type` filters of `pc.inference.list_models()` are no
-longer checked against a fixed list, since Pinecone can add model types without a
-new API version. `10.x` raised `PineconeValueError` for a value outside its list
-and sent nothing; `11.0.0` sends it, and the server accepts it or answers with an
-`ApiError`. A blank value is still refused before sending, and so is the `str()`
-of a `VectorType` member, such as `"VectorType.DENSE"`, though its message now
-reads `vector_type got 'VectorType.DENSE', the str() of a VectorType member. Pass
-VectorType.DENSE or its value 'dense'.`
-
-A filter value that isn't a string raises `PineconeTypeError`
-(`type must be a string, got int`) where `10.x` raised `PineconeValueError`. Code
-that catches `ValueError` around the call misses the new class; catch
-`PineconeError`, which covers both.
-
 (v11-client-side-checks)=
 ### More requests are checked before they're sent
 
-These calls now raise without calling the API, where `10.x` sent the request.
+These calls now raise before calling the API. Some sent the request in `10.x`;
+the rest already failed before sending, with a different class or a less useful
+message.
 
 **Values that aren't JSON in document updates and filters.** `documents.update`,
 and the `filter=` of `documents.search`, `fetch`, and `delete`, refuse a `Decimal`,
@@ -522,7 +603,7 @@ does. `10.x` raised a bare `TypeError` naming neither the field nor the value, o
 a `RecursionError`. Both are still raised before anything is sent.
 
 **Retry settings.** `RetryConfig` checks its fields when you build it. A
-`max_retries` that isn't an integer, or a `backoff_factor`, `max_wait` or status code
+`max_retries` that isn't an integer (a `bool` included), or a `backoff_factor`, `max_wait` or status code
 of the wrong type, raises `PineconeTypeError`. A negative `max_retries`, a negative,
 NaN or infinite `backoff_factor` or `max_wait`, or a status code outside 100-599
 raises `PineconeValueError`. `10.x` accepted them and later failed the first request
@@ -531,10 +612,11 @@ with a bare `RuntimeError`, `TypeError` or `ValueError`, or used them silently.
 **Per-call `timeout=` on REST.** A REST call now checks its `timeout=` before
 sending anything. A string or another value that isn't a real number raises
 `PineconeTypeError`. Zero, `False`, a negative number, or NaN raises
-`PineconeValueError`. `10.x` passed these to the HTTP library, which raised a plain
-`TypeError` or `ValueError`, or for zero or a negative number
-`PineconeConnectionError` or `PineconeTimeoutError`, which look retryable but can
-never succeed. An infinite timeout means no deadline, as an infinite client
+`PineconeValueError`. Outside `index.documents`, which already refused a zero,
+negative, or NaN number with `PineconeValueError`, `10.x` passed these to the HTTP
+library, which raised a plain `TypeError` or `ValueError`, or for zero or a
+negative number `PineconeConnectionError` or `PineconeTimeoutError`, which look
+retryable but can never succeed. An infinite timeout means no deadline, as an infinite client
 `timeout` does; in `10.x` a sync call given one raised `OverflowError`. Pass
 `None` to use the client's `timeout`. Everything else that worked in `10.x` still
 works: an `httpx.Timeout`, a `(connect, read, write, pool)` tuple, `True` (one
@@ -565,9 +647,10 @@ index.documents.fetch(namespace="products", ids=["sku-1"], timeout="5")
 index.documents.fetch(namespace="products", ids=["sku-1"], timeout=5.0)
 ```
 
-**NaN and infinity.** A NaN or infinite float anywhere in a REST request body raises
-`PineconeValueError` naming the field. `10.x` sent it as `null`, and the server
-dropped the field without an error.
+**NaN and infinity.** A NaN or infinite float in a REST request body raises
+`PineconeValueError` naming the field, except in the bodies of `indexes.create`,
+`indexes.configure`, and `create_index_from_backup`, which aren't checked. `10.x`
+sent it as `null`, so the value was not stored.
 
 ```python
 index.documents.upsert(
@@ -582,46 +665,8 @@ index.documents.upsert(
 
 **Deeply nested bodies.** A body nested more than 254 levels deep, such as a
 filter built from many nested `$and` clauses, raises `PineconeValueError` where
-`10.x` raised `PineconeTypeError`. Both are `PineconeError`.
-
-**Before: `10.x`**
-
-```python
-from pinecone import DenseVectorQuery, PineconeTypeError
-
-deep_filter = {"price": {"$gt": 0}}
-for _ in range(200):
-    deep_filter = {"$and": [deep_filter]}
-try:
-    index.documents.search(
-        namespace="products",
-        top_k=1,
-        score_by=[DenseVectorQuery(field="embedding", values=[0.012, -0.087, 0.153])],  # 1536-dim vector
-        filter=deep_filter,
-    )
-except PineconeTypeError:
-    print("filter too deep")
-# PineconeValueError: Request body cannot be JSON-encoded: it nests dicts and lists more than 254 levels deep.
-```
-
-**After: `11.0.0`**
-
-```python
-from pinecone import DenseVectorQuery, PineconeValueError
-
-deep_filter = {"price": {"$gt": 0}}
-for _ in range(200):
-    deep_filter = {"$and": [deep_filter]}
-try:
-    index.documents.search(
-        namespace="products",
-        top_k=1,
-        score_by=[DenseVectorQuery(field="embedding", values=[0.012, -0.087, 0.153])],  # 1536-dim vector
-        filter=deep_filter,
-    )
-except PineconeValueError:
-    print("filter too deep")
-```
+`10.x` raised `PineconeTypeError`. Catch `PineconeValueError`, or `PineconeError`,
+which covers both, where you caught `PineconeTypeError`.
 
 **`score_by` clause arguments.** A clause class given an invalid argument, such as
 `TextQuery(query="roman")` with no field, raises `PineconeValueError` where `10.x`
@@ -639,14 +684,12 @@ except PineconeError as e:  # 10.x: the ValueError escaped this handler
 
 **Wrong-typed index tags.** `indexes.create`, `create_for_model`, and `configure`,
 sync and async, raise `PineconeTypeError` naming tags when `tags` isn't a mapping
-or a key or value isn't a `str`.
-
-SDK version 10 raised a bare `AttributeError` or
+or a key or value isn't a `str`. `10.x` raised a bare `AttributeError` or
 `TypeError` from inside the check, which `except PineconeError` missed.
 `PineconeTypeError` is a `TypeError`, so `except TypeError` still catches it.
 
 ```python
-pc.indexes.configure("movies", tags=["prod"])
+pc.indexes.configure("product-search", tags=["prod"])
 # PineconeTypeError: tags must be a mapping of str to str, got list
 ```
 
@@ -665,37 +708,21 @@ pc.indexes.configure(
 # PineconeValueError: schema field 'text' isn't a semantic_text field of index 'docs'; its semantic_text field is 'body'.
 ```
 
-**Values sent as written.** This one goes the other way. `10.x` refused, with
-`PineconeValueError`, a `deletion_protection` other than `"enabled"` or
-`"disabled"`, a `deployment_type` other than `"managed"`, `"pod"`, or `"byoc"`,
-a legacy `metric` or `vector_type` outside the values it knew, and an API key
-role missing from `APIKeyRole`. `11.0.0` sends each as written, so a value newer
-than this SDK goes through, and one the server doesn't accept raises the
-server's `ApiError`. A value that isn't a string still raises `PineconeTypeError`
-before the request.
-
-```python
-from pinecone import ApiError
-
-try:
-    pc.indexes.configure("product-search", deletion_protection="on")
-except ApiError as e:  # 10.x: PineconeValueError, before any request
-    print(e.status_code)  # 400
-```
-
 (v11-dataframe-batch-size)=
 ### `upsert_from_dataframe` sends 100 rows per request
 
-The default `batch_size` of `upsert_from_dataframe` is 100, down from 500. At 1536
-dimensions a 500-row batch can go over the server's request-size limit, especially
-with metadata, and was then rejected. A call that leaves `batch_size` out sends five times as
-many requests; pass `batch_size=500` to keep the old count where your rows are small.
+The default `batch_size` of `upsert_from_dataframe` is 100, down from 500, on
+`Index`, `AsyncIndex`, and `GrpcIndex`. A call that leaves `batch_size` out sends
+five times as many requests; pass `batch_size=500` to keep the old count where
+your rows are small. Nothing warns, and the rows upserted are the same.
 
 (v11-create-for-model-embed)=
 ### `create_for_model` sends every `embed` key
 
-`create_for_model` sends the `embed` dict as you wrote it. `10.x` dropped keys it
-didn't list, such as `processing_location`, and falsy values, such as
+`create_for_model` sends an `embed` dict as you wrote it. It leaves out `metric`,
+`dimension`, `read_parameters`, and `write_parameters` when they are `None`, and
+sends any other key even when its value is `None`. An `EmbedConfig` still sends
+only its own fields. `10.x` dropped keys it didn't list, such as `processing_location`, and falsy values, such as
 `"dimension": 0`, so the index was created with the model's defaults. The server
 now judges those values, and rejects the ones it doesn't accept.
 
@@ -730,8 +757,9 @@ pc.indexes.create_for_model(
 
 Over gRPC, `10.x` dropped a metadata key whose value is `None` from `upsert` and from
 `update(set_metadata=...)` and reported success. `11.0.0` sends the `None` you wrote,
-and the server rejects the request with the 400 `ApiError` REST already raised:
-"Metadata value must be a string, number, boolean or list of strings, got 'null'".
+and the server rejects the request with the 400 `ApiError` REST already raised,
+whose message begins "Metadata value must be a string, number, boolean or list of
+strings, got 'null'".
 Leave the key out instead of setting it to `None`. Arguments you leave unset, such as
 `metadata` or `set_metadata`, are not sent on either transport.
 
@@ -739,16 +767,14 @@ Leave the key out instead of setting it to `None`. Arguments you leave unset, su
 ### A closed client stays closed
 
 After `close()`, or after its `with` block ends, a client raises `PineconeError` on
-every call. This covers `Pinecone`, `AsyncPinecone`, and every index handle, REST
-and gRPC. `10.x` closed only part of a client. On a closed sync REST client, a GET
-raised httpx's `RuntimeError: Cannot send a request, as the client has been
-closed.`, while a POST, such as `documents.fetch` or `query`, went out on a new
-connection. An async client that had sent a request raised `RuntimeError` for
-every call after `close()` or its `async with` block, while one closed before its
-first request still sent every call. In `11.0.0` every case raises `PineconeError`
-and sends nothing. A `GrpcIndex` kept its gRPC channel open, so it went on working after
-`close()` or its `with` block. `PineconeError` isn't a `RuntimeError`, so
-`except RuntimeError` no longer catches the error.
+every call it would send over the connections it had open. This covers `Pinecone`,
+`AsyncPinecone`, and every index handle, REST and gRPC. `pc.inference` or
+`pc.assistants` used for the first time after `close()`, and an index opened from a
+closed client, get new connections, so create a new client instead. In `10.x` some
+calls on a closed client still went out, including every gRPC call, and others
+raised `RuntimeError`. The error is `PineconeError` itself, not
+`PineconeRuntimeError`, so it isn't a `RuntimeError` and `except RuntimeError` no
+longer catches it.
 
 **Before: `10.x`**
 
@@ -757,7 +783,7 @@ closed = pc.index("product-search")
 closed.close()
 try:
     closed.list_namespaces_paginated()
-except RuntimeError:
+except RuntimeError:  # doesn't catch the 11.0.0 error
     print("this index is closed")
 # PineconeError: This client has been closed, so it cannot send requests.
 ```
@@ -765,15 +791,24 @@ except RuntimeError:
 **After: `11.0.0`**
 
 ```python
+from pinecone import PineconeError
+
+try:
+    closed.list_namespaces_paginated()
+except PineconeError:
+    print("this index is closed")
+
 with pc.index("product-search") as scoped:
     scoped.documents.fetch(namespace="products", ids=["sku-1"])
 ```
 
 Create a new client instead of reusing one after `close()`. An `AsyncPinecone`
-used across several `asyncio.run()` calls now works on each, where `10.x` raised
-`RuntimeError: Event loop is closed` on every other call. Using it from two event
+used across several `asyncio.run()` calls now works on each, where `10.x` could
+raise `RuntimeError: Event loop is closed` on the first call of a later
+`asyncio.run()`. Using it from two event
 loops at once raises `PineconeError`.
 
+(v11-infinite-timeout)=
 ### An infinite client timeout means no deadline
 
 `Pinecone(timeout=float("inf"))` now means no deadline on every REST call, sync
@@ -786,9 +821,10 @@ client raised `OverflowError`. A gRPC index can't run without a deadline, so
 
 The assistant `upload_file()` and `delete_file()` calls wait for their file operation
 and now return only when it reports `Completed`. They raise `PineconeError` when it
-reports `Failed`. `10.x` returned as soon as the status was anything other
-than `Processing`, so a status it didn't know ended the wait before the operation
-finished.
+reports `Failed`, as `10.x` did. `10.x` returned as soon as the status was anything
+other than `Processing` or `Failed`, so a status it didn't know ended the wait
+before the operation finished. The `timeout=` argument still bounds the wait and
+raises `PineconeTimeoutError` when it runs out.
 
 (v11-grpc-settings)=
 ### A gRPC index takes the client's settings
@@ -831,20 +867,13 @@ grpc_index.query(vector=[0.012, -0.087, 0.153], top_k=10)  # 1536-dim vector
 ```
 
 Or set `Pinecone(timeout=...)` at least as long as your slowest gRPC call needs. A
-`RetryConfig` passed to `Pinecone` also reaches a gRPC index's
-REST-backed methods now, so `max_retries` and `retryable_status_codes` change how
-often `search`, `search_records`, `upsert_records`, and the import methods retry.
-Those methods retry connection errors and timeouts too, so `max_retries`
-multiplies their per-call timeout.
-
-(v11-open-by-host)=
-### Opening an incompatible index by name says to pass `host=`
-
-`pc.index(name=...)` on an index that `2026-10` can't describe still raises
-`FailedPreconditionError` with reason `RESOURCE_INCOMPATIBLE_WITH_API_VERSION`.
-Its message now says that settings saved on the index are incompatible with this
-SDK and that `pc.index(host=...)` still opens it, with the host from the Pinecone
-console. The class, `reason`, and `details` are unchanged. See [Incompatible resources](incompatible-resources.md).
+`RetryConfig` passed to `Pinecone`, or straight to `GrpcIndex(retry_config=...)`,
+also reaches a gRPC index's REST-backed methods now, so `max_retries` and
+`retryable_status_codes` change how often `search`, `search_records`,
+`upsert_records`, and the import methods retry. Those methods retry connection
+errors and timeouts too (`start_import` only when the connection never opened), so
+`max_retries` multiplies their per-call timeout. See [`start_import` isn't
+retried](#v11-start-import-retry).
 
 (v11-http-host)=
 ### A configured gRPC scheme applies to the whole gRPC index
@@ -852,8 +881,9 @@ console. The class, `reason`, and `details` are unchanged. See [Incompatible res
 A `grpc_scheme` you set, by argument or by `PINECONE_GRPC_SCHEME`, now also applies
 to the REST-backed methods of a gRPC index, and `index.host` reports it. `10.x`
 dialled those methods over `https://`, so with `grpc_scheme="http"` against
-Pinecone Local or a plaintext gateway, `search_records` and the import methods
-failed with `SSL: WRONG_VERSION_NUMBER`.
+Pinecone Local or a plaintext gateway, `search`, `search_records`,
+`upsert_records`, and the import methods failed with a TLS error
+(`PineconeConnectionError`).
 
 ```python
 local = Pinecone(api_key="your-api-key", grpc_scheme="http").index(
@@ -862,8 +892,8 @@ local = Pinecone(api_key="your-api-key", grpc_scheme="http").index(
 print(local.host)  # http://localhost:5081 (10.x: https://localhost:5081)
 ```
 
-With no scheme configured, nothing changes. An `http` host given without a port is
-dialled on port 443 by both the gRPC and the REST calls. A plaintext `http://` connection sends
+With no scheme configured, nothing changes. Always give the port with an `http`
+host: without one, both the gRPC and the REST calls dial port 443. A plaintext `http://` connection sends
 your API key without TLS, so use it only for Pinecone Local or a local proxy.
 
 A host written with an uppercase scheme now keeps that scheme, in lowercase, on
@@ -880,19 +910,33 @@ print(pc.index(host="HTTP://localhost:5081").host)  # http://localhost:5081
 
 `10.x` returned `True` when the lookup failed for any reason other than a 404, so a
 403, a server error or a connection failure read as "the project exists". `11.0.0`
-raises that error. `True` and `False` now both mean what they say. An empty or
+raises that error: `ForbiddenError`, `ServiceError`, `PineconeConnectionError`,
+or whichever class the failure maps to. `True` and `False` now both mean what they say. An empty or
 whitespace-only `project_id` or `name`, which `10.x` also answered with `True`, now
 raises `PineconeValueError`.
+
+(v11-delete-with-cleanup)=
+### `admin.projects.delete_with_cleanup()` deletes what lists leave out
+
+`delete_with_cleanup()` now also deletes the indexes, collections, and backups
+that `2026-10` leaves out of list results, so it can empty and delete a project
+that holds them. `10.x` deleted only what the list calls returned. When one of
+those indexes has deletion protection on, which this API version can't turn off,
+the call raises `ForbiddenError` at once, without retrying, and the message says
+how to turn it off. The project and anything not yet deleted are
+left in place, so turn deletion protection off and call it again.
 
 (v11-last-page-token)=
 ### The last page of a list has a `None` token
 
 A server can end a listing with an empty `next` token, `""`, instead of leaving
 the token out. `11.0.0` reads `""` as `None`. `10.x` read it as another page, so
-`index.list()`, `list_imports()`, `list_namespaces()`, `documents.list()`, and the
-admin listings of users, service accounts, invites, and role bindings requested
-the same page forever. Those calls now stop, and `pagination.next` on the last
-page of a `*_paginated` call is `None`.
+every listing that met one requested the same page forever: `index.list()`,
+`list_imports()`, `list_namespaces()`, `documents.list()`, the assistant, file,
+and operation listings, the backup schedule listings, and the admin listings of
+users, service accounts, invites, and role bindings. Those calls now stop. On the
+last page, `pagination.next` of a `*_paginated` call or a backup listing, and
+`next` of an assistant `*_page` call, are `None`.
 
 A loop that pages by hand should stop on `pagination.next`, not on `pagination`:
 the last page can carry a `pagination` object whose `next` is `None`.
@@ -917,7 +961,8 @@ When `limit` runs out exactly at the end of a page, a list paginator stops there
 `10.x` fetched one more page first, so its `pagination_token` pointed past a page
 that was never read, and resuming from it skipped that page. `11.0.0` makes one
 fewer request, and resuming from `pagination_token` continues from the next unread
-item.
+item. Nothing warns. Only code that saves `pagination_token` and resumes from it
+sees a difference.
 
 (v11-error-text)=
 ### Error text changes
@@ -938,33 +983,26 @@ class, `status_code`, and the server's error code instead.
   raises `'Document' has no field 'year'` where `10.x` said `'Document' has no
   attribute 'year'`.
 - The `AttributeError` for the removed top-level `pinecone.configure_index` and
-  `pinecone.scale_index` shows `pc.indexes.configure('my_index', deployment={'replicas': 2})`
-  as its example. `10.x` showed the deprecated `pc.configure_index('my_index', replicas=2)`.
-
-- `str(exc)` of a data-plane REST error names the error code. `10.3.0` printed
+  `pinecone.scale_index` says to call `indexes.configure`, with
+  `pc.indexes.configure('my_index', deployment={'replicas': 2})` as its example.
+  `10.x` said to call `configure_index` and showed
+  `pc.configure_index('my_index', replicas=2)`.
+- `pc.index(name=...)` on an index `2026-10` can't describe still raises
+  `FailedPreconditionError` with reason `RESOURCE_INCOMPATIBLE_WITH_API_VERSION`,
+  and its message now adds that `pc.index(host=...)` still opens the index, with
+  the host from the Pinecone console. See [Incompatible
+  resources](incompatible-resources.md).
+- `str(exc)` of a data-plane REST error names the error code. `10.x` printed
   `[400] message`; `11.0.0` prints `[400 INVALID_ARGUMENT] message`. Control-plane
-  errors already read like `[404 NOT_FOUND] message` in `10.3.0`. See
+  errors already read like `[404 NOT_FOUND] message` in `10.x`. See
   [data-plane REST errors](v11-error-fields.md#data-plane-rest-errors-set-code-reason-and-details).
 - `str(exc)` of an `ApiError` adds the server's reason and details when it sends
   them: `[400 INVALID_ARGUMENT] message (reason: TOO_MANY_DOCUMENTS, details: {...})`.
   `repr(exc)` shows `code=` where `10.x` showed `error_code=`, and adds `reason=` and
   `details=` when they are set.
 - `update(filter={})` raises `filter must contain at least one condition, got {}.
-  The metadata filter matches every record, so the update was rejected.`, which opens
-  the way the server's own rejection does. `10.x` ended it with `Update with empty
-  metadata filter is not allowed`.
-
-(v11-open-import-error-mode)=
-### An import `error_mode` this SDK doesn't list is sent
-
-The `error_mode` of `start_import()` is no longer checked against `"continue"` and
-`"abort"`, since Pinecone can add modes without a new API version. `10.x` raised
-`PineconeValueError` for any other value and sent nothing; `11.0.0` sends it,
-lowercased, and the server accepts it or answers with an `ApiError`. A blank
-value is still refused before sending.
-
-An `error_mode` that isn't a string raises `PineconeTypeError`
-(`error_mode must be a string, got int`) where `10.x` raised `AttributeError`.
+  The metadata filter matches every record, so the update was rejected.` `10.x`
+  ended it with `Update with empty metadata filter is not allowed`.
 
 (v11-unknown-values)=
 ### Values this SDK version doesn't know read as `None`
@@ -1003,16 +1041,21 @@ The same rule covers every response, where `10.x` raised `ResponseParsingError`
 for the whole response:
 
 - A schema field of a type this SDK doesn't know is left out of
-  `index.schema.fields`. `10.x` also left the index out of `pc.indexes.list()`.
+  `index.schema.fields`. `10.x` raised `ResponseParsingError` on describe and left
+  the index out of `pc.indexes.list()`.
 - A `deployment_type` this SDK doesn't know reads as `deployment=None`, and the
   deprecated `spec` as an empty `IndexSpec`. `IndexModel.deployment` is now typed
   `IndexDeployment | None`.
 - An API key role this SDK doesn't know stays the `str` the API sent, so
-  `APIKeyModel.roles` is typed `list[APIKeyRole | str]` and `.value` fails on that
-  entry. `10.x` failed to read the key, and any key list holding it.
+  `APIKeyModel.roles` is typed `list[APIKeyRole | str]`, `APIKeyModel.role` is typed
+  `APIKeyRole | str`, and `.value` fails on that entry. `10.x` failed to read the
+  key, and any key list holding it.
+- A model parameter whose `allowed_values` or `default` is a list or an object
+  reads as given, and both fields are typed `Any`. `10.x` raised
+  `ResponseParsingError` from `list_models()` and `get_model()` for such a model.
 - An embedding of a `vector_type` this SDK doesn't know comes back from
-  `pc.inference.embed` as an `UnknownEmbedding`, importable from
-  `pinecone.models.inference`, holding `vector_type` and the raw item.
+  `pc.inference.embed` as an `UnknownEmbedding`, importable from `pinecone`,
+  holding `vector_type` and the raw item.
 - Anywhere else, an unknown value reads as `None` where the field allows it, and
   an unknown item in a list, such as an Assistant content block, is left out.
 
@@ -1025,33 +1068,35 @@ roles = [role.value if isinstance(role, APIKeyRole) else role for role in key.ro
 print(roles)  # ['ProjectEditor', 'IndexAuditor']
 ```
 
-The `Embedding` type alias now includes `UnknownEmbedding`, because `embed()` can
+The `Embedding` type alias (`from pinecone.models import Embedding`) now includes
+`UnknownEmbedding`, because `embed()` can
 return one. Code annotated with `Embedding` that handles `SparseEmbedding` and treats
 everything else as dense stops type-checking, because "not sparse" no longer means
 `DenseEmbedding`. Handle `UnknownEmbedding` before reading `.values`.
 
 (v11-server-errors)=
-### Server errors follow 2026-10
+### A read capacity change during another raises `ConflictError`
 
-The API returns errors under the `2026-10` rules. A read capacity change made while
-another is still being applied, including the provisioning right after create,
-fails with error code `ABORTED`. Under `2026-07` the same case was refused as
-forbidden, so it now raises `ConflictError` where `10.x` raised `ForbiddenError`. Over
-REST, the SDK doesn't retry a `ConflictError`. `create` stops waiting once the index is
-ready, which can come before its dedicated read capacity is: `read_capacity.status.state`
-is still `"Migrating"` or `"Scaling"` until it is.
+A read capacity change made while another is still being applied, including the
+provisioning right after create, fails with error code `ABORTED`. Under `2026-07`
+the same case was refused as forbidden, so it now raises `ConflictError` where
+`10.x` raised `ForbiddenError`. `configure` doesn't retry this `ConflictError`.
+`create` stops waiting once the index is ready, which can come before its dedicated
+read capacity is: `read_capacity.status.state` is still `"Migrating"` or
+`"Scaling"` until it is. The snippets switch `support-tickets` from autoscaling to
+two fixed replicas.
 
 **Before: `10.x`**
 
 ```python
 from pinecone import ForbiddenError
 
-raise_ceiling = {
+two_replicas = {
     "mode": "Dedicated",
-    "dedicated": {"scaling": "Auto", "auto": {"min_replicas": 1, "max_replicas": 6}},
+    "dedicated": {"scaling": "Manual", "manual": {"replicas": 2}},
 }
 try:
-    pc.indexes.configure("support-tickets", read_capacity=raise_ceiling)
+    pc.indexes.configure("support-tickets", read_capacity=two_replicas)
 except ForbiddenError:
     print("a change is still being applied")
 # ConflictError: [409 ABORTED]
@@ -1064,9 +1109,13 @@ import time
 
 from pinecone import ConflictError
 
+two_replicas = {
+    "mode": "Dedicated",
+    "dedicated": {"scaling": "Manual", "manual": {"replicas": 2}},
+}
 for attempt in range(5):
     try:
-        pc.indexes.configure("support-tickets", read_capacity=raise_ceiling)
+        pc.indexes.configure("support-tickets", read_capacity=two_replicas)
         break
     except ConflictError as e:
         if e.code != "ABORTED" or attempt == 4:
@@ -1077,35 +1126,14 @@ for attempt in range(5):
 `ForbiddenError` on a read capacity request still has other causes, such as an
 organization without replica autoscaling, so don't retry it.
 
-`e.code` is the server's error code. `10.x` named it `e.error_code`, which still
-works in `11.0.0`.
-
-`index.update(dry_run=True)` applies only to an update by `filter`, where it returns
-the match count without writing. Don't set `dry_run` on an update by `id`.
-
-(v11-open-role-bindings)=
-### Role binding values this SDK doesn't list are sent
-
-The role, resource type, and principal type of a role binding are no longer
-checked against a fixed list, whether in `admin.role_bindings` or in the bindings
-passed to `admin.invites.create()` and `admin.service_accounts.create()`, since
-Pinecone can add roles without a new API version. `10.x` raised
-`PineconeValueError` for a value outside its list and sent nothing; `11.0.0`
-sends it, and the server accepts it or answers with an `ApiError`. A blank value
-is still refused before sending.
-
-A value that isn't a string raises `PineconeTypeError` with a message such as
-`role must be a string, got int`. `10.x` raised `PineconeValueError` (`role must
-be one of ..., got 5`) for it. Code that catches `ValueError` around these calls
-misses the new class; catch `PineconeError`, which covers both.
-
 (v11-error-reason)=
 ### `ApiError.reason` is the server's reason
 
-`10.x` set `reason` to the HTTP reason phrase, such as `"Not Found"`. `11.0.0` sets
-it to the server's `error.reason`, such as `"TOO_MANY_DOCUMENTS"`, and to `None` when
-the server sends none, which includes every error in the `2026-07` format. Nothing
-raises: code that logs or compares `e.reason` gets a different value.
+Over REST, `10.x` set `reason` to the HTTP reason phrase, such as `"Not Found"`;
+over gRPC it was always `None`. `11.0.0` sets it to the server's `error.reason`,
+such as `"TOO_MANY_DOCUMENTS"`, and to `None` when the server names no reason, as
+most errors don't. Nothing raises: code that logs or compares `e.reason` gets a
+different value.
 
 **Before: `10.x`**
 
@@ -1126,7 +1154,10 @@ import http
 try:
     pc.indexes.describe("retired-index")
 except NotFoundError as e:
-    phrase = http.HTTPStatus(e.status_code).phrase  # "Not Found"
+    try:
+        phrase = http.HTTPStatus(e.status_code).phrase  # "Not Found"
+    except ValueError:
+        phrase = ""  # a status Python doesn't name, such as 499
     server_reason = e.reason  # None, or the server's reason, such as "TOO_MANY_DOCUMENTS"
 ```
 
@@ -1137,10 +1168,24 @@ except NotFoundError as e:
 ### A spent monthly quota isn't retried
 
 A 429 whose reason is `MONTHLY_LIMIT_EXCEEDED` raises `RateLimitError` on the
-first response, over REST and gRPC, and a bulk batch that failed with it has
+first response that names that reason, over REST and gRPC, and a bulk batch that failed with it has
 `BatchError.retryable` set to `False`. `10.x` retried it like any other 429 and
 marked the batch retryable, though no retry succeeds until the quota resets. Other
 429s are retried as before.
+
+(v11-start-import-retry)=
+### `start_import` isn't retried once the request may have arrived
+
+The server starts a new import for every `start_import` request it accepts, so a
+retry after a lost response could start the same import twice. `start_import`, on
+`Index`, `AsyncIndex`, and `GrpcIndex`, now retries only when the request can't
+have reached the server: a connection that failed to open, a wait for a pooled
+connection that timed out, or a 429 or 503 response. `10.x` retried it like any
+other call, on every transport error and on 408, 500, 502, and 504; those now raise
+on the first attempt.
+
+Before you call `start_import` again after it raises, check `list_imports()` for
+the import the failed call may have started.
 
 (v11-grpc-error-classes)=
 ### gRPC errors raise the same classes as REST
@@ -1148,10 +1193,11 @@ marked the batch retryable, though no retry succeeds until the quota resets. Oth
 Over gRPC, `10.x` raised a bare `PineconeError`, with no status code or error code,
 for `FAILED_PRECONDITION`, `ABORTED`, `OUT_OF_RANGE`, `UNIMPLEMENTED`, `DATA_LOSS`,
 and `CANCELLED`, and a plain `ApiError` for `RESOURCE_EXHAUSTED`. `11.0.0` raises the
-class REST raises for the same error, with `code` set to the status name:
-`FailedPreconditionError`, `ConflictError`, `ApiError` (400), `ServiceError`,
-`ServiceError`, `ApiError` (499), and `RateLimitError`. A `CANCELLED` from the
-client's own timeout still raises `PineconeTimeoutError`. Over REST, a data-plane
+class REST raises for the same error, with `code` set to the status name;
+[the table](v11-error-fields.md) lists each one. A `CANCELLED` from the client's own
+timeout still raises `PineconeTimeoutError`. `UNAVAILABLE` and `DEADLINE_EXCEEDED`
+still raise `PineconeConnectionError` and `PineconeTimeoutError` over gRPC, where
+REST raises `ServiceError` (503, 504). Over REST, a data-plane
 `FAILED_PRECONDITION` from an endpoint other than the documents API arrives as HTTP
 400 and raises `FailedPreconditionError` where `10.x` raised a plain `ApiError`. The
 documents API (`index.documents`) sends it as HTTP 412, which already raised
@@ -1160,7 +1206,9 @@ documents API (`index.documents`) sends it as HTTP 412, which already raised
 Every one of these classes is an `ApiError`, so `except PineconeError` and
 `except ApiError` still catch them. A handler that catches `ApiError` before
 `PineconeError`, and counts on these statuses skipping it, now takes the other
-branch. This uses the gRPC index from [A gRPC index takes the client's
+branch. The gRPC channel retries `ABORTED` and `RESOURCE_EXHAUSTED` first, as in
+`10.x`, so these classes reach your code only once its retries run out. This uses
+the gRPC index from [A gRPC index takes the client's
 settings](#v11-grpc-settings), with a write that conflicts with another.
 
 **Before: `10.x`**
@@ -1193,13 +1241,15 @@ retryable, because resending the same batch doesn't fix them. Over REST, a
 data-plane `ABORTED` (409) or `CANCELLED` (499) batch is now retryable, as it is
 over gRPC.
 
+(v11-grpc-status-on-2xx)=
 ### A gRPC error status on a 2xx response raises
 
-A 2xx response that carries a non-zero `grpc-status` header now raises. `10.x`
-returned normally, so a call that ignores the response body, such as `delete`,
+Over REST, a 2xx response that carries a non-zero `grpc-status` header now raises.
+`10.x` returned normally, so a call that ignores the response body, such as `delete`,
 reported nothing. `11.0.0` raises the class REST raises for the matching HTTP
 status, such as `ServiceError` with `status_code` 501 and `code` `"UNIMPLEMENTED"`.
 
+(v11-pinecone-error-classes)=
 ### Argument and state errors raise Pinecone classes
 
 Some calls that `10.x` rejected with a built-in `ValueError`, `TypeError`, or
@@ -1240,6 +1290,36 @@ except PineconeTypeError:
     verdict = "bad argument"
 ```
 
+(v11-docs-corrections)=
+## Docs corrections
+
+(v11-org-values)=
+### Organization values are lowercase
+
+The server reports an organization's `plan`, `payment_status`, and `support_tier`
+in lowercase. The `10.x` docs showed them capitalized, so code
+that compares with a value such as `"Standard"` was never `True`. No `11.0.0`
+behavior changed here: the SDK passes the values through as the server sends them.
+
+```python
+from pinecone import Admin
+
+admin = Admin(client_id="your-client-id", client_secret="your-client-secret")
+org = admin.organizations.describe(organization_id="org-abc123")
+on_standard = org.plan == "standard"
+past_due = org.payment_status == "past_due"
+```
+
+Handle a value you don't list, such as a new plan name, instead of assuming one of
+yours matches.
+
+(v11-update-dry-run)=
+### `dry_run` applies only to an update by filter
+
+`index.update(dry_run=True)` applies only to an update by `filter`, where it returns
+the match count without writing. The `10.x` docs said an update by `id` ignored
+`dry_run`; don't set it there.
+
 (v11-deprecated)=
 ## Deprecated in V11
 
@@ -1274,41 +1354,22 @@ for page in index.namespaces.list(prefix="movies-"):
 index.namespaces.delete(name="movies-en")
 ```
 
-`describe_namespace` and `delete_namespace` also accepted the namespace as
-`namespace=`; `index.namespaces.describe` and `index.namespaces.delete` take only
-`name=`.
+The flat `describe_namespace` and `delete_namespace` still accept the namespace as
+`namespace=`, with no warning. `index.namespaces.describe` and
+`index.namespaces.delete` take only `name=`, so pass `name=` when you move a call
+over.
 
-| Deprecated | Use instead | Status in `11.0.0` |
-|---|---|---|
-| `read_capacity["dedicated"]["manual"]["shards"]` in a request | `read_capacity["dedicated"]["shards"]` | Works. Sent as `dedicated.shards`, with a `DeprecationWarning` |
-| `ScalingConfigManual.shards` (`read_capacity.dedicated.manual.shards`) | `ReadCapacityDedicatedConfig.shards` | Works, no warning. Filled from `dedicated.shards` |
-| `ModelInfo.modality` | `ModelInfo.modalities` | TODO(doc-mig) |
-| `ApiError.error_code` | `ApiError.code` | Works, no warning. Reads and sets `code`; constructors take `code=` or `error_code=` |
-| `index.create_namespace()` | `index.namespaces.create()` | Works, no warning |
-| `index.describe_namespace()` | `index.namespaces.describe()` | Works, no warning |
-| `index.delete_namespace()` | `index.namespaces.delete()` | Works, no warning |
-| `index.list_namespaces()` | `index.namespaces.list()` | Works, no warning |
-| `index.list_namespaces_paginated()` | `index.namespaces.list_paginated()` | Works, no warning |
+(v11-deprecation-table)=
+### Deprecation table
 
-(v11-docs-corrections)=
-## Docs corrections
-
-(v11-org-values)=
-### Organization values are lowercase
-
-The server reports an organization's `plan`, `payment_status`, and `support_tier`
-in lowercase, under `2026-10` and under `2026-07` alike, with the same set of
-values. The `10.x` docs and the `2026-07` spec showed them capitalized, so code
-that compares with a value such as `"Standard"` was never `True`. No `11.0.0`
-behavior changed here: the SDK passes the values through as the server sends them.
-
-```python
-from pinecone import Admin
-
-admin = Admin(client_id="your-client-id", client_secret="your-client-secret")
-org = admin.organizations.describe(organization_id="org-abc123")
-on_standard = org.plan == "standard"
-past_due = org.payment_status == "past_due"
-```
-
-Expect values other than the ones you check for.
+| Old | New | Status in `11.0.0` | First version that warned |
+|---|---|---|---|
+| `read_capacity["dedicated"]["manual"]["shards"]` in a request | `read_capacity["dedicated"]["shards"]` | Works, warns. Sent as `dedicated.shards` unless that is also set | `11.0.0` (`DeprecationWarning`, pointing at your line) |
+| `ScalingConfigManual.shards` (`read_capacity.dedicated.manual.shards`) | `ReadCapacityDedicatedConfig.shards` | Works silently. Filled from `dedicated.shards` | None yet |
+| `ModelInfo.modality` | `ModelInfo.modalities` | Works silently. `"text"` when `modalities` lists it, else its only entry, else `None` | None yet |
+| `ApiError.error_code` | `ApiError.code` | Works silently. Reads and sets `code`; constructors take `code=` or `error_code=` | None yet |
+| `index.create_namespace()` | `index.namespaces.create()` | Works silently | None yet |
+| `index.describe_namespace()` | `index.namespaces.describe()` | Works silently | None yet |
+| `index.delete_namespace()` | `index.namespaces.delete()` | Works silently | None yet |
+| `index.list_namespaces()` | `index.namespaces.list()` | Works silently | None yet |
+| `index.list_namespaces_paginated()` | `index.namespaces.list_paginated()` | Works silently | None yet |
