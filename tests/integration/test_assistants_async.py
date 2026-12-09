@@ -634,31 +634,27 @@ async def test_assistant_evaluate_alignment_scores(
 async def test_assistant_create_region_validation_and_chat_stream_json_conflict_async(
     async_client: AsyncPinecone,
 ) -> None:
-    """Region validation and stream+json_response mutual exclusivity fire before any API call (async).
+    """Region checks on create() and stream+json_response mutual exclusivity on chat() (async).
 
     Verifies (async path):
-    - unified-assistant-0013: create() raises PineconeValueError for regions other than
-      "us" or "eu"
-    - unified-assistant-0015: Region validation is case-sensitive — "US" and "EU" are
-      rejected
+    - unified-assistant-0013: a blank region raises PineconeValueError before any
+      API call. Since 11.0.0 a region the SDK doesn't list is sent as written, and
+      the server rejects one it doesn't serve (e.g. "au") with a 400 ApiError.
     - unified-chat-0012: chat() raises PineconeValueError when stream=True and
       json_response=True are specified together, before any API call
 
-    No real assistant is created. All validations are client-side.
+    No real assistant is created: the blank region never leaves the client, and
+    the server refuses "au". Mixed-case regions such as "US" are not sent, since
+    an accepted one would create an assistant.
     """
-    # unified-assistant-0013: invalid region raises PineconeValueError
+    # unified-assistant-0013: a blank region is refused client-side
     with pytest.raises(PineconeValueError):
+        await async_client.assistants.create(name="validation-test", region="")
+
+    # unified-assistant-0013: an unserved region is sent and rejected by the server
+    with pytest.raises(ApiError) as exc_info:
         await async_client.assistants.create(name="validation-test", region="au")
-
-    with pytest.raises(PineconeValueError):
-        await async_client.assistants.create(name="validation-test", region="invalid-region")
-
-    # unified-assistant-0015: case-sensitive — uppercase "US" and "EU" are rejected
-    with pytest.raises(PineconeValueError):
-        await async_client.assistants.create(name="validation-test", region="US")
-
-    with pytest.raises(PineconeValueError):
-        await async_client.assistants.create(name="validation-test", region="EU")
+    assert exc_info.value.status_code == 400
 
     # unified-chat-0012: stream=True + json_response=True raises PineconeValueError
     # before any network call; assistant_name does not need to exist

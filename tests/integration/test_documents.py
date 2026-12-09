@@ -151,9 +151,12 @@ def _fetch_by_filter_until(
 ) -> FetchDocumentsResponse:
     """Run a filtered fetch until it returns exactly the ``expected`` ids, and return that response.
 
-    A filtered fetch reads only flushed data, about 7 s after a write. A
-    filtered delete or update sent before the flush applies but reports
-    ``matched_records=0``, so tests gate filter writes on this wait too.
+    Fetch by id and search see a write within about a second, but a filtered
+    fetch sees it only once the backend has persisted it. In December 2026 a
+    backend change stretched that lag from a few seconds to about a minute, and
+    a 60 s wait began timing out, so the wait allows 180 s. A filtered delete
+    or update sent before then still applies but reports ``matched_records=0``,
+    so tests gate filter writes on this wait too.
     """
     return cast(
         FetchDocumentsResponse,
@@ -162,7 +165,7 @@ def _fetch_by_filter_until(
                 namespace=namespace, filter=filter, include_fields=["category"]
             ),
             check_fn=lambda r: set(r.documents) == expected,
-            timeout=60,
+            timeout=180,
             interval=1,
             description=f"fetch by filter {filter} returns {expected} in {namespace!r}",
         ),

@@ -593,32 +593,28 @@ def test_assistant_evaluate_alignment_scores(client: Pinecone) -> None:
 def test_assistant_create_region_validation_and_chat_stream_json_conflict(
     client: Pinecone,
 ) -> None:
-    """Region validation and stream+json_response mutual exclusivity fire before any API call.
+    """Region checks on create() and stream+json_response mutual exclusivity on chat().
 
     Verifies:
-    - unified-assistant-0013: create() raises PineconeValueError for regions other than
-      "us" or "eu" (e.g. "au", "invalid")
-    - unified-assistant-0015: Region validation is case-sensitive — "US" and "EU" are
-      rejected; only lowercase "us" and "eu" are valid
+    - unified-assistant-0013: a blank region raises PineconeValueError before any
+      API call. Since 11.0.0 a region the SDK doesn't list is sent as written, and
+      the server rejects one it doesn't serve (e.g. "au") with a 400 ApiError.
     - unified-chat-0012: chat() raises PineconeValueError when stream=True and
       json_response=True are specified together, before any API call is made
 
-    No real assistant is created. All validations are client-side, firing before
-    any HTTP request.
+    No real assistant is created: the blank region never leaves the client, and
+    the server refuses "au". Mixed-case regions such as "US" are not sent, since
+    whether the server accepts them is the server's contract, and an accepted
+    one would create an assistant.
     """
-    # unified-assistant-0013: invalid region raises PineconeValueError
+    # unified-assistant-0013: a blank region is refused client-side
     with pytest.raises(PineconeValueError):
+        client.assistants.create(name="validation-test", region="")
+
+    # unified-assistant-0013: an unserved region is sent and rejected by the server
+    with pytest.raises(ApiError) as exc_info:
         client.assistants.create(name="validation-test", region="au")
-
-    with pytest.raises(PineconeValueError):
-        client.assistants.create(name="validation-test", region="invalid-region")
-
-    # unified-assistant-0015: case-sensitive — uppercase "US" and "EU" are rejected
-    with pytest.raises(PineconeValueError):
-        client.assistants.create(name="validation-test", region="US")
-
-    with pytest.raises(PineconeValueError):
-        client.assistants.create(name="validation-test", region="EU")
+    assert exc_info.value.status_code == 400
 
     # unified-chat-0012: stream=True + json_response=True raises PineconeValueError
     # before any network call; assistant_name does not need to exist

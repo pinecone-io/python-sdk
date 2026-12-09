@@ -133,8 +133,9 @@ def test_import_input_validation_rest(client: Pinecone) -> None:
       and ABORT/Abort/abort are all accepted (they do not raise PineconeValueError).
     - unified-imp-0009: integer import IDs are silently converted to strings; no
       PineconeValueError is raised for an integer ID (a network error may follow).
-    - unified-imp-0010: an invalid error_mode string raises PineconeValueError before
-      any network call.
+    - unified-imp-0010: a blank error_mode raises PineconeValueError before any
+      network call. Since 11.0.0 a non-blank value the SDK doesn't list is sent
+      as written for the server to judge (covered by the unit tests).
     - unified-imp-0011: describe_import() and cancel_import() raise PineconeValueError
       when the ID is empty or exceeds 1000 characters.
     """
@@ -142,15 +143,9 @@ def test_import_input_validation_rest(client: Pinecone) -> None:
     # Validation fires synchronously before any HTTP request.
     index = client.index(host="fake-host.svc.pinecone.io")
 
-    # --- unified-imp-0010: invalid error_mode raises PineconeValueError ---
-    with pytest.raises(PineconeValueError):
-        index.start_import(uri="s3://test/bucket/", error_mode="invalid")
-
+    # --- unified-imp-0010: blank error_mode raises PineconeValueError ---
     with pytest.raises(PineconeValueError):
         index.start_import(uri="s3://test/bucket/", error_mode="")
-
-    with pytest.raises(PineconeValueError):
-        index.start_import(uri="s3://test/bucket/", error_mode="skip")
 
     # --- unified-imp-0006: case-insensitive normalization — must NOT raise PineconeValueError ---
     for mode in ("CONTINUE", "Continue", "continue", "ABORT", "Abort", "abort"):

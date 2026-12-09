@@ -257,29 +257,29 @@ async def test_create_index_empty_deployment_dict_rejected_client_side_async() -
 
 @pytest.mark.integration
 @pytest.mark.anyio
-@pytest.mark.parametrize("deployment_type", ["MANAGED", "Serverless", "serverless"])
-async def test_create_index_invalid_deployment_type_rejected_client_side_async(
-    deployment_type: str,
+async def test_create_index_unknown_deployment_type_rejected_by_server_async(
+    async_client: AsyncPinecone,
 ) -> None:
-    """A bad ``deployment_type`` raises PineconeValueError before any await.
+    """A ``deployment_type`` the server doesn't know is sent, and the server rejects it.
 
-    The discriminator match is case-sensitive, so ``"MANAGED"`` is as invalid
-    as an unknown value. Asserting the narrow ``PineconeValueError`` (not its
-    ``ValueError`` base) is the point: the two are indistinguishable to
-    ``pytest.raises(ValueError)``. Uses a fake host — no network call.
+    Since 11.0.0 the SDK sends a ``deployment_type`` it doesn't list as written
+    instead of refusing it, so the rejection comes from the server as a 4xx
+    ``ApiError``. The value is deliberately unlike any real type, so no index
+    can be created and no cleanup is required.
     """
-    async with AsyncPinecone(api_key="testkey", host="https://fake-control.pinecone.io") as client:
-        with pytest.raises(PineconeValueError) as exc_info:
-            await client.indexes.create(
-                name="test-idx-deployment",
-                schema=_DENSE_SCHEMA_2D,
-                deployment={
-                    "deployment_type": deployment_type,
-                    "cloud": "aws",
-                    "region": "us-east-1",
-                },
-            )
-        assert type(exc_info.value) is PineconeValueError
+    with pytest.raises(ApiError) as exc_info:
+        await async_client.indexes.create(
+            name="test-idx-deployment",
+            schema=_DENSE_SCHEMA_2D,
+            deployment={
+                "deployment_type": "not-a-deployment-type",
+                "cloud": "aws",
+                "region": "us-east-1",
+            },
+            timeout=-1,
+        )
+    assert 400 <= exc_info.value.status_code < 500
+    assert str(exc_info.value)
 
 
 @pytest.mark.integration
@@ -466,7 +466,8 @@ async def test_api_error_exposes_status_reason_headers_body_async(
 
     For each:
     - status_code is an int matching the HTTP status
-    - reason is a non-empty string (HTTP reason phrase)
+    - reason is the server's ``error.reason`` or None (since 11.0.0 it is no
+      longer the HTTP reason phrase); the 401 also carries code UNAUTHENTICATED
     - headers is a non-empty dict
     - body attribute exists and is either a dict or None
     """
@@ -478,9 +479,8 @@ async def test_api_error_exposes_status_reason_headers_body_async(
     err = exc_info.value
     assert err.status_code == 401
     assert isinstance(err.status_code, int)
-    assert err.reason is not None
-    assert isinstance(err.reason, str)
-    assert len(err.reason) > 0
+    assert err.reason is None or isinstance(err.reason, str)
+    assert err.code == "UNAUTHENTICATED"
     assert err.headers is not None
     assert isinstance(err.headers, dict)
     assert len(err.headers) > 0
@@ -493,9 +493,7 @@ async def test_api_error_exposes_status_reason_headers_body_async(
     err2 = exc_info2.value
     assert err2.status_code == 404
     assert isinstance(err2.status_code, int)
-    assert err2.reason is not None
-    assert isinstance(err2.reason, str)
-    assert len(err2.reason) > 0
+    assert err2.reason is None or isinstance(err2.reason, str)
     assert err2.headers is not None
     assert isinstance(err2.headers, dict)
     assert len(err2.headers) > 0
