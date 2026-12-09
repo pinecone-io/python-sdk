@@ -82,8 +82,13 @@ class ModelInfo(Struct, kw_only=True):
         vector_type: For embedding models, ``"dense"`` or ``"sparse"``.
         default_dimension: For dense embedding models, the output dimension
             used when none is requested. ``None`` for sparse models.
-        supported_dimensions: For embedding models, every output dimension the
-            model can produce.
+        supported_dimensions: For dense embedding models with a fixed set of
+            output dimensions, that set. ``None`` for a dense model that
+            accepts any dimension in a range (text-embedding-3-small, for
+            one): read the range from ``min`` and ``max`` of the
+            ``supported_parameters`` entry whose ``parameter`` is
+            ``"dimension"``. Also ``None`` for sparse and reranking models,
+            which have no ``"dimension"`` entry.
         modalities: The kinds of input the model accepts, such as ``["text"]``
             or ``["text", "image"]``, in no particular order. More values may be
             added, so test membership rather than assuming the set is closed.
@@ -112,6 +117,19 @@ class ModelInfo(Struct, kw_only=True):
         True
         >>> "text" in info.modalities
         True
+
+        ``supported_dimensions`` lists the dimensions of a model that offers a
+        fixed set. A model that takes any dimension in a range reports the
+        range on its ``"dimension"`` parameter instead:
+
+        >>> info.supported_dimensions
+        [1024]
+        >>> info = pc.inference.get_model(model="text-embedding-3-small")
+        >>> info.supported_dimensions is None
+        True
+        >>> dim = next(p for p in info.supported_parameters if p.parameter == "dimension")
+        >>> dim.type, dim.min, dim.max
+        ('numeric_range', 1, 1536)
 
     .. versionchanged:: 11.0
        Added ``modalities`` and ``supported_on``. ``modality`` is deprecated: it

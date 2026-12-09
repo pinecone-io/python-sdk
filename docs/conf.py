@@ -600,6 +600,19 @@ _MODEL_INFO_RESPONSE = {
     "default_dimension": 1024,
     "modalities": ["text"],
     "supported_on": ["standalone_inference", "integrated_index", "document_index"],
+    "supported_dimensions": [1024],
+}
+
+_RANGE_MODEL_INFO_RESPONSE = {
+    "model": "text-embedding-3-small",
+    "short_description": "An embedding model with a configurable output dimension",
+    "type": "embed",
+    "supported_parameters": [
+        {"parameter": "dimension", "type": "numeric_range", "value_type": "integer",
+         "required": False, "min": 1, "max": 1536, "default": 1536},
+    ],
+    "vector_type": "dense",
+    "default_dimension": 1536,
 }
 
 _COLLECTION_RESPONSE = {
@@ -1178,7 +1191,9 @@ def _route_request(request):
             return httpx.Response(200, content=json.dumps({"models": models}).encode(),
                                   headers={"content-type": "application/json"})
         # Single model describe
-        return httpx.Response(200, content=json.dumps(_MODEL_INFO_RESPONSE).encode(),
+        _info = (_RANGE_MODEL_INFO_RESPONSE if path.endswith("/text-embedding-3-small")
+                 else _MODEL_INFO_RESPONSE)
+        return httpx.Response(200, content=json.dumps(_info).encode(),
                               headers={"content-type": "application/json"})
 
     if "/bulk/imports" in path:
