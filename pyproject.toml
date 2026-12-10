@@ -37,9 +37,10 @@ dependencies = [
     # drops symbols (e.g. httpx.BaseTransport) the SDK relies on. Without this
     # cap, `pip install --pre pinecone` resolves httpx to a broken pre-release.
     "httpx[http2]>=0.27,<1.0",
-    # 0.22 is the first msgspec release with cp315 wheels; a lower cap makes
-    # `pip install pinecone` on Python 3.15 build msgspec from source.
-    "msgspec>=0.19,<0.23",
+    # msgspec before 0.23 can segfault when several threads decode into a
+    # Struct type for the first time at once (e.g. concurrent describe_index
+    # calls on a fresh process); 0.23 fixes the race and ships cp315 wheels.
+    "msgspec>=0.23,<0.24",
     "orjson>=3.11,<4",
     # Imported at module scope by pinecone/async_client/assistants.py for async
     # file IO. httpx happens to require it too, but every module the package
