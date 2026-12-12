@@ -1,14 +1,59 @@
-"""Shared decoding helpers for adapter modules."""
+"""Shared decoding helpers for adapter modules.
+
+Every helper here reads unknown response values the way
+:mod:`pinecone._internal.adapters._open` describes: when the closed types
+reject a response, the decode is retried once with the values they cannot
+represent removed. A response that names nothing unknown never pays for the
+retry.
+"""
 
 from __future__ import annotations
 
-from typing import Any, TypeVar
+import inspect
+from typing import Any, TypeVar, overload
 
 import msgspec
+import orjson
 
+from pinecone._internal.adapters._open import drop_unknown_values
 from pinecone.errors.exceptions import ResponseParsingError
 
 T = TypeVar("T")
+
+_DECODE_ERRORS = (msgspec.ValidationError, msgspec.DecodeError)
+
+
+def _type_name(type: Any) -> str:
+    return type.__name__ if inspect.isclass(type) else str(type)
+
+
+def _parsing_error(type: Any, exc: Exception) -> ResponseParsingError:
+    return ResponseParsingError(
+        f"Failed to parse API response as {_type_name(type)}: {exc}",
+        cause=exc,
+    )
+
+
+def _retry_open(obj: Any, type: Any, first_error: Exception, *, strict: bool) -> Any:
+    opened, changed = drop_unknown_values(obj, type)
+    if not changed:
+        raise _parsing_error(type, first_error) from first_error
+    try:
+        return msgspec.convert(opened, type, strict=strict)
+    except _DECODE_ERRORS as exc:
+        raise _parsing_error(type, exc) from exc
+
+
+def _decode(data: bytes, type: type[T], *, strict: bool) -> T:
+    try:
+        return msgspec.json.decode(data, type=type, strict=strict)
+    except _DECODE_ERRORS as exc:
+        try:
+            obj = orjson.loads(data)
+        except orjson.JSONDecodeError:
+            raise _parsing_error(type, exc) from exc
+        result: T = _retry_open(obj, type, exc, strict=strict)
+        return result
 
 
 def decode_response(data: bytes, type: type[T]) -> T:
@@ -22,15 +67,10 @@ def decode_response(data: bytes, type: type[T]) -> T:
         T: Decoded instance of ``type``.
 
     Raises:
-        ResponseParsingError: If *data* cannot be decoded into *type*.
+        ResponseParsingError: If *data* cannot be decoded into *type*, even
+            with the values it cannot represent removed.
     """
-    try:
-        return msgspec.json.decode(data, type=type)
-    except (msgspec.ValidationError, msgspec.DecodeError) as exc:
-        raise ResponseParsingError(
-            f"Failed to parse API response as {type.__name__}: {exc}",
-            cause=exc,
-        ) from exc
+    return _decode(data, type, strict=True)
 
 
 def decode_response_lax(data: bytes, type: type[T]) -> T:
@@ -43,25 +83,21 @@ def decode_response_lax(data: bytes, type: type[T]) -> T:
     Raises:
         ResponseParsingError: If *data* cannot be decoded into *type*.
     """
-    try:
-        return msgspec.json.decode(data, type=type, strict=False)
-    except (msgspec.ValidationError, msgspec.DecodeError) as exc:
-        raise ResponseParsingError(
-            f"Failed to parse API response as {type.__name__}: {exc}",
-            cause=exc,
-        ) from exc
+    return _decode(data, type, strict=False)
 
 
-def convert_response(obj: Any, type: type[T]) -> T:
+@overload
+def convert_response(obj: Any, type: type[T]) -> T: ...
+@overload
+def convert_response(obj: Any, type: Any) -> Any: ...
+def convert_response(obj: Any, type: Any) -> Any:
     """Convert a Python object into an instance of *type*, wrapping errors.
 
     Raises:
-        ResponseParsingError: If *obj* cannot be converted into *type*.
+        ResponseParsingError: If *obj* cannot be converted into *type*, even
+            with the values it cannot represent removed.
     """
     try:
         return msgspec.convert(obj, type)
-    except (msgspec.ValidationError, msgspec.DecodeError) as exc:
-        raise ResponseParsingError(
-            f"Failed to parse API response as {type.__name__}: {exc}",
-            cause=exc,
-        ) from exc
+    except _DECODE_ERRORS as exc:
+        return _retry_open(obj, type, exc, strict=True)

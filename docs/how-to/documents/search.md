@@ -188,8 +188,10 @@ To weight terms or combine several full-text clauses, see [Combine clauses](#com
 
 `text` and `query_string` clauses can share one `score_by` list. They are OR'd: a
 document that matches any clause is returned, and one that matches several scores the
-sum of its scores. Repeating a clause does not up-weight it; to weight a term, give it a
-`^N` boost inside a `QueryStringQuery`, such as `title:aqueduct^3`. To require terms
+sum of its scores. Repeating a clause does not up-weight it, but one query written as
+both a `text` and a `query_string` clause is not a repeat: a document matching both
+scores the sum of the two. To weight a term, give it a `^N` boost inside a
+`QueryStringQuery`, such as `title:aqueduct^3`. To require terms
 together, use `AND` inside one `QueryStringQuery`.
 
 This search matches "roman aqueduct" in `title` or `body`, and ranks documents whose
@@ -212,20 +214,20 @@ Currently, a `dense_vector`, `sparse_vector`, `embed`, or `sparse_embed` clause 
 the only clause in `score_by`. To rank by meaning and keep only documents that contain
 certain words, add a text-match filter, as in [Filter the search](#filter-the-search).
 To rank by both meaning and keywords, run one search per clause and merge the results in
-your code, for example with
-[reciprocal rank fusion](https://docs.pinecone.io/guides/search/reciprocal-rank-fusion).
+your code.
 
 ## Choose what comes back
 
 `response.matches` is ordered best first; an empty list means nothing matched. Each match
 is a {class}`~pinecone.models.documents.document.Document`: read `doc.id` and
-`doc.score`, then your own fields as attributes.
+`doc.score`, then your own fields as attributes (`doc.title`) or by key (`doc["title"]`).
 
 By default a match carries only its ID and score. Name the fields you will read in
 `include_fields`, or pass `["*"]` for every stored field. Use `doc.get("year")` for a
-field some documents lack, since attribute access raises `AttributeError` when the field
-is absent. A string field declared with `store_text=False` has no stored text to return,
-and naming it in `include_fields` fails with a `400`.
+field some documents lack, or check `"year" in doc` first, since attribute and key access
+raise `AttributeError` and `KeyError` when the field is absent. A string field declared
+with `store_text=False` has no stored text to return, and naming it in `include_fields`
+fails with a `400`.
 
 ## Filter the search
 
@@ -255,6 +257,10 @@ response = index.documents.search(
     },
 )
 ```
+
+A `datetime`, `date`, or `time` value in a filter is sent as its ISO-8601 string. `$eq`
+matches it against the stored string, but `$gt`, `$gte`, `$lt`, and `$lte` take numbers
+only and reject it with a `400`, so use a numeric timestamp field for range queries.
 
 To assemble a filter in code, {class}`~pinecone.utils.filter_builder.Field` builds the
 same dict; pass its `to_dict()` result as `filter`:

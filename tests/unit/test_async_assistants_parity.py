@@ -1,7 +1,7 @@
 """Sync/async parity for the assistant control-plane and evaluation surface.
 
 Now that ``Assistants`` and ``AsyncAssistants`` speak one
-``ASSISTANT_API_VERSION`` (2026-07) against the same handlers, the two
+``ASSISTANT_API_VERSION`` against the same handlers, the two
 clients differ only in ``await``. These tests hold them to that: identical
 parameter names, kinds, defaults and annotations, identical return
 annotations modulo ``AsyncPaginator``, and identical exception types and
@@ -87,18 +87,6 @@ def test_assistants_return_annotation_parity(method_name: str) -> None:
     assert _comparable(sync_return) == _comparable(async_return), (
         f"{method_name}: return annotation differs (sync={sync_return}, async={async_return})"
     )
-
-
-async def test_invalid_region_error_parity(
-    sync_assistants: Assistants, async_assistants: AsyncAssistants
-) -> None:
-    with pytest.raises(PineconeValueError) as sync_exc:
-        sync_assistants.create(name="test-assistant", region="ap-southeast-1")
-    with pytest.raises(PineconeValueError) as async_exc:
-        await async_assistants.create(name="test-assistant", region="ap-southeast-1")
-
-    assert type(sync_exc.value) is type(async_exc.value)
-    assert str(sync_exc.value) == str(async_exc.value)
 
 
 @pytest.mark.parametrize("method_name", ["create", "delete", "describe", "update"])

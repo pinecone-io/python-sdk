@@ -13,9 +13,10 @@ rejected rather than dropped, so an option that has no effect cannot go unnotice
 ``text`` and ``query_string`` clauses can be combined in one search to score on several
 signals at once. The clauses are OR'd: a document matching any of them is returned, and
 one matching several scores the sum of the scores from each clause it matches. Repeating
-a clause, naming a field twice, or writing one query as both a ``text`` and a
-``query_string`` clause scores it once, so repeating a clause does not up-weight it; a
-``^N`` boost in a ``query_string`` clause does up-weight a term. A vector clause, and an
+a clause or naming a field twice scores it once, so repeating a clause does not up-weight
+it. Writing one query as both a ``text`` and a ``query_string`` clause is not a repeat: a
+document matching both scores the sum of the two; a ``^N`` boost in a ``query_string``
+clause does up-weight a term. A vector clause, and an
 ``embed`` or ``sparse_embed`` clause, has to stand alone.
 """
 
@@ -26,7 +27,7 @@ from typing import Any
 
 from msgspec import Struct
 
-from pinecone.errors.exceptions import PineconeTypeError
+from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError
 from pinecone.models.vectors.sparse import SparseValues
 
 __all__ = [
@@ -52,9 +53,11 @@ def _single_field(kind: str, field: str | None, fields: list[str] | None) -> str
         return field
     _reject_bare_str(fields)
     if field is not None:
-        raise ValueError(f"{kind} scoring accepts 'field' or 'fields', but not both")
+        raise PineconeValueError(f"{kind} scoring accepts 'field' or 'fields', but not both")
     if len(fields) != 1:
-        raise ValueError(f"{kind} scoring requires specifying the name of exactly one field")
+        raise PineconeValueError(
+            f"{kind} scoring requires specifying the name of exactly one field"
+        )
     return fields[0]
 
 
@@ -97,7 +100,7 @@ class TextQuery(
             ``None``, so read ``fields`` whichever way you set it.
 
     Raises:
-        ValueError: If ``fields`` ends up empty, or if both ``fields`` and ``field`` are
+        PineconeValueError: If ``fields`` ends up empty, or if both ``fields`` and ``field`` are
             given.
 
     Examples:
@@ -116,7 +119,7 @@ class TextQuery(
     def __post_init__(self) -> None:
         if self.field is not None:
             if self.fields is not None:
-                raise ValueError(
+                raise PineconeValueError(
                     "TextQuery accepts `fields=[...]` or the deprecated `field=...`, but not both."
                 )
             warnings.warn(
@@ -128,7 +131,7 @@ class TextQuery(
             self.field = None
         _reject_bare_str(self.fields)
         if not self.fields:
-            raise ValueError("Text scoring requires specifying at least one field")
+            raise PineconeValueError("Text scoring requires specifying at least one field")
 
 
 class QueryStringQuery(
@@ -154,7 +157,7 @@ class QueryStringQuery(
         fields: Not accepted. Name the fields with qualifiers in ``query`` instead.
 
     Raises:
-        ValueError: If ``field`` or ``fields`` is given.
+        PineconeValueError: If ``field`` or ``fields`` is given.
 
     Examples:
         >>> from pinecone.models.documents.score_by import QueryStringQuery
@@ -170,7 +173,7 @@ class QueryStringQuery(
 
     def __post_init__(self) -> None:
         if self.field is not None or self.fields is not None:
-            raise ValueError(
+            raise PineconeValueError(
                 "'score_by' clauses of type 'query_string' must not specify 'field' or "
                 "'fields'; use Lucene-style field qualifiers (e.g. 'field_name:value') "
                 "in the query string instead"
@@ -201,7 +204,7 @@ class DenseVectorQuery(
             of ``field``. It is moved into ``field`` and reads back as ``None``.
 
     Raises:
-        ValueError: If ``field`` is empty, ``values`` is empty, ``fields`` does not hold
+        PineconeValueError: If ``field`` is empty, ``values`` is empty, ``fields`` does not hold
             exactly one name, or both ``field`` and ``fields`` are given.
         PineconeTypeError: If ``values`` is not a sequence or array, such as a single
             number or a 0-dimensional numpy array.
@@ -225,19 +228,19 @@ class DenseVectorQuery(
         self.field = _single_field("dense_vector", self.field, self.fields)
         self.fields = None
         if not self.field:
-            raise ValueError(
+            raise PineconeValueError(
                 "dense_vector scoring requires specifying the name of exactly one field"
             )
         self.values = _plain_list(self.values, "DenseVectorQuery values")
         if self.values is None:
-            raise ValueError("dense_vector scoring requires a non-empty 'values' array")
+            raise PineconeValueError("dense_vector scoring requires a non-empty 'values' array")
         if not hasattr(self.values, "__len__"):
             raise PineconeTypeError(
                 "DenseVectorQuery values must be a sequence or array of numbers, "
                 f"got {type(self.values).__name__}"
             )
         if len(self.values) == 0:
-            raise ValueError("dense_vector scoring requires a non-empty 'values' array")
+            raise PineconeValueError("dense_vector scoring requires a non-empty 'values' array")
 
 
 class SparseVectorQuery(
@@ -265,7 +268,7 @@ class SparseVectorQuery(
             ``field``. It is moved into ``field`` and reads back as ``None``.
 
     Raises:
-        ValueError: If ``field`` is empty, ``fields`` does not hold exactly one name, or
+        PineconeValueError: If ``field`` is empty, ``fields`` does not hold exactly one name, or
             both ``field`` and ``fields`` are given.
         PineconeTypeError: If the ``indices`` or ``values`` of ``sparse_values`` has a
             ``tolist()`` method that does not return a list, such as a 0-dimensional numpy
@@ -292,7 +295,7 @@ class SparseVectorQuery(
         self.field = _single_field("sparse_vector", self.field, self.fields)
         self.fields = None
         if not self.field:
-            raise ValueError(
+            raise PineconeValueError(
                 "sparse_vector scoring requires specifying the name of exactly one field"
             )
         if isinstance(self.sparse_values, SparseValues) and (
@@ -335,7 +338,7 @@ class EmbedQuery(
             checks it; leave it unset to embed with the field's ``read_parameters``.
 
     Raises:
-        ValueError: If ``field`` or ``query`` is empty, ``fields`` does not hold exactly
+        PineconeValueError: If ``field`` or ``query`` is empty, ``fields`` does not hold exactly
             one name, or both ``field`` and ``fields`` are given.
 
     Examples:
@@ -367,9 +370,11 @@ class EmbedQuery(
         self.field = _single_field("embed", self.field, self.fields)
         self.fields = None
         if not self.field:
-            raise ValueError("embed scoring requires specifying the name of exactly one field")
+            raise PineconeValueError(
+                "embed scoring requires specifying the name of exactly one field"
+            )
         if not self.query:
-            raise ValueError("embed scoring requires a non-empty 'query'")
+            raise PineconeValueError("embed scoring requires a non-empty 'query'")
 
 
 class SparseEmbedQuery(
@@ -395,7 +400,7 @@ class SparseEmbedQuery(
             ``field``. It is moved into ``field`` and reads back as ``None``.
 
     Raises:
-        ValueError: If ``field`` or ``query`` is empty, ``fields`` does not hold exactly
+        PineconeValueError: If ``field`` or ``query`` is empty, ``fields`` does not hold exactly
             one name, or both ``field`` and ``fields`` are given.
 
     Examples:
@@ -416,11 +421,11 @@ class SparseEmbedQuery(
         self.field = _single_field("sparse_embed", self.field, self.fields)
         self.fields = None
         if not self.field:
-            raise ValueError(
+            raise PineconeValueError(
                 "sparse_embed scoring requires specifying the name of exactly one field"
             )
         if not self.query:
-            raise ValueError("sparse_embed scoring requires a non-empty 'query'")
+            raise PineconeValueError("sparse_embed scoring requires a non-empty 'query'")
 
 
 DocumentScoringMethod = (

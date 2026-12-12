@@ -32,6 +32,7 @@ USER: dict[str, Any] = {
     "id": "e2e92523-85dc-4142-b8c2-e681be8b78df",
     "email": "alice@example.com",
     "name": "Alice Example",
+    "accounts": [{"type": "sso", "name_id": "alice@example.com"}, {"type": "personal"}],
 }
 
 USER_ID: str = USER["id"]

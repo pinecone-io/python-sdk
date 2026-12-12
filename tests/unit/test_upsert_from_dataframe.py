@@ -148,7 +148,7 @@ class TestUpsertFromDataframeBatching:
         idx.upsert.assert_called_once()
         call_kwargs = idx.upsert.call_args[1]
         assert len(call_kwargs["vectors"]) == 1200
-        assert call_kwargs["batch_size"] == 500
+        assert call_kwargs["batch_size"] == 100
 
     def test_upsert_from_dataframe_custom_batch_size(self) -> None:
         pd = pytest.importorskip("pandas")
@@ -188,9 +188,9 @@ class TestUpsertFromDataframeBatching:
 class TestUpsertFromDataframeDefaults:
     """Default values and aggregation."""
 
-    def test_upsert_from_dataframe_default_batch_500(self) -> None:
+    def test_upsert_from_dataframe_default_batch_100(self) -> None:
         sig = inspect.signature(Index.upsert_from_dataframe)
-        assert sig.parameters["batch_size"].default == 500
+        assert sig.parameters["batch_size"].default == 100
 
     def test_upsert_from_dataframe_timeout_defaults_to_none(self) -> None:
         sig = inspect.signature(Index.upsert_from_dataframe)
@@ -306,7 +306,7 @@ class TestAsyncUpsertFromDataframe:
         call_kwargs = async_idx.upsert.call_args[1]
         assert len(call_kwargs["vectors"]) == 3
         assert call_kwargs["vectors"][0] == {"id": "v1", "values": [0.1, 0.2]}
-        assert call_kwargs["batch_size"] == 500
+        assert call_kwargs["batch_size"] == 100
 
     @pytest.mark.asyncio
     async def test_async_forwards_all_knobs(self) -> None:

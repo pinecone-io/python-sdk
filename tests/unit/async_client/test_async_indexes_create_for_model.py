@@ -22,7 +22,7 @@ from pinecone._internal.config import PineconeConfig
 from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import AsyncHTTPClient
 from pinecone.async_client.indexes import AsyncIndexes
-from pinecone.errors.exceptions import PineconeValueError
+from pinecone.errors.exceptions import ApiError, PineconeValueError
 from pinecone.models.indexes.index import IndexModel
 from pinecone.models.indexes.specs import EmbedConfig
 from tests.factories import make_index_response
@@ -225,6 +225,65 @@ async def test_create_for_model_accepts_index_embed(indexes: AsyncIndexes) -> No
     assert body["embed"]["field_map"] == {"text": "chunk_text"}
 
 
+@respx.mock
+@pytest.mark.parametrize(
+    "extra",
+    [{"processing_location": "us"}, {"dimention": 512}],
+    ids=["processing_location", "typo"],
+)
+async def test_create_for_model_sends_unlisted_embed_keys_as_given(
+    indexes: AsyncIndexes, extra: dict[str, object]
+) -> None:
+    route = _mock_route()
+
+    await indexes.create_for_model(
+        name="semantic-index", cloud="aws", region="us-east-1", embed={**EMBED, **extra}, timeout=-1
+    )
+
+    body = json.loads(route.calls.last.request.content)
+    assert body["embed"] == {**EMBED, **extra}
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    "falsy",
+    [{"dimension": 0}, {"metric": ""}, {"write_parameters": {}}, {"read_parameters": {}}],
+    ids=["dimension_0", "metric_empty", "write_parameters_empty", "read_parameters_empty"],
+)
+async def test_create_for_model_sends_falsy_embed_values_as_given(
+    indexes: AsyncIndexes, falsy: dict[str, object]
+) -> None:
+    route = _mock_route()
+
+    await indexes.create_for_model(
+        name="semantic-index", cloud="aws", region="us-east-1", embed={**EMBED, **falsy}, timeout=-1
+    )
+
+    body = json.loads(route.calls.last.request.content)
+    assert body["embed"] == {**EMBED, **falsy}
+
+
+@respx.mock
+async def test_create_for_model_unlisted_embed_key_surfaces_server_422(
+    indexes: AsyncIndexes,
+) -> None:
+    respx.post(f"{BASE_URL}/indexes/create-for-model").mock(
+        return_value=httpx.Response(
+            422, json={"error": {"message": "embed.processing_location: unknown field"}}
+        )
+    )
+
+    with pytest.raises(ApiError) as exc_info:
+        await indexes.create_for_model(
+            name="semantic-index",
+            cloud="aws",
+            region="us-east-1",
+            embed={**EMBED, "processing_location": "us"},
+            timeout=-1,
+        )
+    assert exc_info.value.status_code == 422
+
+
 # ---------------------------------------------------------------------------
 # Validation
 # ---------------------------------------------------------------------------
@@ -254,13 +313,6 @@ async def test_create_for_model_invalid_name_raises(indexes: AsyncIndexes) -> No
 async def test_create_for_model_empty_cloud_raises(indexes: AsyncIndexes) -> None:
     with pytest.raises(PineconeValueError, match="cloud"):
         await indexes.create_for_model(name="x", cloud="", region="us-east-1", embed=EMBED)
-
-
-async def test_create_for_model_invalid_deletion_protection_raises(indexes: AsyncIndexes) -> None:
-    with pytest.raises(PineconeValueError, match="deletion_protection"):
-        await indexes.create_for_model(
-            name="x", cloud="aws", region="us-east-1", embed=EMBED, deletion_protection="on"
-        )
 
 
 # ---------------------------------------------------------------------------

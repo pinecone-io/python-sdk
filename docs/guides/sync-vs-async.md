@@ -190,6 +190,15 @@ A client carries your API key, resolved host, and connection pool, so build one 
 it rather than constructing one per call. See
 [Connection Pooling](performance.md#connection-pooling).
 
+A closed client stays closed: any call on it raises `PineconeError`, so build a new client
+rather than reusing one after `close()` or after its `with` block exits.
+
+Use one async client per event loop. Its connections belong to the loop that opened
+them, so a client shared by two loops running at once raises `PineconeError`. A client
+reused across successive `asyncio.run()` calls opens a fresh connection pool on each new
+loop. Entering the client inside the coroutine you pass to `asyncio.run()`, as above, avoids
+both.
+
 
 ## Other differences
 

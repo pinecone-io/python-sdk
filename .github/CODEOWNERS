@@ -1,0 +1,5 @@
+/tests/unit/tooling/index_client_methods.txt @jhamon
+/tests/unit/tooling/test_index_client_methods.py @jhamon
+/.github/CODEOWNERS @jhamon
+/tests/unit/tooling/pinecone_client_methods.txt @jhamon
+/tests/unit/tooling/test_pinecone_client_methods.py @jhamon

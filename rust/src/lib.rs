@@ -89,4 +89,43 @@ mod proto_schema_tests {
             ]
         );
     }
+
+    #[test]
+    fn compiled_descriptor_declares_the_five_namespace_alias_rpcs() {
+        let fds = FileDescriptorSet::decode(DESCRIPTOR_SET).expect("descriptor set decodes");
+        let service = fds
+            .file
+            .iter()
+            .flat_map(|file| &file.service)
+            .find(|svc| svc.name() == "NamespaceAliasService")
+            .expect("NamespaceAliasService missing from the compiled descriptor");
+        let mut methods: Vec<&str> = service.method.iter().map(|m| m.name()).collect();
+        methods.sort_unstable();
+
+        assert_eq!(
+            methods,
+            [
+                "CreateNamespaceAlias",
+                "DeleteNamespaceAlias",
+                "DescribeNamespaceAlias",
+                "ListNamespaceAliases",
+                "RepointNamespaceAlias",
+            ]
+        );
+    }
+
+    #[test]
+    fn alias_timestamps_render_as_rfc3339_like_the_rest_api() {
+        let whole = prost_types::Timestamp {
+            seconds: 1_788_264_000,
+            nanos: 0,
+        };
+        let micros = prost_types::Timestamp {
+            seconds: 1_788_264_000,
+            nanos: 123_456_000,
+        };
+
+        assert_eq!(whole.to_string(), "2026-09-01T12:00:00Z");
+        assert_eq!(micros.to_string(), "2026-09-01T12:00:00.123456Z");
+    }
 }

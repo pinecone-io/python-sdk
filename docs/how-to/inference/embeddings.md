@@ -84,7 +84,26 @@ print(info.max_sequence_length) # longest input accepted
 `vector_type` and `default_dimension` are `None` on a reranking model, and
 `default_dimension` is `None` on a sparse model.
 
-## Response: EmbeddingsList
+The output dimensions a dense model offers come in one of two shapes.
+`supported_dimensions` lists them when the model has a fixed set. When the model accepts
+any dimension in a range, such as `text-embedding-3-small`, `supported_dimensions` is
+`None` and the range is the `min`/`max` of the `"dimension"` entry in
+`supported_parameters`. Sparse and reranking models have neither, so check for a dense
+model first:
+
+```python
+info = pc.inference.model.get("text-embedding-3-small")
+
+if info.vector_type == "dense":
+    if info.supported_dimensions is not None:
+        print(info.supported_dimensions)  # fixed set, e.g. [1024]
+    else:
+        dim = next(p for p in info.supported_parameters if p.parameter == "dimension")
+        print(dim.min, dim.max)           # range, e.g. 1 1536
+```
+
+(response-embeddingslist)=
+## Embedding response
 
 `embed` returns an {class}`~pinecone.models.inference.embed.EmbeddingsList`. Iterating it
 yields the embeddings, and `len()` and integer indexing reach the same items:
@@ -118,7 +137,8 @@ One `embed` call returns either all-dense or all-sparse results, never a mix. Fo
 search, call `embed` once with a dense model and once with a sparse model, and pair the
 two result sets yourself.
 
-## Using the EmbedModel enum
+(using-the-embedmodel-enum)=
+## Choose a model by enum
 
 {class}`~pinecone.models.enums.EmbedModel` gives you tab-completion and typo safety in
 place of a bare string:

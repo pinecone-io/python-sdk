@@ -109,11 +109,14 @@ class SearchUsage(StructDictMixin, Struct, kw_only=True):
             search did not embed anything.
         rerank_units (int | None): Rerank units consumed, or ``None`` when the search did
             not rerank.
+        egress_bytes (int | None): Billed egress for this response, in bytes, measured on
+            the encoded response payload. ``None`` when the server does not report it.
     """
 
     read_units: int
     embed_total_tokens: int | None = None
     rerank_units: int | None = None
+    egress_bytes: int | None = None
 
 
 class Hit(StructDictMixin, Struct, kw_only=True, rename={"id_": "_id", "score_": "_score"}):
@@ -212,6 +215,9 @@ class SearchRecordsResponse(StructDictMixin, Struct, kw_only=True):
     Attributes:
         result (SearchResult): The wrapper holding ``hits``.
         usage (SearchUsage): What the search cost, broken out by stage.
+        namespace (str | None): The namespace that served the search: the one you named,
+            or the target namespace when you named a namespace alias. ``None`` when the
+            server did not report it.
         response_info (ResponseInfo | None): HTTP response metadata (request ID, LSN
             values), or ``None`` if not populated.
 
@@ -236,6 +242,7 @@ class SearchRecordsResponse(StructDictMixin, Struct, kw_only=True):
 
     result: SearchResult
     usage: SearchUsage
+    namespace: str | None = None
     response_info: ResponseInfo | None = None
 
     @overload

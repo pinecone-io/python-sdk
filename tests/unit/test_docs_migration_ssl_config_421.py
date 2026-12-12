@@ -24,6 +24,7 @@ import respx
 
 from pinecone import AsyncPinecone
 from pinecone._internal.config import PineconeConfig
+from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import AsyncHTTPClient, HTTPClient
 from pinecone.admin.admin import _OAUTH_URL, Admin
 
@@ -59,7 +60,9 @@ def _socket_ssl_context(client: httpx.Client | httpx.AsyncClient) -> ssl.SSLCont
 
 
 def _one_ca_pem() -> str:
-    context = _socket_ssl_context(HTTPClient(PineconeConfig(api_key="k"), "2026-07")._client)
+    context = _socket_ssl_context(
+        HTTPClient(PineconeConfig(api_key="k"), CONTROL_PLANE_API_VERSION)._client
+    )
     return ssl.DER_cert_to_PEM_cert(context.get_ca_certs(binary_form=True)[0])
 
 
@@ -83,8 +86,8 @@ def _materialize(kwargs: dict[str, object], tmp_path: Path) -> dict[str, object]
 def _context(lane: str, kwargs: dict[str, object]) -> ssl.SSLContext:
     config = PineconeConfig(api_key="k", host="https://api.example.com", **kwargs)  # type: ignore[arg-type]
     if lane == "sync":
-        return _socket_ssl_context(HTTPClient(config, "2026-07")._client)
-    return _socket_ssl_context(AsyncHTTPClient(config, "2026-07")._ensure_client())
+        return _socket_ssl_context(HTTPClient(config, CONTROL_PLANE_API_VERSION)._client)
+    return _socket_ssl_context(AsyncHTTPClient(config, CONTROL_PLANE_API_VERSION)._ensure_client())
 
 
 @pytest.mark.parametrize("lane", ["sync", "async"])

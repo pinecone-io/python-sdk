@@ -89,7 +89,7 @@ class TestApiErrorStrWithMetadata:
 
     def test_str_does_not_raise_on_weird_attributes(self) -> None:
         err = ApiError("msg", status_code=400)
-        err.error_code = 123  # type: ignore[assignment]
+        err.code = 123  # type: ignore[assignment]
         result = str(err)
         assert isinstance(result, str)
 
@@ -144,10 +144,10 @@ class TestApiErrorRepr:
 
 
 class TestApiErrorReprWithMetadata:
-    def test_repr_includes_error_code(self) -> None:
+    def test_repr_includes_code(self) -> None:
         err = ApiError("msg", status_code=400, error_code="INVALID_ARGUMENT")
         result = repr(err)
-        assert "error_code='INVALID_ARGUMENT'" in result
+        assert "code='INVALID_ARGUMENT'" in result
 
     def test_repr_includes_request_id(self) -> None:
         err = ApiError("msg", status_code=400, request_id="abc-123")

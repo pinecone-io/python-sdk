@@ -137,21 +137,16 @@ async def test_import_input_validation_async(async_client: AsyncPinecone) -> Non
     - unified-imp-0006: error_mode is normalized to lowercase; CONTINUE/Continue/continue
       and ABORT/Abort/abort are all accepted (they do not raise PineconeValueError).
     - unified-imp-0009: integer import IDs are silently converted to strings.
-    - unified-imp-0010: an invalid error_mode string raises PineconeValueError.
+    - unified-imp-0010: a blank error_mode raises PineconeValueError. Since 11.0.0 a
+      non-blank value the SDK doesn't list is sent as written for the server to judge.
     - unified-imp-0011: describe_import() and cancel_import() raise PineconeValueError
       for empty IDs or IDs exceeding 1000 characters.
     """
     index = await async_client.index(host="fake-host.svc.pinecone.io")
 
-    # --- unified-imp-0010: invalid error_mode raises PineconeValueError ---
-    with pytest.raises(PineconeValueError):
-        await index.start_import(uri="s3://test/bucket/", error_mode="invalid")
-
+    # --- unified-imp-0010: blank error_mode raises PineconeValueError ---
     with pytest.raises(PineconeValueError):
         await index.start_import(uri="s3://test/bucket/", error_mode="")
-
-    with pytest.raises(PineconeValueError):
-        await index.start_import(uri="s3://test/bucket/", error_mode="skip")
 
     # --- unified-imp-0006: case-insensitive normalization — must NOT raise PineconeValueError ---
     for mode in ("CONTINUE", "Continue", "continue", "ABORT", "Abort", "abort"):

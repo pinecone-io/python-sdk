@@ -8,11 +8,14 @@ import os
 import warnings
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote
 
 if TYPE_CHECKING:
     import pandas as pd  # type: ignore[import-untyped]
+
+    from pinecone.grpc.namespace_aliases import GrpcNamespaceAliases
 
 from pinecone._internal.adapters.imports_adapter import ImportsAdapter
 from pinecone._internal.adapters.vectors_adapter import VectorsAdapter, extract_response_info
@@ -34,30 +37,28 @@ from pinecone._internal.data_plane_helpers import (
     _validate_host,
 )
 from pinecone._internal.dataframe import _resolve_on_error, extract_records
+from pinecone._internal.http_client import _closed_client_error
 from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.validation import (
     DELETE_EMPTY_FILTER_MESSAGE,
     FETCH_BY_METADATA_EMPTY_FILTER_MESSAGE,
     QUERY_TOP_K_MAX,
     UPDATE_EMPTY_FILTER_MESSAGE,
-    require_creatable_namespace_name,
     require_delete_selectors,
     require_in_range,
+    require_non_empty,
     require_non_empty_filter,
     require_query_selectors,
     require_update_selectors,
     require_valid_fetch_by_metadata_limit,
     require_valid_id_prefix,
     require_valid_list_limit,
-    require_valid_namespace_limit,
-    require_valid_namespace_name,
-    require_valid_namespace_prefix,
-    require_valid_namespace_schema,
     require_valid_vector_id,
     require_valid_vector_ids,
 )
 from pinecone._internal.vector_factory import VectorFactory, validate_vector_dict
 from pinecone.errors.exceptions import (
+    PineconeRuntimeError,
     PineconeTimeoutError,
     PineconeTypeError,
     PineconeValueError,
@@ -65,15 +66,13 @@ from pinecone.errors.exceptions import (
 )
 from pinecone.grpc._protocol import GrpcChannelProtocol
 from pinecone.grpc.future import PineconeFuture
+from pinecone.grpc.namespaces import GrpcNamespaces
 from pinecone.models.batch import BatchResult
 from pinecone.models.imports.list import ImportList
 from pinecone.models.imports.model import ImportModel, StartImportResponse
 from pinecone.models.namespaces.models import (
-    IndexedFields,
     ListNamespacesResponse,
     NamespaceDescription,
-    NamespaceFieldConfig,
-    NamespaceSchema,
 )
 from pinecone.models.vectors.query_aggregator import QueryNamespacesResults, QueryResultsAggregator
 from pinecone.models.vectors.responses import (
@@ -221,43 +220,7 @@ def _dict_to_usage(data: dict[str, Any] | None) -> Usage | None:
     """Convert a usage dict to a Usage model, or None."""
     if data is None:
         return None
-    return Usage(read_units=data.get("read_units", 0))
-
-
-def _dict_to_namespace_description(data: dict[str, Any]) -> NamespaceDescription:
-    """Convert a GrpcChannel namespace dict to a NamespaceDescription model.
-
-    Shared by create_namespace, describe_namespace, and list_namespaces_paginated
-    to convert the dict payload returned by the Rust-backed GrpcChannel into a
-    typed NamespaceDescription, including optional schema and indexed_fields.
-
-    ``indexed_fields`` arrives as a bare list of names here, where the REST JSON
-    nests the same names under a ``fields`` key — see
-    ``namespace_description_to_py_dict`` in rust/src/transport.rs. Both shapes
-    have to produce the same model, so the two readers cannot be collapsed.
-    """
-    schema: NamespaceSchema | None = None
-    raw_schema = data.get("schema")
-    if raw_schema is not None:
-        schema = NamespaceSchema(
-            fields={
-                k: NamespaceFieldConfig(filterable=v["filterable"])
-                for k, v in raw_schema.get("fields", {}).items()
-            }
-        )
-
-    indexed_fields: IndexedFields | None = None
-    raw_indexed = data.get("indexed_fields")
-    if raw_indexed is not None:
-        indexed_fields = IndexedFields(fields=list(raw_indexed))
-
-    return NamespaceDescription(
-        name=data.get("name", ""),
-        record_count=data.get("record_count", 0),
-        schema=schema,
-        indexed_fields=indexed_fields,
-        size_bytes=data.get("size_bytes", 0),
-    )
+    return Usage(read_units=data.get("read_units", 0), egress_bytes=data.get("egress_bytes"))
 
 
 # gRPC's retry defaults, which differ from REST's (3 / 0.25s / 60s). The counts and
@@ -330,6 +293,62 @@ def _limiter_host(host: str) -> str:
     return bare
 
 
+_DEFAULT_TIMEOUT_S = 20.0
+_GRPC_DEFAULT_PORT = 443
+
+
+def _with_grpc_default_port(endpoint: str) -> str:
+    """Give a plaintext *endpoint* the port the gRPC channel dials when it has none.
+
+    The channel appends ``:443`` to an endpoint without a port, whatever its
+    scheme. An ``http`` URL without one would send the REST half to port 80, a
+    different listener from the one the gRPC half reaches.
+    """
+    scheme, sep, rest = endpoint.partition("://")
+    if scheme != "http" or not sep:
+        return endpoint
+    authority, slash, path = rest.partition("/")
+    if ":" in authority:
+        return endpoint
+    return f"{scheme}://{authority}:{_GRPC_DEFAULT_PORT}{slash}{path}"
+
+
+_PEM_CERTIFICATE_MARKER = b"-----BEGIN CERTIFICATE-----"
+
+
+def _read_ca_bundle(path: str | None) -> bytes | None:
+    """Read ``ssl_ca_certs`` into PEM bytes for the gRPC channel's TLS handshake.
+
+    REST hands the same path to :func:`ssl.create_default_context`, which takes a
+    bundle file or a directory of them; a directory is read here file by file,
+    keeping the ones that hold PEM certificates.
+
+    Raises:
+        FileNotFoundError: If *path* does not exist, as REST raises for it.
+        PineconeValueError: If *path* holds no PEM certificate.
+    """
+    if not path:
+        return None
+    if os.path.isdir(path):
+        chunks = []
+        for entry in sorted(os.scandir(path), key=lambda e: e.name):
+            if entry.is_file():
+                with open(entry.path, "rb") as f:
+                    data = f.read()
+                if _PEM_CERTIFICATE_MARKER in data:
+                    chunks.append(data)
+        pem = b"\n".join(chunks)
+    else:
+        with open(path, "rb") as f:
+            pem = f.read()
+    if _PEM_CERTIFICATE_MARKER not in pem:
+        raise PineconeValueError(
+            f"ssl_ca_certs {path!r} holds no PEM certificate, so the gRPC channel "
+            "would trust no server. Pass a PEM bundle, or a directory of them."
+        )
+    return pem
+
+
 def _as_sentence(text: str) -> str:
     """Close the wrapped message off, so appended guidance starts a new sentence.
 
@@ -359,10 +378,10 @@ class GrpcIndex:
     differences are visible in the code you write: the ``*_async`` methods here
     return a :class:`~pinecone.grpc.future.PineconeFuture` rather than
     something you ``await``; ``retry_config.retryable_status_codes`` has no
-    effect, since this transport retries gRPC status codes rather than HTTP
-    ones; and :meth:`upsert_records` and :meth:`search` still travel over REST,
-    because the gRPC API has no records operations. See
-    `Using the gRPC client <https://sdk.pinecone.io/python/guides/grpc.html>`__.
+    effect on the gRPC calls, since that transport retries gRPC status codes
+    rather than HTTP ones; and the records and bulk-import methods still travel
+    over REST, because the gRPC API exposes neither. See `Using the gRPC client
+    <https://sdk.pinecone.io/python/guides/grpc.html>`__.
 
     Args:
         host (str): The index-specific data plane host, e.g.
@@ -387,29 +406,38 @@ class GrpcIndex:
             scheme, not the TLS material, decides what goes on the wire. A resolved
             ``http`` scheme against a host outside loopback and the RFC 1918
             private ranges warns once per process, because the API key and every
-            payload then cross the network unencrypted.
+            payload then cross the network unencrypted. A scheme set here or in the
+            env var also applies to the REST calls this client makes, and
+            :attr:`host` reports it. An ``http`` host given without a port is
+            dialled on 443 by both halves, as the gRPC channel always does.
         timeout (float): Deadline in seconds for a **single attempt** of a request,
-            not for the call as a whole. Defaults to ``20.0``. A per-call
-            ``timeout=`` does not replace it: the channel keeps this one too, so the
-            shorter of the two governs.
+            not for the call as a whole. Defaults to ``20.0``, which
+            :meth:`Pinecone.index() <pinecone.Pinecone.index>` keeps unless the
+            client was given a ``timeout``. A per-call ``timeout=`` does not replace
+            it: the channel keeps this one too, so the shorter of the two governs.
         connect_timeout (float): Connection timeout in seconds. Defaults to ``1.0``.
-        retry_config (RetryConfig | None): Retry policy for transient gRPC errors.
-            Accepts the same :class:`~pinecone._internal.config.RetryConfig` REST
-            uses. ``None`` (default) uses the gRPC defaults (``max_retries=5``,
-            ``backoff_factor=0.1``, ``max_wait=60.0``), which differ from REST's, so
-            a ``retry_config`` you leave unset on :class:`~pinecone.Pinecone` does
-            not carry over here. Its ``retryable_status_codes`` field is **ignored
-            on this transport**: it carries HTTP statuses, and the codes retried
-            here are gRPC ones. See
+        retry_config (RetryConfig | None): Retry policy for transient errors on both
+            halves of this client: the gRPC channel, and the REST calls the records
+            and import methods make. Accepts the same
+            :class:`~pinecone._internal.config.RetryConfig` REST uses. ``None``
+            (default) keeps each transport's defaults: gRPC uses ``max_retries=5``
+            and ``backoff_factor=0.1``, REST uses ``max_retries=3`` and
+            ``backoff_factor=0.25``, and both use ``max_wait=60.0``. A
+            ``retry_config`` you leave unset on :class:`~pinecone.Pinecone` does not
+            carry over here. Its ``on_throttle`` reaches only the gRPC channel. Its
+            ``retryable_status_codes`` field is **ignored on the gRPC channel**,
+            since it carries HTTP statuses and the codes retried there are gRPC
+            ones, but it does apply to the REST-backed methods. See
             `Retries and resilience <https://sdk.pinecone.io/python/guides/retries.html>`__.
         proxy_url (str | None): HTTP proxy URL, e.g.
             ``"http://proxy.internal:3128"``. gRPC traffic is tunnelled through it
-            with HTTP CONNECT. Credentials in the URL, e.g.
-            ``"http://user:pass@proxy.internal:3128"``, are percent-decoded and sent
-            as ``Proxy-Authorization: Basic ...``. Only ``http://`` proxies are
-            supported: the CONNECT request always goes to the proxy in plaintext,
-            so any other scheme (``https://``, ``socks5://``, ...) or a URL without
-            a scheme raises :exc:`PineconeValueError`.
+            with HTTP CONNECT, and the REST calls this client makes use it too.
+            Credentials in the URL, e.g. ``"http://user:pass@proxy.internal:3128"``,
+            are percent-decoded and sent as ``Proxy-Authorization: Basic ...``.
+            Only ``http://`` proxies are supported: the CONNECT request always goes
+            to the proxy in plaintext, so any other scheme (``https://``,
+            ``socks5://``, ...) or a URL without a scheme raises
+            :exc:`PineconeValueError`.
         on_throttle (Callable[[str], None] | None): Called with the bare host name
             each time a request fails with a retryable gRPC status, whether or not
             it is retried. Use it for observability, e.g. counting throttles per
@@ -419,6 +447,20 @@ class GrpcIndex:
         limiter_registry (_AdaptiveLimiterRegistry | None): SDK-internal. Registry
             the bulk paths consult to back off under throttling. Wired by
             :meth:`~pinecone.Pinecone.index`; not intended for user configuration.
+
+    Built by :meth:`Pinecone.index() <pinecone.Pinecone.index>`, it also takes the
+    client's ``additional_headers``, ``proxy_headers``, ``ssl_ca_certs``,
+    ``ssl_verify`` and ``connection_pool_maxsize``, which have no keyword here.
+    The REST calls get all five, as an :class:`~pinecone.index.Index` from the
+    same client does. The gRPC channel sends ``additional_headers`` as metadata
+    (except ``user-agent``, ``content-type``, ``te`` and ``grpc-status``,
+    ``grpc-message`` and ``grpc-message-type``, which the transport reserves; a
+    name ending in ``-bin`` goes as binary metadata, base64-encoded on the wire),
+    sends ``proxy_headers`` on the proxy's CONNECT request, and trusts exactly the
+    ``ssl_ca_certs`` bundle in place of the system roots. Two have no gRPC
+    equivalent and apply to the REST calls only: ``ssl_verify=False``, since the
+    channel always verifies the server's certificate, and
+    ``connection_pool_maxsize``, since the channel is one HTTP/2 connection.
 
     Raises:
         :exc:`PineconeValueError`: If no API key can be resolved, the key is blank or
@@ -497,12 +539,13 @@ class GrpcIndex:
         source_tag: str | None = None,
         secure: bool = True,
         grpc_scheme: Literal["http", "https"] | None = None,
-        timeout: float = 20.0,
+        timeout: float = _DEFAULT_TIMEOUT_S,
         connect_timeout: float = 1.0,
         retry_config: RetryConfig | None = None,
         proxy_url: str | None = None,
         on_throttle: Callable[[str], None] | None = None,
         limiter_registry: _AdaptiveLimiterRegistry | None = None,
+        _client_config: PineconeConfig | None = None,
     ) -> None:
         # Resolve API key: explicit arg > env var
         resolved_key = api_key or os.environ.get("PINECONE_API_KEY", "")
@@ -516,9 +559,13 @@ class GrpcIndex:
         if proxy_url:
             validate_proxy_url(proxy_url, grpc=True)
 
-        # Validate and normalize host
+        # Validate and normalize host. A configured scheme decides the REST
+        # half's scheme too, so a plaintext data plane is not dialled over https.
         self._request_timeout = timeout
-        self._host = _validate_host(host)
+        validated_host = _validate_host(host)
+        scheme = resolve_grpc_scheme(grpc_scheme)
+        endpoint = _build_grpc_endpoint(validated_host, secure=secure, scheme=scheme)
+        self._host = _with_grpc_default_port(endpoint) if scheme is not None else validated_host
         self._limiter_host = _limiter_host(self._host)
         # A directly-constructed handle has no client behind it to supply one,
         # and without a registry the bulk paths do no adaptive backoff at all.
@@ -526,32 +573,42 @@ class GrpcIndex:
         self._limiter_registry = limiter_registry or _AdaptiveLimiterRegistry()
         self._source_tag = source_tag
 
-        # Built before the channel and executor so an invalid timeout raises
-        # before anything that needs closing exists.
-        rest_config = PineconeConfig(
-            api_key=resolved_key,
-            host=self._host,
-            timeout=timeout,
-            source_tag=source_tag or "",
-            ssl_verify=secure,
-        )
-
-        # Build gRPC endpoint and create the Rust-backed channel
-        endpoint = _build_grpc_endpoint(
-            self._host, secure=secure, scheme=resolve_grpc_scheme(grpc_scheme)
-        )
-
-        from pinecone import __version__
-        from pinecone._grpc import GrpcChannel  # type: ignore[import-not-found]
-
-        # `retryable_status_codes` is deliberately not forwarded: it carries HTTP
-        # statuses, and this transport retries a fixed set of tonic::Code values.
+        # `retryable_status_codes` is deliberately not forwarded to the gRPC channel: it
+        # carries HTTP statuses, and the channel retries a fixed set of tonic::Code values.
         # Forcing HTTP statuses through a gRPC channel would be meaningless.
         self._retry_config = retry_config or RetryConfig(
             max_retries=_GRPC_DEFAULT_MAX_RETRIES,
             backoff_factor=_GRPC_DEFAULT_BACKOFF_FACTOR,
             max_wait=_GRPC_DEFAULT_MAX_WAIT,
         )
+
+        # Built before the channel and executor so an invalid timeout raises
+        # before anything that needs closing exists. The client's settings reach
+        # the REST calls as they reach a REST Index from the same client.
+        client = _client_config or PineconeConfig(api_key=resolved_key, host=self._host)
+        rest_config = PineconeConfig(
+            api_key=resolved_key,
+            host=self._host,
+            timeout=timeout,
+            additional_headers=dict(client.additional_headers),
+            source_tag=source_tag or "",
+            proxy_url=proxy_url or "",
+            proxy_headers=dict(client.proxy_headers),
+            ssl_ca_certs=client.ssl_ca_certs,
+            ssl_verify=secure and client.ssl_verify,
+            connection_pool_maxsize=client.connection_pool_maxsize,
+            # Forward retry policy, not the gRPC notification hook. REST already
+            # reports to the bulk gate; adding this hook would change adaptive
+            # limiter and user-callback behavior on existing construction paths.
+            retry_config=replace(retry_config, on_throttle=None)
+            if retry_config is not None
+            else RetryConfig(),
+        )
+        ca_certs_pem = _read_ca_bundle(rest_config.ssl_ca_certs) if secure else None
+
+        from pinecone import __version__
+        from pinecone._grpc import GrpcChannel  # type: ignore[import-not-found]
+
         # The bulk gate must always hear throttles — it is how admission adapts —
         # so the transport callback feeds the process-global registry first and
         # any caller-supplied hook (explicit argument, or threaded through a
@@ -577,9 +634,14 @@ class GrpcIndex:
             source_tag=source_tag,
             proxy_url=proxy_url,
             on_throttle=resolved_on_throttle,
+            additional_metadata=list(rest_config.additional_headers.items()) or None,
+            ca_certs_pem=ca_certs_pem,
+            proxy_headers=list(rest_config.proxy_headers.items()) or None,
         )
+        self._namespace_aliases: GrpcNamespaceAliases | None = None
 
         self._executor = ThreadPoolExecutor()
+        self._closed = False
 
         # REST HTTP client for records operations (legacy Records API).
         # upsert_records and search use REST endpoints with no gRPC equivalent.
@@ -588,13 +650,73 @@ class GrpcIndex:
         self._http = HTTPClient(rest_config, DATA_PLANE_API_VERSION)
         self._adapter = VectorsAdapter()
         self._imports_adapter = ImportsAdapter()
+        self._namespaces: GrpcNamespaces | None = None
 
         logger.info("GrpcIndex client created for host %s", self._host)
+
+    def _submit(self, fn: Callable[..., Any], /, **kwargs: Any) -> Any:
+        if self._closed:
+            raise _closed_client_error()
+        return self._executor.submit(fn, **kwargs)
 
     @property
     def host(self) -> str:
         """The data plane host URL for this index."""
         return self._host
+
+    @property
+    def namespaces(self) -> GrpcNamespaces:
+        """Create, describe, delete, and list this index's namespaces over gRPC.
+
+        The same instance is returned on every access.
+
+        Returns:
+            :class:`~pinecone.grpc.namespaces.GrpcNamespaces` resource instance.
+
+        Examples:
+            .. code-block:: python
+
+                ns = idx.namespaces.create(name="movies-en")
+                for page in idx.namespaces.list(prefix="movies-"):
+                    for ns in page.namespaces:
+                        print(ns.name, ns.record_count)
+
+        .. seealso::
+           :class:`~pinecone.grpc.namespaces.GrpcNamespaces`: every namespace
+           operation, with an example each.
+        """
+        if self._namespaces is None:
+            self._namespaces = GrpcNamespaces(channel=self._channel)
+        return self._namespaces
+
+    @property
+    def namespace_aliases(self) -> GrpcNamespaceAliases:
+        """Entry point for namespace alias operations on this index.
+
+        An alias is a second name for a namespace. Reads that use it are served from the
+        namespace it points at. The returned resource creates, describes, repoints,
+        deletes and lists aliases. The same instance is returned on every access.
+
+        Returns:
+            :class:`~pinecone.grpc.namespace_aliases.GrpcNamespaceAliases` instance.
+
+        Examples:
+            .. code-block:: python
+
+                idx = pc.index(name="movie-search", grpc=True)
+                print(idx.namespace_aliases.describe(name="movies").target_namespace)
+
+        .. seealso::
+           :class:`~pinecone.grpc.namespace_aliases.GrpcNamespaceAliases`: every alias
+           operation, with an example each.
+        """
+        if self._namespace_aliases is None:
+            from pinecone.grpc.namespace_aliases import (
+                GrpcNamespaceAliases as _GrpcNamespaceAliases,
+            )
+
+            self._namespace_aliases = _GrpcNamespaceAliases(channel=self._channel)
+        return self._namespace_aliases
 
     def upsert(
         self,
@@ -631,7 +753,9 @@ class GrpcIndex:
                 index's default namespace.
             batch_size (int | None): Split *vectors* into chunks of this size and send
                 one request per chunk, e.g. ``100``. ``None`` (default) sends every vector
-                in one request. Must be a positive integer.
+                in one request. Must be a positive integer. A chunk the server rejects
+                as over its request-size cap is halved and each half resent, so it
+                still lands; only a single vector over the cap is reported as failed.
             show_progress (bool): When ``True`` (default) and ``tqdm`` is installed,
                 display a progress bar that advances as batches complete. No effect when
                 ``batch_size`` is ``None``.
@@ -739,6 +863,7 @@ class GrpcIndex:
             desc="Upserting",
             host=self._limiter_host,
             total_timeout=total_timeout,
+            split_on_payload_too_large=True,
         )
 
         return UpsertResponse(
@@ -801,13 +926,17 @@ class GrpcIndex:
             max_candidates (int | None): Recall/latency trade for dense indexes on
                 dedicated read nodes: caps how many candidates are reranked before
                 *top_k* is taken. Must be at least *top_k*.
-            timeout (float | None): Per-request timeout in seconds. Overrides the
-                client-level default for this call only.
+            timeout (float | None): Deadline in seconds for this call. It can only
+                shorten the index's own ``timeout``, which also applies, so the
+                shorter of the two fires.
 
         Returns:
             :class:`~pinecone.models.vectors.responses.QueryResponse` with ``matches``
             (ordered from most to least similar, each carrying ``id`` and ``score``),
-            ``namespace``, and ``usage``.
+            ``namespace``, and ``usage``. Numbers read back differently than on
+            REST: integer metadata comes back as ``float`` (``3`` reads ``3.0``),
+            and dense ``values`` are the stored float32 widened to ``float``
+            (``0.1`` reads ``0.10000000149011612``).
 
         Raises:
             :exc:`PineconeValueError`: If *top_k* is not positive or exceeds the
@@ -1043,14 +1172,18 @@ class GrpcIndex:
                 Must be non-empty.
             namespace (str): Namespace to fetch from, e.g. ``"articles-en"``. Defaults
                 to the index's default namespace.
-            timeout (float | None): Per-request timeout in seconds. Overrides the
-                client-level default for this call only.
+            timeout (float | None): Deadline in seconds for this call. It can only
+                shorten the index's own ``timeout``, which also applies, so the
+                shorter of the two fires.
 
         Returns:
             :class:`~pinecone.models.vectors.responses.FetchResponse` with ``vectors``,
             a map of ID to :class:`~pinecone.models.vectors.vector.Vector` holding values
             and metadata as stored, plus ``namespace`` and ``usage``. IDs the namespace
-            does not hold are absent from the map rather than raising.
+            does not hold are absent from the map rather than raising. Numbers read
+            back differently than on REST: integer metadata comes back as ``float``
+            (``3`` reads ``3.0``), and dense ``values`` are the stored float32
+            widened to ``float`` (``0.1`` reads ``0.10000000149011612``).
 
         Raises:
             :exc:`PineconeValueError`: If *ids* is empty or holds an ID that is empty,
@@ -1114,8 +1247,9 @@ class GrpcIndex:
                 Omit to let the server choose the page size.
             pagination_token (str | None): ``pagination.next`` from the previous
                 response. ``None`` (default) fetches the first page.
-            timeout (float | None): Per-request timeout in seconds. Overrides the
-                client-level default for this call only.
+            timeout (float | None): Deadline in seconds for this call. It can only
+                shorten the index's own ``timeout``, which also applies, so the
+                shorter of the two fires.
 
         Returns:
             :class:`~pinecone.models.vectors.responses.FetchByMetadataResponse` with
@@ -1198,7 +1332,8 @@ class GrpcIndex:
             ids (list[str] | None): Vector IDs to delete, e.g.
                 ``["article-101", "article-102"]``.
             delete_all (bool): Delete every vector in *namespace*. The namespace itself
-                survives; :meth:`delete_namespace` removes that too.
+                survives; :meth:`namespaces.delete()
+                <pinecone.grpc.namespaces.GrpcNamespaces.delete>` removes that too.
             filter (dict[str, Any] | None): Metadata filter expression selecting what
                 to delete, e.g. ``{"status": {"$eq": "retracted"}}``. Must carry at
                 least one condition. The client refuses *ids* alongside *filter*, because
@@ -1207,8 +1342,9 @@ class GrpcIndex:
                 with the filter first and delete the IDs you get back.
             namespace (str): Namespace to delete from, e.g. ``"articles-en"``. Defaults
                 to the index's default namespace.
-            timeout (float | None): Per-request timeout in seconds. Overrides the
-                client-level default for this call only.
+            timeout (float | None): Deadline in seconds for this call. It can only
+                shorten the index's own ``timeout``, which also applies, so the
+                shorter of the two fires.
 
         Returns:
             None. A successful delete returns no payload.
@@ -1244,8 +1380,9 @@ class GrpcIndex:
                 idx.delete(delete_all=True, namespace="articles-staging")
 
         .. seealso::
-           :meth:`delete_namespace`: removes the namespace along with everything in it,
-           where ``delete_all=True`` empties it and leaves it in place.
+           :meth:`namespaces.delete() <pinecone.grpc.namespaces.GrpcNamespaces.delete>`:
+           removes the namespace along with everything in it, where
+           ``delete_all=True`` empties it and leaves it in place.
         """
         require_delete_selectors(ids=ids, delete_all=delete_all, filter=filter)
         if ids is not None:
@@ -1300,10 +1437,12 @@ class GrpcIndex:
                 vectors to patch, e.g. ``{"genre": {"$eq": "drama"}}``. Must carry at
                 least one condition.
             dry_run (bool): Report how many records the *filter* would touch without
-                writing anything. Ignored for a by-ID update. Run it first when the
-                filter is broader than you can check by eye.
-            timeout (float | None): Per-request timeout in seconds. Overrides the
-                client-level default for this call only.
+                writing anything. Applies only to an update by *filter*; don't set it
+                on an update by *id*. Run it first when the filter is broader than you
+                can check by eye.
+            timeout (float | None): Deadline in seconds for this call. It can only
+                shorten the index's own ``timeout``, which also applies, so the
+                shorter of the two fires.
 
         Returns:
             :class:`~pinecone.models.vectors.responses.UpdateResponse` whose
@@ -1316,6 +1455,9 @@ class GrpcIndex:
                 given, if *filter* is combined with *values* or *sparse_values*, if
                 *filter* is empty, or if *id* is not a legal vector ID. Raised before
                 any request is sent.
+            :exc:`ApiError`: With ``status_code`` 400 if a *set_metadata* value you pass
+                is ``None``, which is not a metadata value. To keep a key as it is, leave
+                it out of *set_metadata*.
 
         Examples:
             Replacing one vector's values, truncated here to three floats:
@@ -1411,8 +1553,9 @@ class GrpcIndex:
                 response. ``None`` (default) fetches the first page.
             namespace (str): Namespace to list from, e.g. ``"articles-en"``.
                 Defaults to the default namespace.
-            timeout (float | None): Per-request timeout in seconds. Overrides
-                the client-level default for this call only.
+            timeout (float | None): Deadline in seconds for this call. It can only
+                shorten the index's own ``timeout``, which also applies, so the
+                shorter of the two fires.
 
         Returns:
             :class:`~pinecone.models.vectors.responses.ListResponse` whose ``vectors`` are
@@ -1495,9 +1638,9 @@ class GrpcIndex:
                 server's default page size.
             namespace (str): Namespace to list from, e.g. ``"articles-en"``.
                 Defaults to the default namespace.
-            timeout (float | None): Per-request timeout in seconds, applied to
-                each underlying page request. Overrides the client-level
-                default for this call only.
+            timeout (float | None): Deadline in seconds for each underlying page
+                request. It can only shorten the index's own ``timeout``, which
+                also applies, so the shorter of the two fires.
 
         Yields:
             :class:`~pinecone.models.vectors.responses.ListResponse` per page, whose
@@ -1553,8 +1696,9 @@ class GrpcIndex:
             filter (dict[str, Any] | None): Accepted for API compatibility only. The
                 server rejects a non-empty filter, so leave it unset; the statistics
                 always describe the whole index.
-            timeout (float | None): Per-request timeout in seconds. Overrides
-                the client-level default for this call only.
+            timeout (float | None): Deadline in seconds for this call. It can only
+                shorten the index's own ``timeout``, which also applies, so the
+                shorter of the two fires.
 
         Returns:
             :class:`~pinecone.models.vectors.responses.DescribeIndexStatsResponse` with
@@ -1574,8 +1718,9 @@ class GrpcIndex:
                 for name, summary in stats.namespaces.items():
                     print(name, summary.vector_count)
         .. seealso::
-           :meth:`list_namespaces`: per-namespace record counts alongside each
-           namespace's schema and ``size_bytes``.
+           :meth:`namespaces.list() <pinecone.grpc.namespaces.GrpcNamespaces.list>`:
+           per-namespace record counts alongside each namespace's schema and
+           ``size_bytes``.
         """
         logger.info("Describing index stats via gRPC")
         result = self._channel.describe_index_stats(filter=filter, timeout_s=timeout)
@@ -1631,7 +1776,7 @@ class GrpcIndex:
         self,
         df: pd.DataFrame,
         namespace: str = "",
-        batch_size: int = 500,
+        batch_size: int = 100,
         show_progress: bool = True,
         timeout: float | None = None,
         *,
@@ -1656,8 +1801,10 @@ class GrpcIndex:
                 ``NaN``) in an optional column leaves that field off the vector.
             namespace (str): Target namespace, e.g. ``"articles-en"``. Defaults to the
                 index's default namespace.
-            batch_size (int): Rows per upsert request, e.g. ``100``. Defaults to ``500``.
-                Lower it for wide vectors or large metadata.
+            batch_size (int): Rows per upsert request, e.g. ``50``. Defaults to ``100``.
+                A batch the server rejects as over its request-size cap is halved and
+                resent, so wide vectors or large metadata need no smaller value; a
+                smaller one saves the rejected requests.
             show_progress (bool): When ``True`` (default) and ``tqdm`` is installed,
                 display a progress bar that advances as batches complete.
             timeout (float | None): Deadline in seconds for one attempt of one batch,
@@ -1697,7 +1844,7 @@ class GrpcIndex:
             ``failed_items`` can be passed straight back to :meth:`upsert`.
 
         Raises:
-            :exc:`RuntimeError`: If ``pandas`` is not installed.
+            :exc:`PineconeRuntimeError`: If ``pandas`` is not installed.
             :exc:`PineconeValueError`: If *df* is not a ``pandas.DataFrame`` or lacks an
                 ``id`` or ``values`` column, a row is malformed, *batch_size* is not a
                 positive integer, *max_concurrency* is out of range, or *on_error* is not
@@ -1754,7 +1901,7 @@ class GrpcIndex:
         try:
             import pandas as pd
         except ImportError:
-            raise RuntimeError(
+            raise PineconeRuntimeError(
                 "pandas is required for upsert_from_dataframe, and is not a "
                 "dependency of this SDK — it is only needed by this one method. "
                 "Install it in your own environment: pip install pandas"
@@ -1795,6 +1942,7 @@ class GrpcIndex:
             desc="Upserting",
             host=self._limiter_host,
             total_timeout=total_timeout,
+            split_on_payload_too_large=True,
         )
 
         response = _upsert_response_from(batch_result)
@@ -1876,9 +2024,7 @@ class GrpcIndex:
                 print(future.result().upserted_count)
         """
         future: PineconeFuture[UpsertResponse] = PineconeFuture(
-            self._executor.submit(
-                self.upsert, vectors=vectors, namespace=namespace, timeout=timeout
-            )
+            self._submit(self.upsert, vectors=vectors, namespace=namespace, timeout=timeout)
         )
         return future
 
@@ -1921,7 +2067,7 @@ class GrpcIndex:
                     print(match.id, match.score)
         """
         future: PineconeFuture[QueryResponse] = PineconeFuture(
-            self._executor.submit(
+            self._submit(
                 self.query,
                 top_k=top_k,
                 vector=vector,
@@ -1967,7 +2113,7 @@ class GrpcIndex:
                     print(vid, len(vec.values))
         """
         future: PineconeFuture[FetchResponse] = PineconeFuture(
-            self._executor.submit(self.fetch, ids=ids, namespace=namespace, timeout=timeout)
+            self._submit(self.fetch, ids=ids, namespace=namespace, timeout=timeout)
         )
         return future
 
@@ -2004,7 +2150,7 @@ class GrpcIndex:
                 future.result()
         """
         future: PineconeFuture[None] = PineconeFuture(
-            self._executor.submit(
+            self._submit(
                 self.delete,
                 ids=ids,
                 delete_all=delete_all,
@@ -2049,7 +2195,7 @@ class GrpcIndex:
                 future.result()
         """
         return PineconeFuture(
-            self._executor.submit(
+            self._submit(
                 self.update,
                 id=id,
                 values=values,
@@ -2103,7 +2249,7 @@ class GrpcIndex:
                     print(match.id, match.score)
         """
         return PineconeFuture(
-            self._executor.submit(
+            self._submit(
                 self.query_namespaces,
                 vector=vector,
                 namespaces=namespaces,
@@ -2135,7 +2281,9 @@ class GrpcIndex:
         Upserts apply asynchronously, so a record may not be searchable immediately.
 
         ``GrpcIndex`` sends this call over REST, because the gRPC API has no records
-        operations.
+        operations. The ``retry_config`` passed to :class:`~pinecone.grpc.GrpcIndex`
+        governs it all the same, retryable HTTP status codes included; see
+        `Retries and resilience <https://sdk.pinecone.io/python/guides/retries.html>`__.
 
         Args:
             records (list[dict[str, Any]]): Records to write, each with an ``_id``
@@ -2186,7 +2334,7 @@ class GrpcIndex:
             if "_id" not in record and "id" not in record:
                 raise ValidationError(f"Record at index {i} must contain an '_id' or 'id' field")
 
-        import orjson
+        from pinecone._internal.http_client import _encode_ndjson
 
         normalized: builtins.list[dict[str, Any]] = []
         for record in records:
@@ -2195,8 +2343,7 @@ class GrpcIndex:
                 r["_id"] = r.pop("id")
             normalized.append(r)
 
-        ndjson_lines = [orjson.dumps(r).decode("utf-8") for r in normalized]
-        ndjson_body = "\n".join(ndjson_lines) + "\n"
+        ndjson_body = _encode_ndjson(normalized)
 
         logger.info(
             "Upserting %d records into namespace %r (NDJSON via REST)", len(records), namespace
@@ -2204,7 +2351,7 @@ class GrpcIndex:
         response = self._http.post(
             f"/records/namespaces/{quote(namespace, safe='')}/upsert",
             timeout=timeout,
-            content=ndjson_body.encode("utf-8"),
+            content=ndjson_body,
             headers={"Content-Type": "application/x-ndjson"},
         )
         result = UpsertRecordsResponse(record_count=len(records))
@@ -2237,8 +2384,8 @@ class GrpcIndex:
         :attr:`Index.documents <pinecone.index.Index.documents>` instead.
 
         ``GrpcIndex`` sends this call over REST, because the gRPC API has no records
-        search, so it retries on the REST data plane's fixed terms rather than the
-        ``retry_config`` passed to :class:`~pinecone.grpc.GrpcIndex`; see
+        search. The ``retry_config`` passed to :class:`~pinecone.grpc.GrpcIndex`
+        governs it all the same, retryable HTTP status codes included; see
         `Retries and resilience <https://sdk.pinecone.io/python/guides/retries.html>`__.
 
         Args:
@@ -2287,7 +2434,7 @@ class GrpcIndex:
                 is missing or below 1, no query source is given, a *vector* dict has an
                 unsupported key, or *rerank* lacks ``model`` or ``rank_fields``. Raised
                 before any request is made.
-            :exc:`TypeError`: If ``query`` is combined with any of the flat keyword
+            :exc:`PineconeTypeError`: If ``query`` is combined with any of the flat keyword
                 arguments it replaces (``top_k``, ``inputs``, ``vector``, ``id``,
                 ``filter``, ``match_terms``), so pass one form or the other, not both;
                 or if ``query`` is neither a :class:`SearchQuery` nor a mapping.
@@ -2392,6 +2539,129 @@ class GrpcIndex:
             timeout=timeout,
         )
 
+    def create_namespace(
+        self,
+        *,
+        name: str,
+        schema: dict[str, Any] | None = None,
+        timeout: float | None = None,
+    ) -> NamespaceDescription:
+        """Create a named namespace in the index.
+
+        .. deprecated:: 11.0.0
+           Use :meth:`index.namespaces.create()
+           <pinecone.grpc.namespaces.GrpcNamespaces.create>`, which takes the
+           same arguments. This method calls it and still works, with no warning.
+
+        Args:
+            name (str): Name for the new namespace, e.g. ``"movies-en"``.
+            schema (dict[str, Any] | None): Optional metadata-index configuration,
+                ``{"fields": {<field>: {"filterable": True}}}``.
+            timeout (float | None): Per-call timeout in seconds.
+
+        Returns:
+            :class:`~pinecone.models.namespaces.models.NamespaceDescription` for the
+            new namespace.
+
+        Raises:
+            :exc:`PineconeValueError`: If *name* or *schema* is invalid. Raised before
+                any request is sent.
+            :exc:`ConflictError`: a namespace of that name already exists, or a
+                namespace alias holds the name (``reason``
+                ``"NAME_IN_USE_BY_ALIAS"``).
+
+        Examples:
+            .. code-block:: python
+
+                ns = idx.create_namespace(name="movies-en")
+        """
+        return self.namespaces.create(name=name, schema=schema, timeout=timeout)
+
+    def describe_namespace(
+        self,
+        *,
+        name: str | None = None,
+        timeout: float | None = None,
+        **kwargs: str,
+    ) -> NamespaceDescription:
+        """Describe a namespace by name.
+
+        .. deprecated:: 11.0.0
+           Use :meth:`index.namespaces.describe()
+           <pinecone.grpc.namespaces.GrpcNamespaces.describe>`, which takes the
+           same arguments. This method calls it and still works, with no warning.
+
+        Args:
+            name (str): Name of the namespace to describe, e.g. ``"movies-en"``.
+            timeout (float | None): Per-call timeout in seconds.
+
+        Returns:
+            :class:`~pinecone.models.namespaces.models.NamespaceDescription` for the
+            namespace.
+
+        Raises:
+            :exc:`PineconeValueError`: If *name* is invalid. Raised before any request
+                is sent.
+            :exc:`PineconeTypeError`: If unexpected keyword arguments are passed.
+            :exc:`NotFoundError`: no namespace of that name exists on the index.
+
+        Examples:
+            .. code-block:: python
+
+                ns = idx.describe_namespace(name="movies-en")
+        """
+        legacy_namespace: str | None = kwargs.pop("namespace", None)
+        if kwargs:
+            raise PineconeTypeError(
+                f"describe_namespace() got unexpected keyword arguments: {sorted(kwargs)!r}"
+            )
+        if name is not None and legacy_namespace is not None:
+            raise ValidationError("Provide either name= or namespace=, not both")
+        effective: str = name if name is not None else (legacy_namespace or "")
+        return self.namespaces.describe(name=effective, timeout=timeout)
+
+    def delete_namespace(
+        self,
+        *,
+        name: str | None = None,
+        timeout: float | None = None,
+        **kwargs: str,
+    ) -> None:
+        """Delete a namespace and everything in it.
+
+        .. deprecated:: 11.0.0
+           Use :meth:`index.namespaces.delete()
+           <pinecone.grpc.namespaces.GrpcNamespaces.delete>`, which takes the
+           same arguments. This method calls it and still works, with no warning.
+
+        Args:
+            name (str): Name of the namespace to delete, e.g. ``"movies-deprecated"``.
+            timeout (float | None): Per-call timeout in seconds.
+
+        Raises:
+            :exc:`PineconeValueError`: If *name* is invalid. Raised before any request
+                is sent.
+            :exc:`PineconeTypeError`: If unexpected keyword arguments are passed.
+            :exc:`NotFoundError`: no namespace of that name exists on the index.
+            :exc:`FailedPreconditionError`: a namespace alias points at the namespace
+                (``reason`` ``"NAMESPACE_TARGETED_BY_ALIAS"``). Repoint or delete
+                the alias, then retry.
+
+        Examples:
+            .. code-block:: python
+
+                idx.delete_namespace(name="movies-deprecated")
+        """
+        legacy_namespace: str | None = kwargs.pop("namespace", None)
+        if kwargs:
+            raise PineconeTypeError(
+                f"delete_namespace() got unexpected keyword arguments: {sorted(kwargs)!r}"
+            )
+        if name is not None and legacy_namespace is not None:
+            raise ValidationError("Provide either name= or namespace=, not both")
+        effective: str = name if name is not None else (legacy_namespace or "")
+        self.namespaces.delete(name=effective, timeout=timeout)
+
     def list_namespaces_paginated(
         self,
         *,
@@ -2402,25 +2672,22 @@ class GrpcIndex:
     ) -> ListNamespacesResponse:
         """Fetch one page of namespace descriptions, holding the token yourself.
 
-        :meth:`list_namespaces` walks the pages for you; reach for this one when you
-        need to persist the token between calls or hand it to a caller of your own.
+        .. deprecated:: 11.0.0
+           Use :meth:`index.namespaces.list_paginated()
+           <pinecone.grpc.namespaces.GrpcNamespaces.list_paginated>`, which takes the
+           same arguments. This method calls it and still works, with no warning.
 
         Args:
             prefix (str | None): Return only namespaces whose names start with this
-                prefix, e.g. ``"movies-"``. Same character rules as namespace names; the
-                empty prefix matches every namespace.
+                prefix, e.g. ``"movies-"``.
             limit (int | None): Maximum number of namespaces in this page, e.g. ``50``.
-                ``None`` (default) lets the server choose.
             pagination_token (str | None): ``pagination.next`` from the previous
                 response. ``None`` (default) fetches the first page.
             timeout (float | None): Per-call timeout in seconds.
 
         Returns:
-            :class:`~pinecone.models.namespaces.models.ListNamespacesResponse` with
-            ``namespaces`` (each a
-            :class:`~pinecone.models.namespaces.models.NamespaceDescription`),
-            ``total_count`` across every page, and ``pagination``, whose ``next`` is
-            ``None`` on the last page.
+            :class:`~pinecone.models.namespaces.models.ListNamespacesResponse` for the
+            page.
 
         Raises:
             :exc:`PineconeValueError`: If *prefix* or *limit* is out of range. Raised
@@ -2430,42 +2697,9 @@ class GrpcIndex:
             .. code-block:: python
 
                 response = idx.list_namespaces_paginated(prefix="movies-", limit=10)
-                for ns in response.namespaces:
-                    print(ns.name, ns.record_count, ns.size_bytes)
-                next_token = response.pagination.next if response.pagination else None
-
-        .. seealso::
-           - :meth:`list_namespaces`: the same listing with the token handled for
-             you.
-           - `Pagination <https://sdk.pinecone.io/python/guides/pagination.html>`__:
-             how the SDK pages generally.
         """
-        if prefix is not None:
-            require_valid_namespace_prefix("prefix", prefix)
-        if limit is not None:
-            require_valid_namespace_limit("limit", limit)
-
-        logger.info("Listing namespaces (paginated) via gRPC")
-        result = self._channel.list_namespaces(
-            prefix=prefix,
-            limit=limit,
-            pagination_token=pagination_token,
-            timeout_s=timeout,
-        )
-
-        namespaces = [
-            _dict_to_namespace_description(ns_data) for ns_data in result.get("namespaces", [])
-        ]
-
-        pagination: Pagination | None = None
-        raw_pag = result.get("pagination")
-        if raw_pag is not None:
-            pagination = Pagination(next=raw_pag.get("next"))
-
-        return ListNamespacesResponse(
-            namespaces=namespaces,
-            pagination=pagination,
-            total_count=result.get("total_count", 0),
+        return self.namespaces.list_paginated(
+            prefix=prefix, limit=limit, pagination_token=pagination_token, timeout=timeout
         )
 
     def list_namespaces(
@@ -2477,24 +2711,20 @@ class GrpcIndex:
     ) -> Iterator[ListNamespacesResponse]:
         """List every namespace, a page at a time.
 
-        Yields one :class:`~pinecone.models.namespaces.models.ListNamespacesResponse`
-        per page and follows the pagination tokens itself, so nothing is requested until
-        you iterate. Each page describes many namespaces in one request, so prefer this
-        over repeated :meth:`describe_namespace` calls, which are rate limited per index.
+        .. deprecated:: 11.0.0
+           Use :meth:`index.namespaces.list()
+           <pinecone.grpc.namespaces.GrpcNamespaces.list>`, which takes the
+           same arguments. This method calls it and still works, with no warning.
 
         Args:
             prefix (str | None): Return only namespaces whose names start with this
-                prefix, e.g. ``"movies-"``. Same character rules as namespace names; the
-                empty prefix matches every namespace.
+                prefix, e.g. ``"movies-"``.
             limit (int | None): Maximum number of namespaces per page, e.g. ``50``.
-                ``None`` (default) lets the server choose.
             timeout (float | None): Per-call timeout in seconds.
 
         Yields:
-            :class:`~pinecone.models.namespaces.models.ListNamespacesResponse` per page,
-            each carrying ``namespaces`` of
-            :class:`~pinecone.models.namespaces.models.NamespaceDescription`. A page
-            with no namespaces is skipped rather than yielded.
+            :class:`~pinecone.models.namespaces.models.ListNamespacesResponse` per
+            non-empty page.
 
         Raises:
             :exc:`PineconeValueError`: If *prefix* or *limit* is out of range. Raised
@@ -2505,218 +2735,9 @@ class GrpcIndex:
 
                 for page in idx.list_namespaces(prefix="movies-"):
                     for ns in page.namespaces:
-                        print(ns.name, ns.record_count, ns.size_bytes)
-
-        .. seealso::
-           - :meth:`list_namespaces_paginated`: one page, with the token in your
-             hands.
-           - :meth:`describe_namespace`: one namespace, when you know its name.
-           - `Pagination <https://sdk.pinecone.io/python/guides/pagination.html>`__:
-             how the SDK pages generally.
+                        print(ns.name, ns.record_count)
         """
-        pagination_token: str | None = None
-        while True:
-            page = self.list_namespaces_paginated(
-                prefix=prefix,
-                limit=limit,
-                pagination_token=pagination_token,
-                timeout=timeout,
-            )
-            if page.namespaces:
-                yield page
-            if page.pagination is not None and page.pagination.next is not None:
-                pagination_token = page.pagination.next
-            else:
-                break
-
-    def create_namespace(
-        self,
-        *,
-        name: str,
-        schema: dict[str, Any] | None = None,
-        timeout: float | None = None,
-    ) -> NamespaceDescription:
-        """Create a named namespace in the index.
-
-        Optional: upserting into a name that does not exist yet creates the namespace.
-        Create one explicitly when it must exist before any data lands in it, or to choose
-        which metadata fields it indexes. Not idempotent: an existing name raises
-        :exc:`~pinecone.errors.exceptions.ConflictError`.
-
-        Args:
-            name (str): Name for the new namespace, e.g. ``"movies-en"``. Must be
-                non-empty ASCII without the NUL character, and no longer than the API's
-                maximum name length. ``__default__`` is reserved and cannot be created.
-                On an index created with ``dimension``/``metric`` it names the namespace
-                requests address when they omit one, which always exists; on a document
-                index, upserting documents into ``__default__`` creates it.
-            schema (dict[str, Any] | None): Optional metadata-index configuration,
-                ``{"fields": {<field>: {"filterable": True}}}``. Omitting it does not
-                mean "index everything": the namespace inherits the index's own
-                metadata-index configuration. Supply *schema* to index exactly the
-                fields listed in this namespace. Each field must set ``filterable`` to
-                ``True``; to leave a field unindexed, omit it from ``fields``.
-            timeout (float | None): Per-call timeout in seconds.
-
-        Returns:
-            :class:`~pinecone.models.namespaces.models.NamespaceDescription` with the
-            namespace ``name``, ``record_count``, ``schema``, ``indexed_fields`` and
-            ``size_bytes``.
-
-        Raises:
-            :exc:`PineconeValueError`: If *name* violates the rules above, or *schema*
-                is malformed. Raised before any request is sent.
-            :exc:`ConflictError`: a namespace of that name already exists.
-
-        Examples:
-            .. code-block:: python
-
-                ns = idx.create_namespace(name="movies-en")
-                print(ns.name, ns.record_count, ns.size_bytes)
-
-            Naming the filterable fields up front overrides what the namespace would
-            otherwise inherit from the index:
-
-            .. code-block:: python
-
-                ns = idx.create_namespace(
-                    name="movies-fr",
-                    schema={"fields": {"genre": {"filterable": True}}},
-                )
-                print(ns.indexed_fields)
-
-        .. seealso::
-           - :meth:`describe_namespace`: the same description for a namespace that
-             already exists.
-           - :meth:`list_namespaces`: the namespaces the index already has.
-        """
-        require_creatable_namespace_name("name", name)
-        if schema is not None:
-            require_valid_namespace_schema("schema", schema)
-
-        logger.info("Creating namespace %r via gRPC", name)
-        result = self._channel.create_namespace(name, schema, timeout_s=timeout)
-        return _dict_to_namespace_description(result)
-
-    def describe_namespace(
-        self,
-        *,
-        name: str | None = None,
-        timeout: float | None = None,
-        **kwargs: str,
-    ) -> NamespaceDescription:
-        """Describe a namespace by name.
-
-        Rate limited per index. To describe more than one namespace, use
-        :meth:`list_namespaces`, which returns a whole page of descriptions per request.
-
-        Args:
-            name (str): Name of the namespace to describe, e.g. ``"movies-en"``. Must
-                be non-empty ASCII without the NUL character, and no longer than the
-                API's maximum name length. On an index created with
-                ``dimension``/``metric``, pass ``__default__`` to describe the namespace
-                requests address when they omit one. On a document index ``__default__``
-                is an ordinary name, so describing it raises
-                :exc:`~pinecone.errors.exceptions.NotFoundError` until documents are
-                upserted into it.
-            timeout (float | None): Per-call timeout in seconds.
-
-        Returns:
-            :class:`~pinecone.models.namespaces.models.NamespaceDescription` with the
-            namespace ``name``, ``record_count``, ``schema``, ``indexed_fields`` and
-            ``size_bytes``. ``size_bytes`` is approximate.
-
-        Raises:
-            :exc:`PineconeValueError`: If *name* violates the rules above. Raised
-                before any request is sent.
-            :exc:`TypeError`: If unexpected keyword arguments are passed.
-            :exc:`NotFoundError`: no namespace of that name exists on the index.
-            :exc:`ApiError`: with ``status_code`` 429 when this operation's
-                per-index limit was exceeded. Use :meth:`list_namespaces` to
-                describe many namespaces.
-
-        Examples:
-            .. code-block:: python
-
-                ns = idx.describe_namespace(name="movies-en")
-                print(ns.name, ns.record_count, ns.size_bytes)
-
-            On an index created with ``dimension``/``metric``, the namespace that
-            unnamespaced requests address answers to ``__default__``:
-
-            .. code-block:: python
-
-                ns = idx.describe_namespace(name="__default__")
-                print(ns.record_count)
-
-        .. seealso::
-           :meth:`list_namespaces`: every namespace, a page of descriptions per
-           request.
-        """
-        legacy_namespace: str | None = kwargs.pop("namespace", None)
-        if kwargs:
-            raise TypeError(
-                f"describe_namespace() got unexpected keyword arguments: {sorted(kwargs)!r}"
-            )
-        if name is not None and legacy_namespace is not None:
-            raise ValidationError("Provide either name= or namespace=, not both")
-        effective: str = name if name is not None else (legacy_namespace or "")
-        require_valid_namespace_name("name", effective)
-
-        logger.info("Describing namespace %r via gRPC", effective)
-        result = self._channel.describe_namespace(effective, timeout_s=timeout)
-        return _dict_to_namespace_description(result)
-
-    def delete_namespace(
-        self,
-        *,
-        name: str | None = None,
-        timeout: float | None = None,
-        **kwargs: str,
-    ) -> None:
-        """Delete a namespace and everything in it.
-
-        Irreversible: every record in the namespace is deleted, and the namespace itself
-        stops existing. To empty a namespace but keep it, use :meth:`delete` with
-        ``delete_all=True``.
-
-        Args:
-            name (str): Name of the namespace to delete, e.g. ``"movies-deprecated"``.
-                Must be non-empty ASCII without the NUL character, and no longer than
-                the API's maximum name length.
-            timeout (float | None): Per-request timeout in seconds. Overrides the
-                client-level default for this call only.
-
-        Returns:
-            None. A successful delete returns no payload.
-
-        Raises:
-            :exc:`PineconeValueError`: If *name* violates the rules above. Raised
-                before any request is sent.
-            :exc:`TypeError`: If unexpected keyword arguments are passed.
-            :exc:`NotFoundError`: no namespace of that name exists on the index.
-
-        Examples:
-            .. code-block:: python
-
-                idx.delete_namespace(name="movies-deprecated")
-
-        .. seealso::
-           :meth:`delete`: ``delete_all=True`` empties a namespace and leaves it in
-           place.
-        """
-        legacy_namespace: str | None = kwargs.pop("namespace", None)
-        if kwargs:
-            raise TypeError(
-                f"delete_namespace() got unexpected keyword arguments: {sorted(kwargs)!r}"
-            )
-        if name is not None and legacy_namespace is not None:
-            raise ValidationError("Provide either name= or namespace=, not both")
-        effective: str = name if name is not None else (legacy_namespace or "")
-        require_valid_namespace_name("name", effective)
-
-        logger.info("Deleting namespace %r via gRPC", effective)
-        self._channel.delete_namespace(effective, timeout_s=timeout)
+        yield from self.namespaces.list(prefix=prefix, limit=limit, timeout=timeout)
 
     def _validate_import_id(self, id: str | int) -> str:
         """Validate and normalize an import operation ID.
@@ -2776,12 +2797,17 @@ class GrpcIndex:
             handle the other import methods take.
 
         Raises:
-            :exc:`PineconeValueError`: If *error_mode* is supplied but is neither
-                ``"continue"`` nor ``"abort"``. Raised before any HTTP request is
-                made.
+            :exc:`PineconeValueError`: If *error_mode* is blank. Raised before
+                any HTTP request is made. A mode this SDK does not list is sent as
+                given, lowercased, and the server decides.
+            :exc:`PineconeTypeError`: If *error_mode* is not a string.
             :exc:`ApiError`: If the server rejects *uri* (for example, an
                 ``s3://`` URI on an index not hosted on AWS) or the index uses
                 integrated embedding.
+            :exc:`PineconeTimeoutError` or :exc:`PineconeConnectionError`: If the
+                request fails in transit. ``start_import`` does not automatically
+                retry a request that may already have reached the server: check
+                :meth:`list_imports` before calling again.
 
         Examples:
             The call returns as soon as the import is accepted, so poll
@@ -2820,11 +2846,8 @@ class GrpcIndex:
              import.
         """
         if error_mode is not None:
+            require_non_empty("error_mode", error_mode)
             error_mode = error_mode.lower()
-            if error_mode not in ("continue", "abort"):
-                raise ValidationError(
-                    f"error_mode must be 'continue' or 'abort', got {error_mode!r}"
-                )
 
         body: dict[str, Any] = {"uri": uri}
         if error_mode is not None:
@@ -2833,7 +2856,11 @@ class GrpcIndex:
             body["integrationId"] = integration_id
 
         logger.info("Starting bulk import from %s", uri)
-        response = self._http.post("/bulk/imports", json=body)
+        from pinecone._internal.http_client import NO_RETRY_AFTER_SEND
+
+        response = self._http.post(
+            "/bulk/imports", json=body, extensions={NO_RETRY_AFTER_SEND: True}
+        )
         return self._imports_adapter.to_start_import_response(response.content)
 
     def describe_import(self, id: str | int) -> ImportModel:
@@ -3003,8 +3030,10 @@ class GrpcIndex:
         """Close the connection to the index and release background resources.
 
         Waits for any in-flight ``*_async`` submissions to finish, then closes
-        the network connection. Call this when you are done issuing requests
-        through this client and are not using it as a context manager.
+        the network connection. Later calls raise
+        :exc:`~pinecone.errors.exceptions.PineconeError`. Call
+        this when you are done issuing requests through this client and are not
+        using it as a context manager.
 
         Examples:
             .. code-block:: python
@@ -3017,10 +3046,10 @@ class GrpcIndex:
            :meth:`__enter__`: using the client as a context manager closes it
            for you, including on the way out of an exception.
         """
+        self._closed = True
         self._executor.shutdown(wait=True)
         self._http.close()
-        if hasattr(self._channel, "close"):
-            self._channel.close()
+        self._channel.close()
 
     def __enter__(self) -> GrpcIndex:
         """Enter a context manager block, returning this client unchanged.

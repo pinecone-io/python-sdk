@@ -8,11 +8,13 @@ if TYPE_CHECKING:
     from pinecone.models.imports.list import ImportList  # noqa: F401
     from pinecone.models.imports.model import (  # noqa: F401
         ImportModel,
+        ImportValidationResult,
         StartImportResponse,
     )
 
 _LAZY_IMPORTS: dict[str, str] = {
     "ImportModel": "pinecone.models.imports.model",
+    "ImportValidationResult": "pinecone.models.imports.model",
     "StartImportResponse": "pinecone.models.imports.model",
     "ImportList": "pinecone.models.imports.list",
 }

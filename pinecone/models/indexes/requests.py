@@ -14,13 +14,12 @@ from typing import Any
 
 from msgspec import Struct
 
-from pinecone.errors.exceptions import PineconeValueError
+from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError
 from pinecone.models.indexes.deployment import IndexDeployment
 from pinecone.models.indexes.schema import IndexSchema
 
 __all__ = ["ConfigureIndexRequest", "CreateIndexRequest"]
 
-_ALLOWED_DEPLOYMENT_TYPES = ("managed", "pod", "byoc")
 _MAX_FIELD_NAME_BYTES = 64
 
 
@@ -76,10 +75,9 @@ def _validate_deployment(deployment: dict[str, Any] | IndexDeployment | None) ->
     if not isinstance(deployment, dict):
         return
     deployment_type = deployment.get("deployment_type")
-    if deployment_type is not None and deployment_type not in _ALLOWED_DEPLOYMENT_TYPES:
-        allowed = " | ".join(_ALLOWED_DEPLOYMENT_TYPES)
-        raise PineconeValueError(
-            f"Invalid deployment_type {deployment_type!r}: expected one of {allowed}. "
+    if deployment_type is not None and not isinstance(deployment_type, str):
+        raise PineconeTypeError(
+            f"deployment_type must be a string, got {type(deployment_type).__name__}. "
             "Set deployment={'deployment_type': 'managed', 'cloud': ..., 'region': ...} "
             "for a serverless index."
         )
@@ -112,9 +110,10 @@ class CreateIndexRequest(Struct, kw_only=True, omit_defaults=True):
             field.
 
     Raises:
-        PineconeValueError: If ``deployment`` names a ``deployment_type``
-            outside the three above. The comparison is case-sensitive, so
-            ``"MANAGED"`` is rejected as well as a genuine typo.
+        PineconeTypeError: If ``deployment`` gives a ``deployment_type`` that
+            is not a string. Any string is sent as written, and a type the
+            server does not accept raises :exc:`~pinecone.errors.ApiError`
+            with code ``INVALID_ARGUMENT``.
     """
 
     schema: dict[str, Any] | IndexSchema

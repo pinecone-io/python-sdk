@@ -13,7 +13,7 @@ import pytest
 import respx
 
 from pinecone._internal.config import PineconeConfig, RetryConfig
-from pinecone._internal.constants import API_VERSION_HEADER
+from pinecone._internal.constants import API_VERSION_HEADER, CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import (
     _JSON_INT_MAX,
     _JSON_INT_MIN,
@@ -39,6 +39,7 @@ from pinecone.errors.exceptions import (
     PineconeError,
     PineconeTimeoutError,
     PineconeTypeError,
+    PineconeValueError,
     ServiceError,
     UnauthorizedError,
 )
@@ -51,34 +52,34 @@ from pinecone.errors.exceptions import (
 class TestBuildHeaders:
     def test_includes_api_key(self) -> None:
         config = PineconeConfig(api_key="test-key")
-        headers = _build_headers(config, "2025-10")
+        headers = _build_headers(config, CONTROL_PLANE_API_VERSION)
         assert headers["Api-Key"] == "test-key"
 
     def test_includes_api_version_header(self) -> None:
         config = PineconeConfig(api_key="k")
-        headers = _build_headers(config, "2025-10")
-        assert headers[API_VERSION_HEADER] == "2025-10"
+        headers = _build_headers(config, CONTROL_PLANE_API_VERSION)
+        assert headers[API_VERSION_HEADER] == CONTROL_PLANE_API_VERSION
 
     def test_includes_user_agent(self) -> None:
         config = PineconeConfig(api_key="k")
-        headers = _build_headers(config, "2025-10")
+        headers = _build_headers(config, CONTROL_PLANE_API_VERSION)
         assert "User-Agent" in headers
         assert headers["User-Agent"].startswith("python-client-")
 
     def test_merges_additional_headers(self) -> None:
         config = PineconeConfig(api_key="k", additional_headers={"X-Custom": "value"})
-        headers = _build_headers(config, "2025-10")
+        headers = _build_headers(config, CONTROL_PLANE_API_VERSION)
         assert headers["X-Custom"] == "value"
 
     def test_additional_headers_override_defaults(self) -> None:
         """User-supplied additional headers can override built-in headers."""
         config = PineconeConfig(api_key="k", additional_headers={"User-Agent": "custom-agent"})
-        headers = _build_headers(config, "2025-10")
+        headers = _build_headers(config, CONTROL_PLANE_API_VERSION)
         assert headers["User-Agent"] == "custom-agent"
 
     def test_no_additional_headers(self) -> None:
         config = PineconeConfig(api_key="k")
-        headers = _build_headers(config, "2025-10")
+        headers = _build_headers(config, CONTROL_PLANE_API_VERSION)
         # Should have exactly the three standard headers
         assert set(headers.keys()) == {"Api-Key", API_VERSION_HEADER, "User-Agent"}
 
@@ -196,7 +197,7 @@ BASE_URL = "https://api.pinecone.io"
 
 def _make_sync_client() -> HTTPClient:
     config = PineconeConfig(api_key="test-key", host=BASE_URL)
-    return HTTPClient(config, api_version="2025-10")
+    return HTTPClient(config, api_version=CONTROL_PLANE_API_VERSION)
 
 
 class TestHTTPClientGet:
@@ -274,7 +275,7 @@ class TestHTTPClientClose:
 
 def _make_async_client() -> AsyncHTTPClient:
     config = PineconeConfig(api_key="test-key", host=BASE_URL)
-    return AsyncHTTPClient(config, api_version="2025-10")
+    return AsyncHTTPClient(config, api_version=CONTROL_PLANE_API_VERSION)
 
 
 class TestAsyncHTTPClientGet:
@@ -357,6 +358,41 @@ class TestEncodeJson:
         assert parsed == data
 
 
+class TestEncodeJsonNonFinite:
+    """Issue #855: orjson writes NaN/inf as ``null``; the encoder must refuse."""
+
+    @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+    def test_non_finite_float_raises_value_error_naming_the_path(self, value: float) -> None:
+        with pytest.raises(PineconeValueError) as excinfo:
+            _encode_json({"documents": [{"_id": "a"}, {"_id": "b", "rating": value}]})
+        assert excinfo.value.path == "documents[1].rating"
+        assert "not finite" in str(excinfo.value)
+
+    def test_reports_first_offender_in_document_order(self) -> None:
+        with pytest.raises(PineconeValueError) as excinfo:
+            _encode_json({"a": [1.0, (2.0, float("inf"))], "b": float("nan")})
+        assert excinfo.value.path == "a[1][1]"
+
+    def test_path_prefix_is_applied(self) -> None:
+        with pytest.raises(PineconeValueError) as excinfo:
+            _encode_json({"x": float("nan")}, "records[3]")
+        assert excinfo.value.path == "records[3].x"
+
+    def test_scalar_body_reports_body_placeholder(self) -> None:
+        with pytest.raises(PineconeValueError) as excinfo:
+            _encode_json(float("nan"))
+        assert excinfo.value.path == "<body>"
+
+    def test_explicit_nulls_and_finite_floats_still_encode(self) -> None:
+        body = {"a": None, "b": [None, 1.5, -0.0], "c": {"d": None, "null": "null"}}
+        assert _encode_json(body) == orjson.dumps(body)
+
+    def test_null_free_body_is_not_walked(self) -> None:
+        with patch("pinecone._internal.http_client._locate_non_finite") as locate:
+            _encode_json({"values": [0.1, 0.2], "metadata": {"k": "v"}})
+        locate.assert_not_called()
+
+
 class TestEncodeJsonErrors:
     """Issue #187: an unencodable body must name the field, not leak orjson."""
 
@@ -422,18 +458,20 @@ class TestEncodeJsonErrors:
             _encode_json({"n": 10**5000})
         assert "bit integer" in str(excinfo.value)
 
-    def test_deeply_nested_body_falls_back_without_a_path(self) -> None:
-        """Nesting depth is not attributable to one value, and the walk must not
-        blow the Python stack while discovering that."""
+    def test_deeply_nested_body_is_a_value_error_without_a_path(self) -> None:
+        """Nesting depth is not attributable to one value, and every value in the
+        body has an encodable type, so it is a value error rather than a type error."""
         root: dict[str, Any] = {}
         node = root
         for _ in range(400):
             node["n"] = {}
             node = node["n"]
-        with pytest.raises(PineconeTypeError) as excinfo:
+        with pytest.raises(PineconeValueError) as excinfo:
             _encode_json(root)
+        assert not isinstance(excinfo.value, TypeError)
         assert excinfo.value.path is None
-        assert "Recursion limit" in str(excinfo.value)
+        assert "254 levels deep" in str(excinfo.value)
+        assert isinstance(excinfo.value.__cause__, TypeError)
 
 
 class TestEncodeJsonErrorsOnTheWire:

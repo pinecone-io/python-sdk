@@ -160,8 +160,9 @@ index = pc.create_index_from_backup(
         "mode": "Dedicated",
         "dedicated": {
             "node_type": "t1",
+            "shards": 2,
             "scaling": "Manual",
-            "manual": {"shards": 2, "replicas": 2},
+            "manual": {"replicas": 2},
         },
     },
 )

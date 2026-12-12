@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from pinecone._internal.config import PineconeConfig, _redact_url_userinfo
+from pinecone._internal.constants import DATA_PLANE_API_VERSION
 from pinecone.config.config import Config
 from pinecone.errors.exceptions import PineconeValueError
 
@@ -93,7 +94,7 @@ def test_grpc_invalid_proxy_url_error_redacts_userinfo(
         grpc.GrpcChannel(
             "https://test-index-abc123.svc.us-east-1-aws.pinecone.io:443",
             "test-api-key",
-            "2025-10",
+            DATA_PLANE_API_VERSION,
             "0.1.0",
             secure=False,
             proxy_url=proxy_url,

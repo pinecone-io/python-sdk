@@ -111,9 +111,12 @@ if TYPE_CHECKING:
     from pinecone.errors.exceptions import (
         ApiError,
         ConflictError,
+        ErrorDetails,
+        ErrorReason,
         FailedPreconditionError,
         ForbiddenError,
         ForbiddenException,
+        IncompatibleResourceWarning,
         IndexInitFailedError,
         IndexTerminatedError,
         ListConversionException,
@@ -131,6 +134,7 @@ if TYPE_CHECKING:
         PineconeError,
         PineconeException,
         PineconeProtocolError,
+        PineconeRuntimeError,
         PineconeTimeoutError,
         PineconeTypeError,
         PineconeValueError,
@@ -165,7 +169,7 @@ if TYPE_CHECKING:
         ServiceAccountWithSecret,
     )
     from pinecone.models.admin.token import TokenResponse
-    from pinecone.models.admin.user import UserList, UserModel
+    from pinecone.models.admin.user import UserAccount, UserList, UserModel
     from pinecone.models.assistant.chat import (
         ChatCompletionMessage,
         ChatCompletionResponse,
@@ -264,7 +268,19 @@ if TYPE_CHECKING:
     )
     from pinecone.models.imports.error_mode import ImportErrorMode
     from pinecone.models.imports.list import ImportList
-    from pinecone.models.imports.model import ImportModel, StartImportResponse
+    from pinecone.models.imports.model import (
+        ImportModel,
+        ImportValidationResult,
+        StartImportResponse,
+    )
+    from pinecone.models.incompatible import (
+        IncompatibleBackup,
+        IncompatibleBackupSchedule,
+        IncompatibleCollection,
+        IncompatibleIndex,
+        IncompatibleResource,
+        IncompatibleRestoreJob,
+    )
     from pinecone.models.indexes.deployment import (
         ByocDeployment,
         IndexDeployment,
@@ -283,11 +299,16 @@ if TYPE_CHECKING:
     )
     from pinecone.models.indexes.list import IndexList
     from pinecone.models.indexes.read_capacity import (
+        ReadCapacityAutoScaling,
         ReadCapacityDedicatedConfig,
+        ReadCapacityDedicatedParams,
         ReadCapacityDedicatedResponse,
+        ReadCapacityManualScaling,
         ReadCapacityOnDemandResponse,
+        ReadCapacityParams,
         ReadCapacityResponse,
         ReadCapacityStatus,
+        ScalingConfigAuto,
         ScalingConfigManual,
     )
     from pinecone.models.indexes.requests import (
@@ -318,13 +339,20 @@ if TYPE_CHECKING:
         PodSpec,
         ServerlessSpec,
     )
-    from pinecone.models.inference.embed import DenseEmbedding, EmbeddingsList, SparseEmbedding
+    from pinecone.models.inference.embed import (
+        DenseEmbedding,
+        EmbeddingsList,
+        SparseEmbedding,
+        UnknownEmbedding,
+    )
     from pinecone.models.inference.model_list import ModelInfoList
     from pinecone.models.inference.models import ModelInfo
     from pinecone.models.inference.rerank import RankedDocument, RerankResult
     from pinecone.models.namespaces.models import (
         IndexedFields,
+        ListNamespaceAliasesResponse,
         ListNamespacesResponse,
+        NamespaceAliasDescription,
         NamespaceDescription,
         NamespaceFieldConfig,
         NamespaceSchema,
@@ -359,7 +387,7 @@ if TYPE_CHECKING:
     from pinecone.schema_builder import SchemaBuilder
     from pinecone.utils.filter_builder import Condition, Field, FilterBuilder
 
-__version__ = "10.3.0"
+__version__ = "11.0.0"
 
 if _os.environ.get("PINECONE_DEBUG"):
     import logging as _logging
@@ -435,6 +463,8 @@ __all__ = [
     "EmbedModel",
     "EmbedQuery",
     "EmbeddingsList",
+    "ErrorDetails",
+    "ErrorReason",
     "FailedPreconditionError",
     "FetchByMetadataResponse",
     "FetchDocumentsRequest",
@@ -454,6 +484,14 @@ __all__ = [
     "ImportErrorMode",
     "ImportList",
     "ImportModel",
+    "ImportValidationResult",
+    "IncompatibleBackup",
+    "IncompatibleBackupSchedule",
+    "IncompatibleCollection",
+    "IncompatibleIndex",
+    "IncompatibleResource",
+    "IncompatibleResourceWarning",
+    "IncompatibleRestoreJob",
     "Index",
     "IndexDeployment",
     "IndexEmbed",
@@ -478,6 +516,7 @@ __all__ = [
     "ListDocumentsRequest",
     "ListDocumentsResponse",
     "ListFilesResponse",
+    "ListNamespaceAliasesResponse",
     "ListNamespacesResponse",
     "ListOperationsResponse",
     "ListResponse",
@@ -488,6 +527,7 @@ __all__ = [
     "ModelIndexEmbed",
     "ModelInfo",
     "ModelInfoList",
+    "NamespaceAliasDescription",
     "NamespaceDescription",
     "NamespaceFieldConfig",
     "NamespaceSchema",
@@ -516,6 +556,7 @@ __all__ = [
     "PineconeException",
     "PineconeFuture",
     "PineconeProtocolError",
+    "PineconeRuntimeError",
     "PineconeTimeoutError",
     "PineconeTypeError",
     "PineconeValueError",
@@ -534,9 +575,13 @@ __all__ = [
     "RankedDocument",
     "RateLimitError",
     "RateLimitException",
+    "ReadCapacityAutoScaling",
     "ReadCapacityDedicatedConfig",
+    "ReadCapacityDedicatedParams",
     "ReadCapacityDedicatedResponse",
+    "ReadCapacityManualScaling",
     "ReadCapacityOnDemandResponse",
+    "ReadCapacityParams",
     "ReadCapacityResponse",
     "ReadCapacityStatus",
     "RerankConfig",
@@ -552,6 +597,7 @@ __all__ = [
     "RoleBindingList",
     "RoleBindingModel",
     "RoleName",
+    "ScalingConfigAuto",
     "ScalingConfigManual",
     "SchemaBuilder",
     "ScoredVector",
@@ -587,6 +633,7 @@ __all__ = [
     "TokenResponse",
     "UnauthorizedError",
     "UnauthorizedException",
+    "UnknownEmbedding",
     "UpdateBackupScheduleRequest",
     "UpdateDocumentRecord",
     "UpdateDocumentsRequest",
@@ -596,6 +643,7 @@ __all__ = [
     "UpsertDocumentsResponse",
     "UpsertRecordsResponse",
     "UpsertResponse",
+    "UserAccount",
     "UserList",
     "UserModel",
     "Vector",
@@ -698,6 +746,8 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "EmbedModel": ("pinecone.models.enums", "EmbedModel"),
     "EmbedQuery": ("pinecone.models.documents.score_by", "EmbedQuery"),
     "EmbeddingsList": ("pinecone.models.inference.embed", "EmbeddingsList"),
+    "ErrorDetails": ("pinecone.errors.exceptions", "ErrorDetails"),
+    "ErrorReason": ("pinecone.errors.exceptions", "ErrorReason"),
     "FailedPreconditionError": ("pinecone.errors.exceptions", "FailedPreconditionError"),
     "FetchByMetadataResponse": ("pinecone.models.vectors.responses", "FetchByMetadataResponse"),
     "FetchDocumentsRequest": ("pinecone.models.documents.requests", "FetchDocumentsRequest"),
@@ -717,6 +767,14 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "ImportErrorMode": ("pinecone.models.imports.error_mode", "ImportErrorMode"),
     "ImportList": ("pinecone.models.imports.list", "ImportList"),
     "ImportModel": ("pinecone.models.imports.model", "ImportModel"),
+    "ImportValidationResult": ("pinecone.models.imports.model", "ImportValidationResult"),
+    "IncompatibleBackup": ("pinecone.models.incompatible", "IncompatibleBackup"),
+    "IncompatibleBackupSchedule": ("pinecone.models.incompatible", "IncompatibleBackupSchedule"),
+    "IncompatibleCollection": ("pinecone.models.incompatible", "IncompatibleCollection"),
+    "IncompatibleIndex": ("pinecone.models.incompatible", "IncompatibleIndex"),
+    "IncompatibleResource": ("pinecone.models.incompatible", "IncompatibleResource"),
+    "IncompatibleResourceWarning": ("pinecone.errors.exceptions", "IncompatibleResourceWarning"),
+    "IncompatibleRestoreJob": ("pinecone.models.incompatible", "IncompatibleRestoreJob"),
     "Index": ("pinecone.index", "Index"),
     "IndexDeployment": ("pinecone.models.indexes.deployment", "IndexDeployment"),
     "IndexEmbed": ("pinecone.inference.models.index_embed", "IndexEmbed"),
@@ -741,6 +799,10 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "ListDocumentsRequest": ("pinecone.models.documents.requests", "ListDocumentsRequest"),
     "ListDocumentsResponse": ("pinecone.models.documents.responses", "ListDocumentsResponse"),
     "ListFilesResponse": ("pinecone.models.assistant.list", "ListFilesResponse"),
+    "ListNamespaceAliasesResponse": (
+        "pinecone.models.namespaces.models",
+        "ListNamespaceAliasesResponse",
+    ),
     "ListNamespacesResponse": ("pinecone.models.namespaces.models", "ListNamespacesResponse"),
     "ListOperationsResponse": ("pinecone.models.assistant.list", "ListOperationsResponse"),
     "ListResponse": ("pinecone.models.vectors.responses", "ListResponse"),
@@ -751,6 +813,10 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "ModelIndexEmbed": ("pinecone.models.indexes.index", "ModelIndexEmbed"),
     "ModelInfo": ("pinecone.models.inference.models", "ModelInfo"),
     "ModelInfoList": ("pinecone.models.inference.model_list", "ModelInfoList"),
+    "NamespaceAliasDescription": (
+        "pinecone.models.namespaces.models",
+        "NamespaceAliasDescription",
+    ),
     "NamespaceDescription": ("pinecone.models.namespaces.models", "NamespaceDescription"),
     "NamespaceFieldConfig": ("pinecone.models.namespaces.models", "NamespaceFieldConfig"),
     "NamespaceSchema": ("pinecone.models.namespaces.models", "NamespaceSchema"),
@@ -779,6 +845,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "PineconeException": ("pinecone.errors.exceptions", "PineconeException"),
     "PineconeFuture": ("pinecone.grpc.future", "PineconeFuture"),
     "PineconeProtocolError": ("pinecone.errors.exceptions", "PineconeProtocolError"),
+    "PineconeRuntimeError": ("pinecone.errors.exceptions", "PineconeRuntimeError"),
     "PineconeTimeoutError": ("pinecone.errors.exceptions", "PineconeTimeoutError"),
     "PineconeTypeError": ("pinecone.errors.exceptions", "PineconeTypeError"),
     "PineconeValueError": ("pinecone.errors.exceptions", "PineconeValueError"),
@@ -803,18 +870,31 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "RankedDocument": ("pinecone.models.inference.rerank", "RankedDocument"),
     "RateLimitError": ("pinecone.errors.exceptions", "RateLimitError"),
     "RateLimitException": ("pinecone.errors.exceptions", "RateLimitException"),
+    "ReadCapacityAutoScaling": (
+        "pinecone.models.indexes.read_capacity",
+        "ReadCapacityAutoScaling",
+    ),
     "ReadCapacityDedicatedConfig": (
         "pinecone.models.indexes.read_capacity",
         "ReadCapacityDedicatedConfig",
+    ),
+    "ReadCapacityDedicatedParams": (
+        "pinecone.models.indexes.read_capacity",
+        "ReadCapacityDedicatedParams",
     ),
     "ReadCapacityDedicatedResponse": (
         "pinecone.models.indexes.read_capacity",
         "ReadCapacityDedicatedResponse",
     ),
+    "ReadCapacityManualScaling": (
+        "pinecone.models.indexes.read_capacity",
+        "ReadCapacityManualScaling",
+    ),
     "ReadCapacityOnDemandResponse": (
         "pinecone.models.indexes.read_capacity",
         "ReadCapacityOnDemandResponse",
     ),
+    "ReadCapacityParams": ("pinecone.models.indexes.read_capacity", "ReadCapacityParams"),
     "ReadCapacityResponse": ("pinecone.models.indexes.read_capacity", "ReadCapacityResponse"),
     "ReadCapacityStatus": ("pinecone.models.indexes.read_capacity", "ReadCapacityStatus"),
     "RerankConfig": ("pinecone.models.vectors.search", "RerankConfig"),
@@ -830,6 +910,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "RoleBindingList": ("pinecone.models.admin.role_binding", "RoleBindingList"),
     "RoleBindingModel": ("pinecone.models.admin.role_binding", "RoleBindingModel"),
     "RoleName": ("pinecone.models.admin.role_binding", "RoleName"),
+    "ScalingConfigAuto": ("pinecone.models.indexes.read_capacity", "ScalingConfigAuto"),
     "ScalingConfigManual": ("pinecone.models.indexes.read_capacity", "ScalingConfigManual"),
     "SchemaBuilder": ("pinecone.schema_builder", "SchemaBuilder"),
     "ScoredVector": ("pinecone.models.vectors.vector", "ScoredVector"),
@@ -868,6 +949,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "TokenResponse": ("pinecone.models.admin.token", "TokenResponse"),
     "UnauthorizedError": ("pinecone.errors.exceptions", "UnauthorizedError"),
     "UnauthorizedException": ("pinecone.errors.exceptions", "UnauthorizedException"),
+    "UnknownEmbedding": ("pinecone.models.inference.embed", "UnknownEmbedding"),
     "UpdateBackupScheduleRequest": (
         "pinecone.models.backups.schedules",
         "UpdateBackupScheduleRequest",
@@ -880,6 +962,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "UpsertDocumentsResponse": ("pinecone.models.documents.responses", "UpsertDocumentsResponse"),
     "UpsertRecordsResponse": ("pinecone.models.vectors.responses", "UpsertRecordsResponse"),
     "UpsertResponse": ("pinecone.models.vectors.responses", "UpsertResponse"),
+    "UserAccount": ("pinecone.models.admin.user", "UserAccount"),
     "UserList": ("pinecone.models.admin.user", "UserList"),
     "UserModel": ("pinecone.models.admin.user", "UserModel"),
     "Vector": ("pinecone.models.vectors.vector", "Vector"),
@@ -962,7 +1045,7 @@ _REMOVED_FUNCTION_EXAMPLES: dict[str, str] = {
     from pinecone import Pinecone
 
     pc = Pinecone(api_key='YOUR_API_KEY')
-    pc.configure_index('my_index', replicas=2)
+    pc.indexes.configure('my_index', deployment={'replicas': 2})
 """,
     "create_collection": """
     from pinecone import Pinecone
@@ -992,7 +1075,7 @@ _REMOVED_FUNCTION_EXAMPLES: dict[str, str] = {
     from pinecone import Pinecone
 
     pc = Pinecone(api_key='YOUR_API_KEY')
-    pc.configure_index('my_index', replicas=2)
+    pc.indexes.configure('my_index', deployment={'replicas': 2})
 """,
 }
 
@@ -1008,7 +1091,7 @@ def _removed_function_message(name: str) -> str:
     if name == "scale_index":
         return (
             "scale_index is no longer a top-level attribute of the pinecone package.\n\n"
-            "Please create a client instance and call the configure_index method instead.\n\n"
+            "Please create a client instance and call indexes.configure instead.\n\n"
             f"Example:\n{example}\n"
         )
     return (

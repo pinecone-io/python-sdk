@@ -17,10 +17,10 @@ from pinecone._internal.adapters.inference_adapter import (
 from pinecone._internal.constants import INFERENCE_API_VERSION
 from pinecone._internal.validation import (
     require_non_empty,
-    require_one_of,
     require_rerank_top_n,
+    require_vector_type_filter,
 )
-from pinecone.errors.exceptions import ValidationError
+from pinecone.errors.exceptions import PineconeTypeError, ValidationError
 from pinecone.models import enums as _enums
 
 if TYPE_CHECKING:
@@ -60,6 +60,7 @@ class ModelResource:
         *,
         type: str | None = None,
         vector_type: str | None = None,
+        modality: str | None = None,
     ) -> ModelInfoList:
         """List the inference models available to this project.
 
@@ -71,6 +72,11 @@ class ModelResource:
             vector_type (str | None): Restrict embedding models to those
                 producing ``"dense"`` or ``"sparse"`` vectors. Carries meaning
                 only alongside ``type="embed"``.
+            modality (str | None): Restrict the listing to models that accept
+                this kind of input, such as ``"text"``, ``"image"`` or
+                ``"pdf"``: a model matches when its ``modalities`` contain it.
+                Sent as given, since the server may add values. Combines with
+                the other filters.
 
         Returns:
             :class:`~pinecone.models.inference.model_list.ModelInfoList`, a
@@ -79,10 +85,14 @@ class ModelResource:
             you want the model identifiers alone.
 
         Raises:
-            :exc:`PineconeValueError`: If *type* or *vector_type* is not one of
-                the values above, or if *vector_type* is paired with
-                ``type="rerank"``. The client rejects that pairing rather than
-                ignoring it.
+            :exc:`PineconeValueError`: If *type* or *vector_type* is blank,
+                if *vector_type* starts with ``"VectorType."`` (the ``str()``
+                of a ``VectorType`` member), or if *vector_type* is paired
+                with ``type="rerank"``. The client rejects that pairing rather
+                than ignoring it. A value this SDK does not list is sent as
+                given, and the server decides.
+            :exc:`PineconeTypeError`: If *type* or *vector_type* is not a
+                string.
 
         Examples:
             >>> from pinecone import Pinecone
@@ -98,8 +108,11 @@ class ModelResource:
             >>> sparse = pc.inference.model.list(type="embed", vector_type="sparse")
             >>> sparse.names()
             ['pinecone-sparse-english-v0']
+
+        .. versionchanged:: 11.0
+           Added *modality*.
         """
-        return self._inference.list_models(type=type, vector_type=vector_type)
+        return self._inference.list_models(type=type, vector_type=vector_type, modality=modality)
 
     def get(self, model: str | None = None, **kwargs: str) -> ModelInfo:
         """Describe one inference model.
@@ -124,7 +137,7 @@ class ModelResource:
             :exc:`PineconeValueError`: If *model* is empty, or if both *model*
                 and *model_name* are given.
             :exc:`PineconeTypeError`: If *model* is not a ``str``.
-            :exc:`TypeError`: If any keyword argument other than those above is
+            :exc:`PineconeTypeError`: If any keyword argument other than those above is
                 passed.
             :exc:`NotFoundError`: If no model of that name exists.
 
@@ -137,7 +150,7 @@ class ModelResource:
         """
         model_name: str | None = kwargs.pop("model_name", None)
         if kwargs:
-            raise TypeError(f"get() got unexpected keyword arguments: {sorted(kwargs)!r}")
+            raise PineconeTypeError(f"get() got unexpected keyword arguments: {sorted(kwargs)!r}")
         if model is not None and model_name is not None:
             raise ValidationError("Provide either model= or model_name=, not both")
         effective: str = model or model_name or ""
@@ -465,6 +478,7 @@ class Inference:
         *,
         type: str | None = None,
         vector_type: str | None = None,
+        modality: str | None = None,
     ) -> ModelInfoList:
         """List the inference models available to this project.
 
@@ -474,6 +488,11 @@ class Inference:
             vector_type (str | None): Restrict embedding models to those
                 producing ``"dense"`` or ``"sparse"`` vectors. Carries meaning
                 only alongside ``type="embed"``.
+            modality (str | None): Restrict the listing to models that accept
+                this kind of input, such as ``"text"``, ``"image"`` or
+                ``"pdf"``: a model matches when its ``modalities`` contain it.
+                Sent as given, since the server may add values. Combines with
+                the other filters.
 
         Returns:
             :class:`~pinecone.models.inference.model_list.ModelInfoList`, a
@@ -482,10 +501,14 @@ class Inference:
             you want the model identifiers alone.
 
         Raises:
-            :exc:`PineconeValueError`: If *type* or *vector_type* is not one of
-                the values above, or if *vector_type* is paired with
-                ``type="rerank"``. The client rejects that pairing rather than
-                ignoring it.
+            :exc:`PineconeValueError`: If *type* or *vector_type* is blank,
+                if *vector_type* starts with ``"VectorType."`` (the ``str()``
+                of a ``VectorType`` member), or if *vector_type* is paired
+                with ``type="rerank"``. The client rejects that pairing rather
+                than ignoring it. A value this SDK does not list is sent as
+                given, and the server decides.
+            :exc:`PineconeTypeError`: If *type* or *vector_type* is not a
+                string.
 
         Examples:
             >>> from pinecone import Pinecone
@@ -499,19 +522,30 @@ class Inference:
             >>> sparse = pc.inference.list_models(type="embed", vector_type="sparse")
             >>> sparse.names()
             ['pinecone-sparse-english-v0']
+
+            Narrow to the embedding models that accept text input:
+
+            >>> text_models = pc.inference.list_models(type="embed", modality="text")
+            >>> text_models.names()
+            ['multilingual-e5-large', 'pinecone-sparse-english-v0']
+
+        .. versionchanged:: 11.0
+           Added *modality*.
         """
         if type is not None:
-            require_one_of("type", type, ("embed", "rerank"))
+            require_non_empty("type", type)
         if vector_type is not None:
             if type == "rerank":
                 raise ValidationError("vector_type is not supported when type='rerank'")
-            require_one_of("vector_type", vector_type, ("dense", "sparse"))
+            require_vector_type_filter(vector_type)
 
         params: dict[str, Any] = {}
         if type is not None:
             params["type"] = type
         if vector_type is not None:
             params["vector_type"] = vector_type
+        if modality is not None:
+            params["modality"] = modality
 
         logger.info("Listing models")
         response = self._http.get("/models", params=params)
@@ -545,7 +579,7 @@ class Inference:
             :exc:`PineconeValueError`: If *model* is empty, or if both *model*
                 and *model_name* are given.
             :exc:`PineconeTypeError`: If *model* is not a ``str``.
-            :exc:`TypeError`: If any keyword argument other than those above is
+            :exc:`PineconeTypeError`: If any keyword argument other than those above is
                 passed.
             :exc:`NotFoundError`: If no model of that name exists.
 
@@ -568,7 +602,9 @@ class Inference:
         """
         model_name: str | None = kwargs.pop("model_name", None)
         if kwargs:
-            raise TypeError(f"get_model() got unexpected keyword arguments: {sorted(kwargs)!r}")
+            raise PineconeTypeError(
+                f"get_model() got unexpected keyword arguments: {sorted(kwargs)!r}"
+            )
         if model is not None and model_name is not None:
             raise ValidationError("Provide either model= or model_name=, not both")
         effective: str = model or model_name or ""

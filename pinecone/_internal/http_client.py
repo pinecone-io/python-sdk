@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import datetime
 import logging
+import math
 import os
 import random
 import socket
@@ -12,12 +14,14 @@ import ssl
 import sys
 import threading
 import time
+import uuid
 from collections import OrderedDict
 from collections.abc import AsyncGenerator, Generator, Mapping, Sequence
 from enum import Enum
-from typing import Any, NoReturn
-from urllib.parse import quote, urlencode, urlsplit
+from typing import Any, NoReturn, TypeVar
+from urllib.parse import unquote, urlsplit
 
+import anyio
 import httpx
 import orjson
 
@@ -25,6 +29,7 @@ from pinecone import __version__
 from pinecone._internal.config import PineconeConfig, RetryConfig
 from pinecone._internal.constants import API_VERSION_HEADER, DEFAULT_BASE_URL
 from pinecone._internal.user_agent import build_user_agent
+from pinecone._internal.validation import RequestTimeout, validate_request_timeout
 from pinecone.errors.exceptions import (
     ApiError,
     ConflictError,
@@ -34,8 +39,11 @@ from pinecone.errors.exceptions import (
     PayloadTooLargeError,
     PaymentRequiredError,
     PineconeConnectionError,
+    PineconeError,
+    PineconeRuntimeError,
     PineconeTimeoutError,
     PineconeTypeError,
+    PineconeValueError,
     RateLimitError,
     ServiceError,
     UnauthorizedError,
@@ -48,6 +56,8 @@ _retry_sleep = time.sleep
 _async_retry_sleep = asyncio.sleep
 
 logger = logging.getLogger(__name__)
+
+_T = TypeVar("_T")
 
 
 def _build_socket_options() -> list[tuple[int, int, int]]:
@@ -121,6 +131,10 @@ _VALUE_REPR_MAX_LEN = 60
 _ENCODE_WALK_MAX_DEPTH = 256
 
 
+# Types orjson writes as strings. A ``time`` with a ``tzinfo`` is the one it refuses.
+_ORJSON_NATIVE_TYPES = (datetime.datetime, datetime.date, datetime.time, uuid.UUID)
+
+
 def _clip_repr(value: Any) -> str:
     try:
         text = repr(value)
@@ -174,6 +188,10 @@ def _locate_unencodable(body: Any, path_prefix: str = "") -> tuple[str, str] | N
         # before the range check.
         if value is None or isinstance(value, (bool, str, float)):
             continue
+        if type(value) in _ORJSON_NATIVE_TYPES and not (
+            type(value) is datetime.time and value.tzinfo is not None
+        ):
+            continue
         if isinstance(value, int):
             if not _JSON_INT_MIN <= value <= _JSON_INT_MAX:
                 return where, (
@@ -207,19 +225,58 @@ def _locate_unencodable(body: Any, path_prefix: str = "") -> tuple[str, str] | N
     return None
 
 
-def _encode_error(body: Any, exc: TypeError, path_prefix: str = "") -> PineconeTypeError:
+def _encode_error(
+    body: Any, exc: TypeError, path_prefix: str = ""
+) -> PineconeTypeError | PineconeValueError:
     """Build the Pinecone-typed replacement for an orjson encode ``TypeError``.
 
     ``PineconeTypeError`` subclasses both ``PineconeError`` and the built-in
     ``TypeError``, so this swap is strictly additive: callers who were catching
     the bare ``TypeError`` still catch it, and ``except PineconeError`` now
-    works too.
+    works too. A body nested past orjson's depth limit is the exception: every
+    value in it has an encodable type, so it is a ``PineconeValueError``.
     """
+    if str(exc) == "Recursion limit reached":
+        return PineconeValueError(
+            "Request body cannot be JSON-encoded: it nests dicts and lists more than "
+            "254 levels deep. Flatten the structure, for example a filter's nested "
+            "'$and'/'$or' clauses",
+            path_prefix or None,
+        )
     located = _locate_unencodable(body, path_prefix)
     if located is None:
         return PineconeTypeError(f"Request body cannot be JSON-encoded: {exc}", path_prefix or None)
     path, reason = located
     return PineconeTypeError(f"Request body cannot be JSON-encoded: {reason} ({exc})", path)
+
+
+def _locate_non_finite(body: Any, path_prefix: str = "") -> tuple[str, float] | None:
+    """Find the first NaN or infinite float in *body*, as ``(path, value)``.
+
+    Walks in the same order and path notation as :func:`_locate_unencodable`.
+    Returns ``None`` when every float is finite.
+    """
+    stack: list[tuple[Any, str, int]] = [(body, path_prefix, 0)]
+    while stack:
+        value, path, depth = stack.pop()
+        if depth > _ENCODE_WALK_MAX_DEPTH:
+            return None
+        if isinstance(value, float):
+            if not math.isfinite(value):
+                return path or "<body>", value
+            continue
+        if isinstance(value, dict):
+            stack.extend(
+                (item, f"{path}.{key}" if path else str(key), depth + 1)
+                for key, item in reversed(list(value.items()))
+            )
+            continue
+        if isinstance(value, (list, tuple)):
+            stack.extend(
+                (value[index], f"{path}[{index}]", depth + 1)
+                for index in reversed(range(len(value)))
+            )
+    return None
 
 
 def _encode_json(body: Any, path_prefix: str = "") -> bytes:
@@ -230,11 +287,28 @@ def _encode_json(body: Any, path_prefix: str = "") -> bytes:
     64-bit range" and nothing else. Locate the value and re-raise it as a
     Pinecone error carrying the path, so the caller learns which document key
     or metadata field to fix (issue #187).
+
+    orjson also encodes NaN and ±inf as ``null`` without complaint, which the
+    server takes as "no value" and drops the field (issue #855). JSON has no
+    spelling for them, so raise ``PineconeValueError`` naming the path instead.
+    A non-finite float can only appear in the output as ``null``, so the body
+    is walked only when the encoded bytes contain one.
     """
     try:
-        return orjson.dumps(body)
+        encoded = orjson.dumps(body)
     except TypeError as exc:
         raise _encode_error(body, exc, path_prefix) from exc
+    if b"null" in encoded:
+        located = _locate_non_finite(body, path_prefix)
+        if located is not None:
+            path, value = located
+            raise PineconeValueError(
+                f"Request body cannot be JSON-encoded: float {value} is not finite, and "
+                f"JSON has no representation for NaN or infinity. Remove the field or "
+                f"replace the value with a finite number or None",
+                path,
+            )
+    return encoded
 
 
 def _encode_ndjson(records: Sequence[Mapping[str, Any]]) -> bytes:
@@ -299,58 +373,6 @@ def _prepare_params(kwargs: dict[str, Any]) -> dict[str, Any]:
     elif isinstance(params, (list, tuple)):
         kwargs["params"] = [(key, _resolve_query_value(value)) for key, value in params]
     return kwargs
-
-
-def _encode_query_params(params: Any) -> str:
-    """Encode query parameters with RFC 3986 percent-encoding (%20 for spaces).
-
-    httpx encodes spaces as '+' via quote_plus, but Pinecone interprets '+' as a literal
-    plus sign, causing searches and fetches on namespaces or IDs containing spaces to fail (#705).
-    Encoding spaces as '%20' via quote ensures Pinecone servers decode the exact ID/namespace.
-    """
-    if isinstance(params, (str, bytes)):
-        return params if isinstance(params, str) else params.decode("utf-8")
-
-    def _format_val(val: Any) -> str:
-        if isinstance(val, bool):
-            return "true" if val else "false"
-        return "" if val is None else str(val)
-
-    if isinstance(params, httpx.QueryParams):
-        items = params.multi_items()
-    elif isinstance(params, Mapping):
-        items = []
-        for key, value in params.items():
-            resolved = _resolve_query_value(value)
-            if isinstance(resolved, (list, tuple)):
-                for item in resolved:
-                    items.append((key, _format_val(item)))
-            else:
-                items.append((key, _format_val(resolved)))
-    elif isinstance(params, (list, tuple)):
-        items = []
-        for key, value in params:
-            resolved = _resolve_query_value(value)
-            if isinstance(resolved, (list, tuple)):
-                for item in resolved:
-                    items.append((key, _format_val(item)))
-            else:
-                items.append((key, _format_val(resolved)))
-    else:
-        return str(params)
-
-    return urlencode(items, doseq=True, quote_via=quote)
-
-
-def _prepare_path_and_kwargs(path: str, kwargs: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-    path = _prepare_path(path)
-    kwargs = dict(kwargs)
-    params = kwargs.pop("params", None)
-    if params is not None:
-        encoded = _encode_query_params(params)
-        if encoded:
-            path = f"{path}&{encoded}" if "?" in path else f"{path}?{encoded}"
-    return path, kwargs
 
 
 _DOT_SEGMENT_WIRE_FORMS = {".": "%2E", "..": "%2E%2E"}
@@ -436,10 +458,13 @@ def _log_curl(
     url: str,
     headers: dict[str, str],
     body: bytes | None = None,
+    params: Any = None,
 ) -> None:
     """Log a curl-equivalent command for debugging when PINECONE_DEBUG_CURL is set."""
     if not os.environ.get("PINECONE_DEBUG_CURL"):
         return
+    if params:
+        url = str(httpx.URL(url).copy_merge_params(params))
     safe_headers = _redact_headers(headers)
     parts = [f"curl -X {method} {_shell_single_quote(url)}"]
     for key, value in safe_headers.items():
@@ -476,6 +501,26 @@ def _compute_retry_after_delay(
         except (ValueError, TypeError):
             pass
     return _compute_backoff(config, attempt, prev_delay)
+
+
+_MONTHLY_LIMIT_REASON = "MONTHLY_LIMIT_EXCEEDED"
+
+
+def _is_monthly_limit(response: httpx.Response) -> bool:
+    """Whether a buffered 429 says a monthly quota is spent.
+
+    No retry clears a monthly quota before it resets, so such a 429 is
+    returned to the caller at once instead of being retried. Only a body
+    that names the reason counts: an unparseable one is retried as before.
+    """
+    if response.status_code != 429:
+        return False
+    try:
+        body = orjson.loads(response.content)
+    except orjson.JSONDecodeError:
+        return False
+    reason, _ = _extract_reason_and_details(body)
+    return reason == _MONTHLY_LIMIT_REASON
 
 
 def _notify_throttle(
@@ -610,6 +655,27 @@ if hasattr(os, "register_at_fork"):
     os.register_at_fork(after_in_child=_budget_registry._reset_unlocked)
 
 
+# Request extension for requests that must not reach the server twice: a
+# transport error is retried only when no connection was made, and a status
+# only when it says the server did not act on the request.
+NO_RETRY_AFTER_SEND = "pinecone.no_retry_after_send"
+
+_UNSENT_TRANSPORT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+_UNPROCESSED_STATUSES = frozenset({429, 503})
+
+
+def _may_retry_transport_error(request: httpx.Request, exc: httpx.TransportError) -> bool:
+    if not request.extensions.get(NO_RETRY_AFTER_SEND):
+        return True
+    return isinstance(exc, _UNSENT_TRANSPORT_ERRORS)
+
+
+def _may_retry_status(request: httpx.Request, status_code: int) -> bool:
+    if not request.extensions.get(NO_RETRY_AFTER_SEND):
+        return True
+    return status_code in _UNPROCESSED_STATUSES
+
+
 class _RetryTransport(httpx.BaseTransport):
     """Sync transport wrapper that retries on transient server errors."""
 
@@ -636,7 +702,11 @@ class _RetryTransport(httpx.BaseTransport):
             except httpx.TransportError as exc:
                 last_exc = exc
                 budget.record_failure()
-                if attempt < self._config.max_retries and budget.allows_retry():
+                if (
+                    attempt < self._config.max_retries
+                    and _may_retry_transport_error(request, exc)
+                    and budget.allows_retry()
+                ):
                     logger.debug(
                         "Connection error on attempt %d/%d, retrying: %s",
                         attempt + 1,
@@ -653,9 +723,22 @@ class _RetryTransport(httpx.BaseTransport):
                 if response.is_success:
                     budget.record_success()
                 return response
+            read_exc: httpx.HTTPError | None = None
+            if response.status_code == 429:
+                try:
+                    response.read()
+                except httpx.HTTPError as exc:
+                    read_exc = exc
+                else:
+                    if _is_monthly_limit(response):
+                        return response
             budget.record_failure()
             _notify_throttle(self._config, request, response)
-            if attempt < self._config.max_retries and budget.allows_retry():
+            if (
+                attempt < self._config.max_retries
+                and _may_retry_status(request, response.status_code)
+                and budget.allows_retry()
+            ):
                 response.close()
                 delay = _compute_retry_after_delay(self._config, response, attempt, prev_delay)
                 prev_delay = delay
@@ -671,11 +754,15 @@ class _RetryTransport(httpx.BaseTransport):
                 )
                 _retry_sleep(delay)
             else:
+                if read_exc is not None:
+                    response.close()
+                    read_exc.request = request
+                    raise read_exc
                 return response
         if last_exc is not None:
             last_exc.request = request
             raise last_exc
-        raise RuntimeError("max_retries must be non-negative")
+        raise PineconeRuntimeError("max_retries must be non-negative")
 
     def close(self) -> None:
         self._transport.close()
@@ -707,7 +794,11 @@ class _AsyncRetryTransport(httpx.AsyncBaseTransport):
             except httpx.TransportError as exc:
                 last_exc = exc
                 budget.record_failure()
-                if attempt < self._config.max_retries and budget.allows_retry():
+                if (
+                    attempt < self._config.max_retries
+                    and _may_retry_transport_error(request, exc)
+                    and budget.allows_retry()
+                ):
                     logger.debug(
                         "Connection error on attempt %d/%d, retrying: %s",
                         attempt + 1,
@@ -724,9 +815,28 @@ class _AsyncRetryTransport(httpx.AsyncBaseTransport):
                 if response.is_success:
                     budget.record_success()
                 return response
+            read_exc: httpx.HTTPError | None = None
+            if response.status_code == 429:
+                try:
+                    await response.aread()
+                except asyncio.CancelledError:
+                    # HTTPX has not received the response yet. Close it here
+                    # even when the caller's cancellation scope remains active.
+                    with anyio.CancelScope(shield=True), contextlib.suppress(Exception):
+                        await response.aclose()
+                    raise
+                except httpx.HTTPError as exc:
+                    read_exc = exc
+                else:
+                    if _is_monthly_limit(response):
+                        return response
             budget.record_failure()
             _notify_throttle(self._config, request, response)
-            if attempt < self._config.max_retries and budget.allows_retry():
+            if (
+                attempt < self._config.max_retries
+                and _may_retry_status(request, response.status_code)
+                and budget.allows_retry()
+            ):
                 await response.aclose()
                 delay = _compute_retry_after_delay(self._config, response, attempt, prev_delay)
                 prev_delay = delay
@@ -742,11 +852,15 @@ class _AsyncRetryTransport(httpx.AsyncBaseTransport):
                 )
                 await _async_retry_sleep(delay)
             else:
+                if read_exc is not None:
+                    await response.aclose()
+                    read_exc.request = request
+                    raise read_exc
                 return response
         if last_exc is not None:
             last_exc.request = request
             raise last_exc
-        raise RuntimeError("max_retries must be non-negative")
+        raise PineconeRuntimeError("max_retries must be non-negative")
 
     async def aclose(self) -> None:
         await self._transport.aclose()
@@ -769,34 +883,149 @@ def _release_response_refs(response: httpx.Response) -> None:
 
 _TEXT_BODY_MAX_LEN = 500
 
+_RPC_STATUS_CODE_NAMES = (
+    "OK",
+    "CANCELLED",
+    "UNKNOWN",
+    "INVALID_ARGUMENT",
+    "DEADLINE_EXCEEDED",
+    "NOT_FOUND",
+    "ALREADY_EXISTS",
+    "PERMISSION_DENIED",
+    "RESOURCE_EXHAUSTED",
+    "FAILED_PRECONDITION",
+    "ABORTED",
+    "OUT_OF_RANGE",
+    "UNIMPLEMENTED",
+    "INTERNAL",
+    "UNAVAILABLE",
+    "DATA_LOSS",
+    "UNAUTHENTICATED",
+)
+
+
+def _rpc_status_code_name(code: Any, status: Any) -> str | None:
+    """Name the code of an ``rpcStatus`` body: its numeric gRPC code, or a string as sent.
+
+    Only an ``int`` from 0 to 16 maps to its gRPC name. Any other number
+    (a newer code, ``-1``, ``1.5``, and also ``3.0``) reads as a non-empty
+    string ``status`` when the body has one, and otherwise as ``"UNKNOWN"``
+    rather than as no code at all.
+    """
+    if isinstance(code, str) and code:
+        return code
+    if isinstance(code, bool) or not isinstance(code, (int, float)):
+        return None
+    if isinstance(code, int) and 0 <= code < len(_RPC_STATUS_CODE_NAMES):
+        return _RPC_STATUS_CODE_NAMES[code]
+    if isinstance(status, str) and status:
+        return status
+    return "UNKNOWN"
+
+
+# The HTTP status a gateway gives each gRPC code when it transcodes a gRPC
+# error to HTTP (Envoy's mapping), indexed by the numeric code.
+_GRPC_CODE_HTTP_STATUS = (
+    200,
+    499,
+    500,
+    400,
+    504,
+    404,
+    409,
+    403,
+    429,
+    400,
+    409,
+    400,
+    501,
+    500,
+    503,
+    500,
+    401,
+)
+
+
+def _grpc_error_code(headers: httpx.Headers) -> int | None:
+    """The non-zero ``grpc-status`` header of an HTTP response, or ``None``.
+
+    The data plane answers a request it cannot transcode (an unknown path, or a
+    method the route does not take) with HTTP 200, an empty body and the gRPC
+    error in this header. Read as HTTP alone, that is a success.
+    """
+    raw = headers.get("grpc-status")
+    if not isinstance(raw, str):
+        return None
+    try:
+        code = int(raw.strip())
+    except ValueError:
+        return None
+    return code if code != 0 else None
+
 
 def _extract_message_and_error_code(body: Any, response: httpx.Response) -> tuple[str, str | None]:
     try:
+        error_code: str | None = None
         if isinstance(body, dict):
             error_obj = body.get("error")
             if isinstance(error_obj, dict):
                 msg = error_obj.get("message")
                 code = error_obj.get("code")
+                if isinstance(code, str):
+                    error_code = code
                 if isinstance(msg, str) and msg:
-                    return msg, (code if isinstance(code, str) else None)
+                    return msg, error_code
+            if error_code is None:
+                error_code = _rpc_status_code_name(body.get("code"), body.get("status"))
             for key in ("message", "detail", "description"):
                 val = body.get(key)
                 if isinstance(val, str) and val:
-                    return val, None
+                    return val, error_code
 
         raw = response.text.strip()
         if raw:
             if len(raw) > _TEXT_BODY_MAX_LEN:
                 raw = raw[:_TEXT_BODY_MAX_LEN] + "... (truncated)"
-            return raw, None
+            return raw, error_code
 
         reason = response.reason_phrase
         if reason:
-            return reason, None
+            return reason, error_code
 
-        return "", None
+        return "", error_code
     except Exception:
         return "", None
+
+
+_ERROR_INFO_TYPE_URL = "type.googleapis.com/google.rpc.ErrorInfo"
+
+
+def _extract_reason_and_details(body: Any) -> tuple[str | None, dict[str, Any] | None]:
+    if not isinstance(body, dict):
+        return None, None
+    error_obj = body.get("error")
+    if isinstance(error_obj, dict):
+        reason = error_obj.get("reason")
+        details = error_obj.get("details")
+    elif isinstance(body.get("details"), list):
+        info = next(
+            (
+                item
+                for item in body["details"]
+                if isinstance(item, dict) and item.get("@type") == _ERROR_INFO_TYPE_URL
+            ),
+            None,
+        )
+        if info is None:
+            return None, None
+        reason = info.get("reason")
+        details = info.get("metadata") or None
+    else:
+        return None, None
+    return (
+        reason if isinstance(reason, str) and reason else None,
+        details if isinstance(details, dict) else None,
+    )
 
 
 def _extract_request_id(headers: httpx.Headers | dict[str, str]) -> str | None:
@@ -810,8 +1039,13 @@ def _extract_request_id(headers: httpx.Headers | dict[str, str]) -> str | None:
         return None
 
 
-def _raise_for_status(response: httpx.Response) -> None:
-    if response.is_success:
+def _raise_for_status(response: httpx.Response, *, message: str | None = None) -> None:
+    """Raise the :class:`ApiError` subclass for an HTTP or gRPC-status error.
+
+    *message*, when given, replaces the message read from the body.
+    """
+    grpc_code = _grpc_error_code(response.headers) if response.is_success else None
+    if response.is_success and grpc_code is None:
         return
 
     body: Any = None
@@ -820,12 +1054,30 @@ def _raise_for_status(response: httpx.Response) -> None:
     except Exception:
         body = None
 
-    message, error_code = _extract_message_and_error_code(body, response)
+    extracted, code = _extract_message_and_error_code(body, response)
+    message = message or extracted
+    reason, details = _extract_reason_and_details(body)
     request_id = _extract_request_id(response.headers)
 
     status = response.status_code
-    reason = response.reason_phrase
     headers = dict(response.headers)
+    rpc_code = (
+        _rpc_status_code_name(body.get("code"), status=None)
+        if isinstance(body, dict) and "error" not in body
+        else None
+    )
+    if grpc_code is not None:
+        code = rpc_code = _rpc_status_code_name(grpc_code, status=None)
+        status = (
+            _GRPC_CODE_HTTP_STATUS[grpc_code]
+            if 0 < grpc_code < len(_GRPC_CODE_HTTP_STATUS)
+            else 500
+        )
+        grpc_message = unquote(response.headers.get("grpc-message", ""))
+        message = grpc_message or (
+            f"The server answered HTTP {response.status_code} with gRPC status "
+            f"{code or grpc_code} and no body"
+        )
     if status == 401:
         raise UnauthorizedError(
             message=message,
@@ -833,8 +1085,9 @@ def _raise_for_status(response: httpx.Response) -> None:
             body=body,
             reason=reason,
             headers=headers,
-            error_code=error_code,
+            code=code,
             request_id=request_id,
+            details=details,
         )
     if status == 403:
         raise ForbiddenError(
@@ -843,8 +1096,9 @@ def _raise_for_status(response: httpx.Response) -> None:
             body=body,
             reason=reason,
             headers=headers,
-            error_code=error_code,
+            code=code,
             request_id=request_id,
+            details=details,
         )
     if status == 402:
         raise PaymentRequiredError(
@@ -853,8 +1107,9 @@ def _raise_for_status(response: httpx.Response) -> None:
             body=body,
             reason=reason,
             headers=headers,
-            error_code=error_code,
+            code=code,
             request_id=request_id,
+            details=details,
         )
     if status == 404:
         raise NotFoundError(
@@ -863,18 +1118,20 @@ def _raise_for_status(response: httpx.Response) -> None:
             body=body,
             reason=reason,
             headers=headers,
-            error_code=error_code,
+            code=code,
             request_id=request_id,
+            details=details,
         )
-    if status == 412:
+    if status == 412 or (status == 400 and rpc_code == "FAILED_PRECONDITION"):
         raise FailedPreconditionError(
             message=message,
             status_code=status,
             body=body,
             reason=reason,
             headers=headers,
-            error_code=error_code,
+            code=code,
             request_id=request_id,
+            details=details,
         )
     if status == 413:
         raise PayloadTooLargeError(
@@ -883,8 +1140,9 @@ def _raise_for_status(response: httpx.Response) -> None:
             body=body,
             reason=reason,
             headers=headers,
-            error_code=error_code,
+            code=code,
             request_id=request_id,
+            details=details,
         )
     if status == 429:
         retry_after_raw = response.headers.get("retry-after")
@@ -904,8 +1162,9 @@ def _raise_for_status(response: httpx.Response) -> None:
             body=body,
             reason=reason,
             headers=headers,
-            error_code=error_code,
+            code=code,
             request_id=request_id,
+            details=details,
             retry_after=retry_after,
         )
     if status == 409:
@@ -915,8 +1174,9 @@ def _raise_for_status(response: httpx.Response) -> None:
             body=body,
             reason=reason,
             headers=headers,
-            error_code=error_code,
+            code=code,
             request_id=request_id,
+            details=details,
         )
     if 500 <= status <= 599:
         raise ServiceError(
@@ -925,8 +1185,9 @@ def _raise_for_status(response: httpx.Response) -> None:
             body=body,
             reason=reason,
             headers=headers,
-            error_code=error_code,
+            code=code,
             request_id=request_id,
+            details=details,
         )
     raise ApiError(
         message=message,
@@ -934,8 +1195,9 @@ def _raise_for_status(response: httpx.Response) -> None:
         body=body,
         reason=reason,
         headers=headers,
-        error_code=error_code,
+        code=code,
         request_id=request_id,
+        details=details,
     )
 
 
@@ -989,12 +1251,32 @@ def _raise_transport_error(exc: httpx.TransportError) -> NoReturn:
     raise PineconeConnectionError(f"{message}{where}") from exc
 
 
+def _no_deadline_if_infinite(timeout: _T) -> _T | None:
+    """Map an infinite timeout to ``None``, httpx's "no deadline".
+
+    The sync transport cannot set an infinite socket timeout and raises
+    ``OverflowError`` instead.
+    """
+    if isinstance(timeout, float) and math.isinf(timeout):
+        return None
+    return timeout
+
+
+def _closed_client_error() -> PineconeError:
+    return PineconeError(
+        "This client has been closed, so it cannot send requests. Create a new client "
+        "instead of reusing one after close() or after its with block exits."
+    )
+
+
 class HTTPClient:
     """Synchronous HTTP client wrapping httpx."""
 
     def __init__(self, config: PineconeConfig, api_version: str) -> None:
         self._config = config
+        self._default_timeout = _no_deadline_if_infinite(config.timeout)
         self._headers = _build_headers(config, api_version)
+        self._closed = False
         verify = _build_ssl_verify(config)
         pool_size = (
             config.connection_pool_maxsize
@@ -1024,7 +1306,7 @@ class HTTPClient:
         self._client = httpx.Client(
             base_url=config.host or DEFAULT_BASE_URL,
             headers=self._headers,
-            timeout=config.timeout,
+            timeout=self._default_timeout,
             transport=transport,
         )
         # Pre-built per-request constants for the POST hot path. Lets us
@@ -1038,7 +1320,7 @@ class HTTPClient:
             "Content-Type": "application/json",
         }
         self._default_timeout_extensions: dict[str, Any] = {
-            "timeout": httpx.Timeout(config.timeout).as_dict()
+            "timeout": httpx.Timeout(self._default_timeout).as_dict()
         }
         self._base_url_str: str = str(self._client.base_url).rstrip("/")
         # Pre-tokenized Headers carrying the Host injection that
@@ -1064,12 +1346,16 @@ class HTTPClient:
     def _build_url(self, path: str) -> str:
         return f"{self._client.base_url}{path}"
 
-    def get(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
-        path, kwargs = _prepare_path_and_kwargs(path, kwargs)
-        _log_curl("GET", self._build_url(path), dict(self._headers))
-        effective_timeout = timeout if timeout is not None else self._config.timeout
+    def get(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
+        timeout = validate_request_timeout(timeout)
+        if self._closed:
+            raise _closed_client_error()
+        path = _prepare_path(path)
+        kwargs = _prepare_params(kwargs)
+        _log_curl("GET", self._build_url(path), dict(self._headers), params=kwargs.get("params"))
+        effective_timeout = (
+            _no_deadline_if_infinite(timeout) if timeout is not None else self._default_timeout
+        )
         try:
             response = self._client.get(path, timeout=effective_timeout, **kwargs)
         except httpx.TransportError as exc:
@@ -1078,9 +1364,10 @@ class HTTPClient:
         _release_response_refs(response)
         return response
 
-    def post(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
+    def post(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
+        timeout = validate_request_timeout(timeout)
+        if self._closed:
+            raise _closed_client_error()
         path = _prepare_path(path)
         # Fast path: callers only pass json= (and rarely timeout=). When
         # nothing else is in kwargs we can construct the httpx.Request
@@ -1100,7 +1387,7 @@ class HTTPClient:
             if timeout is None:
                 extensions = self._default_timeout_extensions
             else:
-                extensions = {"timeout": httpx.Timeout(timeout).as_dict()}
+                extensions = {"timeout": httpx.Timeout(_no_deadline_if_infinite(timeout)).as_dict()}
             try:
                 url = self._url_cache.get(path)
                 if url is None:
@@ -1141,12 +1428,15 @@ class HTTPClient:
             return response
 
         # Slow path: caller passed params=, files=, headers=, content=, etc.
-        path, kwargs = _prepare_path_and_kwargs(path, kwargs)
-        kwargs = _prepare_json_kwargs(kwargs)
+        kwargs = _prepare_params(_prepare_json_kwargs(kwargs))
         body = kwargs.get("content") if isinstance(kwargs.get("content"), bytes) else None
         merged_headers = {**self._headers, **kwargs.get("headers", {})}
-        _log_curl("POST", self._build_url(path), merged_headers, body=body)
-        effective_timeout = timeout if timeout is not None else self._config.timeout
+        _log_curl(
+            "POST", self._build_url(path), merged_headers, body=body, params=kwargs.get("params")
+        )
+        effective_timeout = (
+            _no_deadline_if_infinite(timeout) if timeout is not None else self._default_timeout
+        )
         try:
             request = self._client.build_request("POST", path, timeout=effective_timeout, **kwargs)
             response = self._client._transport.handle_request(request)
@@ -1162,15 +1452,20 @@ class HTTPClient:
         _release_response_refs(response)
         return response
 
-    def put(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
-        path, kwargs = _prepare_path_and_kwargs(path, kwargs)
-        kwargs = _prepare_json_kwargs(kwargs)
+    def put(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
+        timeout = validate_request_timeout(timeout)
+        if self._closed:
+            raise _closed_client_error()
+        path = _prepare_path(path)
+        kwargs = _prepare_params(_prepare_json_kwargs(kwargs))
         body = kwargs.get("content") if isinstance(kwargs.get("content"), bytes) else None
         merged_headers = {**self._headers, **kwargs.get("headers", {})}
-        _log_curl("PUT", self._build_url(path), merged_headers, body=body)
-        effective_timeout = timeout if timeout is not None else self._config.timeout
+        _log_curl(
+            "PUT", self._build_url(path), merged_headers, body=body, params=kwargs.get("params")
+        )
+        effective_timeout = (
+            _no_deadline_if_infinite(timeout) if timeout is not None else self._default_timeout
+        )
         try:
             response = self._client.put(path, timeout=effective_timeout, **kwargs)
         except httpx.TransportError as exc:
@@ -1179,15 +1474,20 @@ class HTTPClient:
         _release_response_refs(response)
         return response
 
-    def patch(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
-        path, kwargs = _prepare_path_and_kwargs(path, kwargs)
-        kwargs = _prepare_json_kwargs(kwargs)
+    def patch(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
+        timeout = validate_request_timeout(timeout)
+        if self._closed:
+            raise _closed_client_error()
+        path = _prepare_path(path)
+        kwargs = _prepare_params(_prepare_json_kwargs(kwargs))
         body = kwargs.get("content") if isinstance(kwargs.get("content"), bytes) else None
         merged_headers = {**self._headers, **kwargs.get("headers", {})}
-        _log_curl("PATCH", self._build_url(path), merged_headers, body=body)
-        effective_timeout = timeout if timeout is not None else self._config.timeout
+        _log_curl(
+            "PATCH", self._build_url(path), merged_headers, body=body, params=kwargs.get("params")
+        )
+        effective_timeout = (
+            _no_deadline_if_infinite(timeout) if timeout is not None else self._default_timeout
+        )
         try:
             response = self._client.patch(path, timeout=effective_timeout, **kwargs)
         except httpx.TransportError as exc:
@@ -1196,12 +1496,16 @@ class HTTPClient:
         _release_response_refs(response)
         return response
 
-    def delete(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
-        path, kwargs = _prepare_path_and_kwargs(path, kwargs)
-        _log_curl("DELETE", self._build_url(path), dict(self._headers))
-        effective_timeout = timeout if timeout is not None else self._config.timeout
+    def delete(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
+        timeout = validate_request_timeout(timeout)
+        if self._closed:
+            raise _closed_client_error()
+        path = _prepare_path(path)
+        kwargs = _prepare_params(kwargs)
+        _log_curl("DELETE", self._build_url(path), dict(self._headers), params=kwargs.get("params"))
+        effective_timeout = (
+            _no_deadline_if_infinite(timeout) if timeout is not None else self._default_timeout
+        )
         try:
             response = self._client.delete(path, timeout=effective_timeout, **kwargs)
         except httpx.TransportError as exc:
@@ -1218,7 +1522,7 @@ class HTTPClient:
         *,
         content: bytes | None = None,
         headers: dict[str, str] | None = None,
-        timeout: float | None = None,
+        timeout: RequestTimeout = None,
     ) -> Generator[httpx.Response, None, None]:
         """Stream an HTTP response, wrapping transport errors as Pinecone exceptions.
 
@@ -1229,8 +1533,12 @@ class HTTPClient:
         connection time or during response iteration are caught and re-raised as
         :exc:`PineconeTimeoutError` or :exc:`PineconeConnectionError`.
         """
+        if self._closed:
+            raise _closed_client_error()
         path = _prepare_path(path)
-        effective_timeout = timeout if timeout is not None else self._config.timeout
+        effective_timeout = (
+            _no_deadline_if_infinite(timeout) if timeout is not None else self._default_timeout
+        )
         try:
             with self._client.stream(
                 method,
@@ -1247,6 +1555,7 @@ class HTTPClient:
             _raise_transport_error(exc)
 
     def close(self) -> None:
+        self._closed = True
         self._client.close()
 
 
@@ -1257,15 +1566,46 @@ class AsyncHTTPClient:
     async method call rather than in ``__init__``.  This allows the
     client to be instantiated in a synchronous context (e.g. module
     scope) and used later inside an async event loop.
+
+    Its pooled connections belong to the event loop that opened them. When
+    that loop has stopped, as it has between two ``asyncio.run()`` calls, the
+    next call opens a fresh pool on the running loop; a call made while the
+    original loop is still running elsewhere raises :exc:`PineconeError`.
     """
 
     def __init__(self, config: PineconeConfig, api_version: str) -> None:
         self._config = config
         self._headers = _build_headers(config, api_version)
+        self._default_timeout = _no_deadline_if_infinite(config.timeout)
         self._client: httpx.AsyncClient | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._closed = False
 
     def _ensure_client(self) -> httpx.AsyncClient:
-        """Return the underlying client, creating it on first use."""
+        """Return the underlying client, creating it on first use.
+
+        A client whose loop has stopped is discarded rather than closed:
+        its connections can only be closed on that loop, and using them on
+        another raises ``RuntimeError: Event loop is closed``.
+        """
+        if self._closed:
+            raise _closed_client_error()
+        try:
+            loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        if (
+            self._client is not None
+            and loop is not None
+            and self._loop is not None
+            and self._loop is not loop
+        ):
+            if self._loop.is_running():
+                raise PineconeError(
+                    "This async client is already in use on another running event loop. "
+                    "Create one client per event loop."
+                )
+            self._client = None
         if self._client is None:
             verify = _build_ssl_verify(self._config)
             pool_size = (
@@ -1290,18 +1630,22 @@ class AsyncHTTPClient:
             self._client = httpx.AsyncClient(
                 base_url=self._config.host or DEFAULT_BASE_URL,
                 headers=self._headers,
-                timeout=self._config.timeout,
+                timeout=self._default_timeout,
                 transport=transport,
             )
+            self._loop = loop
         return self._client
 
-    async def get(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
-        path, kwargs = _prepare_path_and_kwargs(path, kwargs)
-        effective_timeout = timeout if timeout is not None else self._config.timeout
+    async def get(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
+        timeout = validate_request_timeout(timeout)
+        path = _prepare_path(path)
+        effective_timeout = (
+            _no_deadline_if_infinite(timeout) if timeout is not None else self._default_timeout
+        )
         try:
-            response = await self._ensure_client().get(path, timeout=effective_timeout, **kwargs)
+            response = await self._ensure_client().get(
+                path, timeout=effective_timeout, **_prepare_params(kwargs)
+            )
         except httpx.TransportError as exc:
             _raise_transport_error(exc)
         _raise_for_status(response)
@@ -1309,13 +1653,16 @@ class AsyncHTTPClient:
         return response
 
     async def post(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
+        self, path: str, timeout: RequestTimeout = None, **kwargs: Any
     ) -> httpx.Response:
-        path, kwargs = _prepare_path_and_kwargs(path, kwargs)
-        effective_timeout = timeout if timeout is not None else self._config.timeout
+        timeout = validate_request_timeout(timeout)
+        path = _prepare_path(path)
+        effective_timeout = (
+            _no_deadline_if_infinite(timeout) if timeout is not None else self._default_timeout
+        )
         try:
             response = await self._ensure_client().post(
-                path, timeout=effective_timeout, **_prepare_json_kwargs(kwargs)
+                path, timeout=effective_timeout, **_prepare_params(_prepare_json_kwargs(kwargs))
             )
         except httpx.TransportError as exc:
             _raise_transport_error(exc)
@@ -1323,14 +1670,15 @@ class AsyncHTTPClient:
         _release_response_refs(response)
         return response
 
-    async def put(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
-    ) -> httpx.Response:
-        path, kwargs = _prepare_path_and_kwargs(path, kwargs)
-        effective_timeout = timeout if timeout is not None else self._config.timeout
+    async def put(self, path: str, timeout: RequestTimeout = None, **kwargs: Any) -> httpx.Response:
+        timeout = validate_request_timeout(timeout)
+        path = _prepare_path(path)
+        effective_timeout = (
+            _no_deadline_if_infinite(timeout) if timeout is not None else self._default_timeout
+        )
         try:
             response = await self._ensure_client().put(
-                path, timeout=effective_timeout, **_prepare_json_kwargs(kwargs)
+                path, timeout=effective_timeout, **_prepare_params(_prepare_json_kwargs(kwargs))
             )
         except httpx.TransportError as exc:
             _raise_transport_error(exc)
@@ -1339,13 +1687,16 @@ class AsyncHTTPClient:
         return response
 
     async def patch(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
+        self, path: str, timeout: RequestTimeout = None, **kwargs: Any
     ) -> httpx.Response:
-        path, kwargs = _prepare_path_and_kwargs(path, kwargs)
-        effective_timeout = timeout if timeout is not None else self._config.timeout
+        timeout = validate_request_timeout(timeout)
+        path = _prepare_path(path)
+        effective_timeout = (
+            _no_deadline_if_infinite(timeout) if timeout is not None else self._default_timeout
+        )
         try:
             response = await self._ensure_client().patch(
-                path, timeout=effective_timeout, **_prepare_json_kwargs(kwargs)
+                path, timeout=effective_timeout, **_prepare_params(_prepare_json_kwargs(kwargs))
             )
         except httpx.TransportError as exc:
             _raise_transport_error(exc)
@@ -1354,12 +1705,17 @@ class AsyncHTTPClient:
         return response
 
     async def delete(
-        self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
+        self, path: str, timeout: RequestTimeout = None, **kwargs: Any
     ) -> httpx.Response:
-        path, kwargs = _prepare_path_and_kwargs(path, kwargs)
-        effective_timeout = timeout if timeout is not None else self._config.timeout
+        timeout = validate_request_timeout(timeout)
+        path = _prepare_path(path)
+        effective_timeout = (
+            _no_deadline_if_infinite(timeout) if timeout is not None else self._default_timeout
+        )
         try:
-            response = await self._ensure_client().delete(path, timeout=effective_timeout, **kwargs)
+            response = await self._ensure_client().delete(
+                path, timeout=effective_timeout, **_prepare_params(kwargs)
+            )
         except httpx.TransportError as exc:
             _raise_transport_error(exc)
         _raise_for_status(response)
@@ -1374,7 +1730,7 @@ class AsyncHTTPClient:
         *,
         content: bytes | None = None,
         headers: dict[str, str] | None = None,
-        timeout: float | None = None,
+        timeout: RequestTimeout = None,
     ) -> AsyncGenerator[httpx.Response, None]:
         """Stream an async HTTP response, wrapping transport errors as Pinecone exceptions.
 
@@ -1386,7 +1742,9 @@ class AsyncHTTPClient:
         :exc:`PineconeTimeoutError` or :exc:`PineconeConnectionError`.
         """
         path = _prepare_path(path)
-        effective_timeout = timeout if timeout is not None else self._config.timeout
+        effective_timeout = (
+            _no_deadline_if_infinite(timeout) if timeout is not None else self._default_timeout
+        )
         try:
             async with self._ensure_client().stream(
                 method,
@@ -1403,5 +1761,7 @@ class AsyncHTTPClient:
             _raise_transport_error(exc)
 
     async def close(self) -> None:
-        if self._client is not None:
-            await self._client.aclose()
+        self._closed = True
+        client, self._client = self._client, None
+        if client is not None and self._loop in (None, asyncio.get_running_loop()):
+            await client.aclose()

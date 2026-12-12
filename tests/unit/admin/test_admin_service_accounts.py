@@ -476,24 +476,6 @@ def test_create_names_index_of_entry_with_unrecognized_key(
 
 
 @respx.mock
-def test_create_names_index_of_entry_with_unknown_role(
-    service_accounts: ServiceAccounts,
-) -> None:
-    route = respx.post(f"{BASE_URL}/admin/service-accounts").mock(
-        return_value=httpx.Response(201, json=_with_secret())
-    )
-
-    with pytest.raises(ValidationError) as exc:
-        service_accounts.create(
-            name="ci-prod",
-            role_bindings=[{"resource_type": "organization", "role": "Sysadmin"}],
-        )
-
-    assert "role_bindings[0]" in str(exc.value)
-    assert route.call_count == 0
-
-
-@respx.mock
 def test_create_403_when_plan_excludes_service_accounts(
     service_accounts: ServiceAccounts,
 ) -> None:

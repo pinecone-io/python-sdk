@@ -1,4 +1,4 @@
-"""Claim registry and assertion recorder for 2026-07 conformance tests.
+"""Claim registry and assertion recorder for 2026-10 conformance tests.
 
 The three assertion categories every conformance test must satisfy — and
 why they are recorded rather than free-form — are documented in this
@@ -9,6 +9,8 @@ an operation while asserting a different endpoint.
 
 from __future__ import annotations
 
+import functools
+import inspect
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -18,9 +20,10 @@ from typing import Any, TypeVar
 
 import jsonschema
 import msgspec
+import orjson
 import pytest
 
-EXPECTED_API_VERSION = "2026-07"
+EXPECTED_API_VERSION = "2026-10"  # api-version-literal: ok - names the manifest file
 API_VERSION_HEADER = "x-pinecone-api-version"
 
 MANIFEST_PATH = Path(__file__).resolve().parent / f"manifest_{EXPECTED_API_VERSION}.json"
@@ -35,7 +38,7 @@ CLAIMS: dict[str, list[str]] = {}
 
 
 class UnknownOperationError(ValueError):
-    """An @api_op id that does not exist in the 2026-07 manifest."""
+    """An @api_op id that does not exist in the 2026-10 manifest."""
 
 
 class ConformanceError(AssertionError):
@@ -87,7 +90,7 @@ def validate_response_payload(op_id: str, entry: Mapping[str, Any], payload: Any
             raise ConformanceError(
                 f"{op_id}: divergence entry does not reference a question issue number; "
                 "silent divergence exceptions are not allowed (see "
-                "tests/unit/conformance/divergences_2026-07.json)"
+                "tests/unit/conformance/divergences_2026-10.json)"
             )
         if not isinstance(divergence.get("reason"), str) or not divergence["reason"].strip():
             raise ConformanceError(f"{op_id}: divergence entry has no reason")
@@ -132,7 +135,7 @@ def _expected_base_path(op_id: str, entry: Mapping[str, Any]) -> str:
         raise ConformanceError(
             f"{op_id}: base_path_divergence does not reference a question issue number; "
             "silent base-path overrides are not allowed (see "
-            "tests/unit/conformance/divergences_2026-07.json)"
+            "tests/unit/conformance/divergences_2026-10.json)"
         )
     if not isinstance(divergence.get("reason"), str) or not divergence["reason"].strip():
         raise ConformanceError(f"{op_id}: base_path_divergence has no reason")
@@ -162,6 +165,63 @@ def api_op(op_id: str) -> Callable[[F], F]:
     return register
 
 
+def tracked_gap(field: str) -> Callable[[F], F]:
+    """Mark a claim that must fail until the model carries ``field``.
+
+    The fixture carries ``field``, as the spec requires, so the only failure
+    accepted is the round-trip losing it: any other ``ConformanceError`` is
+    re-raised as an ``AssertionError``, which a strict xfail limited to
+    ``ConformanceError`` reports as a failure. Once the model carries the
+    field the test passes, which fails the suite, and every operation it
+    claims must be listed in ``TRACKED_GAPS`` in ``scripts/api_coverage.py``.
+    """
+    model, _, leaf = field.rpartition(".")
+    lost = re.compile(
+        rf"(?<![\w.]){re.escape(model)}(?:\(reduced\))?\.{re.escape(leaf)}: "
+        "lost in schema round-trip"
+    )
+
+    def check(exc: ConformanceError) -> None:
+        if not lost.search(str(exc)):
+            raise AssertionError(
+                f"tracked gap {field}: expected the round-trip to lose it, got: {exc}"
+            ) from exc
+
+    def mark(fn: F) -> F:
+        if inspect.iscoroutinefunction(fn):
+
+            @functools.wraps(fn)
+            async def run_async(*args: Any, **kwargs: Any) -> Any:
+                try:
+                    return await fn(*args, **kwargs)
+                except ConformanceError as exc:
+                    check(exc)
+                    raise
+
+            wrapped: Callable[..., Any] = run_async
+        else:
+
+            @functools.wraps(fn)
+            def run(*args: Any, **kwargs: Any) -> Any:
+                try:
+                    return fn(*args, **kwargs)
+                except ConformanceError as exc:
+                    check(exc)
+                    raise
+
+            wrapped = run
+        xfail = pytest.mark.xfail(
+            strict=True,
+            raises=ConformanceError,
+            reason=f"the {EXPECTED_API_VERSION} response requires {field}, which the model "
+            "does not carry yet",
+        )
+        marked: F = xfail(pytest.mark.tracked_gap(field)(wrapped))
+        return marked
+
+    return mark
+
+
 def _path_template_regex(template: str) -> re.Pattern[str]:
     parts = [
         "[^/]+" if part.startswith("{") and part.endswith("}") else re.escape(part)
@@ -184,19 +244,21 @@ def _header_value(headers: Any, name: str) -> str | None:
     return None
 
 
-def _assert_subset(expected: Any, actual: Any, crumb: str) -> None:
+def _assert_subset(expected: Any, actual: Any, crumb: str, *, lax: bool = False) -> None:
     if isinstance(expected, dict):
         if not isinstance(actual, dict):
             raise ConformanceError(f"{crumb}: expected an object, round-tripped {type(actual)}")
         for key, value in expected.items():
             if key not in actual:
                 raise ConformanceError(f"{crumb}.{key}: lost in schema round-trip")
-            _assert_subset(value, actual[key], f"{crumb}.{key}")
+            _assert_subset(value, actual[key], f"{crumb}.{key}", lax=lax)
     elif isinstance(expected, list):
         if not isinstance(actual, list) or len(actual) != len(expected):
             raise ConformanceError(f"{crumb}: list changed shape in round-trip")
         for i, value in enumerate(expected):
-            _assert_subset(value, actual[i], f"{crumb}[{i}]")
+            _assert_subset(value, actual[i], f"{crumb}[{i}]", lax=lax)
+    elif lax and isinstance(expected, str) and type(actual) is int and expected == str(actual):
+        return
     elif expected != actual:
         raise ConformanceError(f"{crumb}: {expected!r} became {actual!r} in round-trip")
 
@@ -261,7 +323,7 @@ class ClaimRecorder:
         self._satisfied.add((op_id, "request"))
 
     def assert_api_version(self, headers_or_metadata: Any, *, op: str | None = None) -> None:
-        """The request carried X-Pinecone-Api-Version: 2026-07 (gRPC: metadata).
+        """The request carried X-Pinecone-Api-Version: 2026-10 (gRPC: metadata).
 
         Accepts an httpx.Request, a mapping, or an iterable of key/value
         pairs (gRPC metadata).
@@ -281,6 +343,7 @@ class ClaimRecorder:
         *,
         optional_absent: Sequence[str],
         op: str | None = None,
+        lax: bool = False,
     ) -> None:
         """The payload conforms to the OAS response schema and survives
         decode -> model -> re-encode without loss.
@@ -303,6 +366,10 @@ class ClaimRecorder:
         that carries none — the spec declares only required properties, or
         only ones this model treats as required — has already proved every
         optional field tolerates absence just by decoding.
+
+        ``lax=True`` decodes with ``strict=False``, as the SDK's lax adapters
+        do, and accepts a string-encoded integer that comes back as the same
+        ``int``. Use it only where the operation's adapter decodes lax.
         """
         op_id = self._resolve(op)
         entry = self._ops[op_id]
@@ -340,14 +407,15 @@ class ClaimRecorder:
                 "the payload, so stripping them proves nothing"
             )
 
-        decoded = msgspec.convert(payload, type=model_cls)
-        _assert_subset(payload, msgspec.to_builtins(decoded), crumb=model_cls.__name__)
+        decoded = msgspec.convert(payload, type=model_cls, strict=not lax)
+        _assert_subset(payload, msgspec.to_builtins(decoded), crumb=model_cls.__name__, lax=lax)
+        _assert_open(op_id, model_cls, payload, lax=lax)
 
         if optional_absent:
             reduced = {k: v for k, v in payload.items() if k not in set(optional_absent)}
-            decoded_reduced = msgspec.convert(reduced, type=model_cls)
+            decoded_reduced = msgspec.convert(reduced, type=model_cls, strict=not lax)
             reencoded = msgspec.to_builtins(decoded_reduced)
-            _assert_subset(reduced, reencoded, crumb=f"{model_cls.__name__}(reduced)")
+            _assert_subset(reduced, reencoded, crumb=f"{model_cls.__name__}(reduced)", lax=lax)
             invented = {
                 key: reencoded[key]
                 for key in optional_absent
@@ -440,3 +508,28 @@ class ClaimRecorder:
                 + ", ".join(missing)
                 + " (see tests/unit/conformance/README.md)"
             )
+
+
+def _assert_open(
+    op_id: str, model_cls: type[msgspec.Struct], payload: dict[str, Any], *, lax: bool
+) -> None:
+    from pinecone._internal.adapters._decode import decode_response, decode_response_lax
+    from pinecone.errors.exceptions import ResponseParsingError
+    from tests.unit.open_fuzz import closed_positions, with_unknown_fields, with_unknown_value
+
+    decode = decode_response_lax if lax else decode_response
+
+    def decoded(value: Any) -> Any:
+        return orjson.loads(msgspec.json.encode(decode(orjson.dumps(value), model_cls)))
+
+    mutated = with_unknown_fields(payload, model_cls)
+    if decoded(mutated) != decoded(payload):
+        raise ConformanceError(f"{op_id}: unknown fields changed what {model_cls.__name__} reads")
+    for path in closed_positions(payload, model_cls):
+        try:
+            decode(orjson.dumps(with_unknown_value(mutated, path)), model_cls)
+        except ResponseParsingError as exc:
+            where = ".".join(map(str, path))
+            raise ConformanceError(
+                f"{op_id}: an unknown value at {where} fails the whole response: {exc}"
+            ) from exc

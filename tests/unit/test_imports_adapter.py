@@ -56,6 +56,24 @@ class TestToImportModel:
         assert result.finished_at == "2025-01-15T11:00:00Z"
         assert result.percent_complete == 100.0
         assert result.records_imported == 50000
+        assert result.validation_result is None
+
+    def test_to_import_model_reads_validation_result(self) -> None:
+        payload = {
+            "id": "import-789",
+            "uri": "s3://bucket/data.parquet",
+            "status": "Completed",
+            "createdAt": "2025-01-15T10:30:00Z",
+            "percentComplete": 100.0,
+            "recordsImported": 3,
+            "validationResult": {"importSuccesses": 3, "importErrors": 1},
+        }
+        result = ImportsAdapter.to_import_model(json.dumps(payload).encode())
+        assert result.validation_result is not None
+        assert result.validation_result.import_successes == 3
+        assert result.validation_result.import_errors == 1
+        listed = ImportsAdapter.to_import_list(json.dumps({"data": [payload]}).encode())
+        assert listed[0].validation_result == result.validation_result
 
 
 class TestToImportList:

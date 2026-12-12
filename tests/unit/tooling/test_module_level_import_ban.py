@@ -1,0 +1,63 @@
+"""The ruff ``TID253`` ban on module-level imports of heavy or optional modules.
+
+``pyproject.toml`` bans module-level imports of pandas, numpy, tqdm,
+multiprocessing and the Rust extension ``pinecone._grpc`` under ``pinecone/``.
+The lint job enforces it; this file proves the configuration is live, so
+deleting or misspelling the setting fails a test instead of silently turning
+the rule off. The escape hatch is ruff's own ``# noqa: TID253``.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+BANNED = ("pandas", "numpy", "pinecone._grpc", "tqdm", "multiprocessing")
+
+
+def _ruff_tid253(source: str, filename: str) -> str:
+    result = subprocess.run(  # noqa: S603 — fixed argv, source passed on stdin
+        [
+            sys.executable,
+            "-m",
+            "ruff",
+            "check",
+            "--select",
+            "TID253",
+            "--output-format",
+            "concise",
+            "--stdin-filename",
+            filename,
+            "-",
+        ],
+        input=source,
+        capture_output=True,
+        text=True,
+        cwd=REPO_ROOT,
+        timeout=60,
+    )
+    assert result.returncode in (0, 1), result.stderr
+    return result.stdout
+
+
+@pytest.mark.parametrize("module", BANNED)
+def test_module_level_import_is_flagged_in_the_library(module: str) -> None:
+    source = f"from __future__ import annotations\n\nimport {module}\n"
+    assert f"`{module}` is banned at the module level" in _ruff_tid253(
+        source, "pinecone/_tid253_probe.py"
+    )
+
+
+def test_function_local_and_type_checking_imports_are_allowed() -> None:
+    source = (
+        "from __future__ import annotations\n\n"
+        "from typing import TYPE_CHECKING\n\n"
+        "if TYPE_CHECKING:\n    import pandas\n\n\n"
+        "def f() -> None:\n    import numpy\n    from pinecone import _grpc\n"
+    )
+    assert "TID253" not in _ruff_tid253(source, "pinecone/_tid253_probe.py")

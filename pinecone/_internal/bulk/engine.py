@@ -88,10 +88,10 @@ def bulk_execute_sync(
     stall detector arrive as errors with an explicit backend-unavailable
     message rather than a timeout.
 
-    With *split_on_payload_too_large*, a batch the server rejects with 413 is
-    halved and each half resent, recursively; only pieces that still fail
-    (a single item over the cap) are reported, each as its own error under
-    the original batch index.
+    With *split_on_payload_too_large*, a batch the server rejects as too large
+    (see ``pinecone._internal.bulk.split``) is halved and each half resent,
+    recursively; only pieces that still fail (a single item over the cap) are
+    reported, each as its own error under the original batch index.
     """
     _validate_batch_params(batch_size, max_concurrency, total_timeout)
     if not items:

@@ -381,3 +381,56 @@ async def test_async_paginator_repr_before_first_fetch_keeps_limit() -> None:
     fetch = AsyncMock(side_effect=_two_pages())
     pag: AsyncPaginator[int] = AsyncPaginator(fetch_page=fetch, limit=5)
     assert repr(pag) == "AsyncPaginator(has_more=None, limit=5)"
+
+
+# ---------------------------------------------------------------------------
+# A limit that ends exactly at a page boundary
+# ---------------------------------------------------------------------------
+
+
+def _boundary_pages() -> list[Page[int]]:
+    return [
+        Page(items=[1, 2], pagination_token="p2"),
+        Page(items=[3, 4], pagination_token="p3"),
+        Page(items=[5], pagination_token=None),
+    ]
+
+
+def test_paginator_limit_at_page_end_does_not_fetch_ahead() -> None:
+    fetch = MagicMock(side_effect=_boundary_pages())
+    pag: Paginator[int] = Paginator(fetch_page=fetch, limit=2)
+
+    assert list(pag) == [1, 2]
+    assert fetch.call_count == 1
+    assert pag.pagination_token == "p2"
+    resumed: Paginator[int] = Paginator(
+        fetch_page=MagicMock(side_effect=_boundary_pages()[1:]), initial_token=pag.pagination_token
+    )
+    assert list(resumed) == [3, 4, 5]
+
+
+def test_paginator_pages_limit_at_page_end_does_not_fetch_ahead() -> None:
+    fetch = MagicMock(side_effect=_boundary_pages())
+    pag: Paginator[int] = Paginator(fetch_page=fetch, limit=4)
+
+    assert [page.items for page in pag.pages()] == [[1, 2], [3, 4]]
+    assert fetch.call_count == 2
+    assert pag.pagination_token == "p3"
+
+
+async def test_async_paginator_limit_at_page_end_does_not_fetch_ahead() -> None:
+    fetch = AsyncMock(side_effect=_boundary_pages())
+    pag: AsyncPaginator[int] = AsyncPaginator(fetch_page=fetch, limit=2)
+
+    assert [item async for item in pag] == [1, 2]
+    assert fetch.await_count == 1
+    assert pag.pagination_token == "p2"
+
+
+async def test_async_paginator_pages_limit_at_page_end_does_not_fetch_ahead() -> None:
+    fetch = AsyncMock(side_effect=_boundary_pages())
+    pag: AsyncPaginator[int] = AsyncPaginator(fetch_page=fetch, limit=4)
+
+    assert [page.items async for page in pag.pages()] == [[1, 2], [3, 4]]
+    assert fetch.await_count == 2
+    assert pag.pagination_token == "p3"

@@ -24,3 +24,8 @@ class PaginationResponse(StructDictMixin, Struct, kw_only=True):
     """
 
     next: str | None = None
+
+    def __post_init__(self) -> None:
+        """Read an empty ``next`` as ``None``: an empty cursor names no further page."""
+        if not self.next:
+            self.next = None

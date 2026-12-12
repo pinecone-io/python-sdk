@@ -88,8 +88,8 @@ jobs:
           github-token: ${{ github.token }}
 
       # Private Pages sites are served from a generated *.pages.github.io host
-      # that the preview action can't guess. Before Pages is enabled this is
-      # empty and the action falls back to <owner>.github.io/<repo>.
+      # that can't be guessed. Before Pages is enabled this is
+      # empty and the preview step falls back to <owner>.github.io/<repo>.
       - name: Resolve the Pages URL
         id: pages
         if: steps.ci.outputs.conclusion == 'success' || github.event.action == 'closed'
@@ -120,18 +120,74 @@ jobs:
               gh api "repos/$REPO/contents/.nojekyll?ref=gh-pages" --silent
           fi
 
-      - name: Deploy or remove the preview
+      - name: Work out the preview path and URL
         id: preview
         if: steps.ci.outputs.conclusion == 'success' || github.event.action == 'closed'
-        uses: rossjrw/pr-preview-action@ffa7509e91a3ec8dfc2e5536c4d5c1acdf7a6de9  # v1.8.1
+        env:
+          BASE_URL: ${{ steps.pages.outputs.base-url }}
+          FALLBACK_URL: ${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          DEPLOYMENT_ACTION: ${{ github.event.action == 'closed' && 'remove' || 'deploy' }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          path="pr-preview/pr-$PR_NUMBER"
+          preview_url="https://${BASE_URL:-$FALLBACK_URL}/$path/"
+          now=$(date -u '+%Y-%m-%d %H:%M UTC')
+          empty_dir="$RUNNER_TEMP/empty-preview"
+          mkdir -p "$empty_dir"
+          # The same one-column table pr-preview-action posted.
+          if [ "$DEPLOYMENT_ACTION" = deploy ]; then
+            comment=$(cat <<EOF
+          Docs preview
+          :---:
+          | <p></p> :rocket: View preview at <br> $preview_url <br><br>
+          | <h6>Built from commit \`${HEAD_SHA:0:7}\` to branch [\`gh-pages\`]($REPO_URL/tree/gh-pages) at $now. <br> Preview will be ready when the [GitHub Pages deployment]($REPO_URL/deployments) is complete. <br><br> </h6>
+          EOF
+            )
+          else
+            comment=$(cat <<EOF
+          Docs preview
+          :---:
+          Preview removed because the pull request was closed.
+          $now
+          EOF
+            )
+          fi
+          delimiter="comment-$(openssl rand -hex 8)"
+          {
+            echo "deployment-action=$DEPLOYMENT_ACTION"
+            echo "path=$path"
+            echo "preview-url=$preview_url"
+            echo "source-dir=$([ "$DEPLOYMENT_ACTION" = deploy ] && echo docs-html || echo "$empty_dir")"
+            echo "comment<<$delimiter"
+            echo "$comment"
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+
+      # Deploying an empty folder with clean: true removes the preview.
+      - name: Deploy or remove the preview
+        if: steps.preview.outcome == 'success'
+        uses: JamesIves/github-pages-deploy-action@fa24774553152dd7873cd16ebd8d959b010c5445  # v4.9.0
         with:
-          source-dir: docs-html
-          umbrella-dir: pr-preview
-          pages-base-url: ${{ steps.pages.outputs.base-url }}
-          # `auto` skips reopened PRs, so pick the action explicitly.
-          action: ${{ github.event.action == 'closed' && 'remove' || 'deploy' }}
-          # The default sends the preview URL to a third-party QR service.
-          qr-code: "false"
+          branch: gh-pages
+          folder: ${{ steps.preview.outputs.source-dir }}
+          target-folder: ${{ steps.preview.outputs.path }}
+          clean: true
+          # Rebase and retry instead of force-pushing over another PR's preview.
+          force: false
+          commit-message: >-
+            ${{ steps.preview.outputs.deployment-action == 'deploy' && 'Deploy' || 'Remove' }}
+            preview for PR ${{ github.event.pull_request.number }}
+
+      - name: Comment the preview link on the PR
+        if: steps.preview.outcome == 'success'
+        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88  # v3.0.5
+        with:
+          # Same header as pr-preview-action, so the existing comment is updated.
+          header: pr-preview
+          message: ${{ steps.preview.outputs.comment }}
 
       - name: Link the preview in the job summary
         if: steps.preview.outputs.deployment-action == 'deploy'

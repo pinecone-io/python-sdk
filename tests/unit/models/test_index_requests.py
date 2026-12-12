@@ -5,7 +5,7 @@ from __future__ import annotations
 import msgspec
 import pytest
 
-from pinecone.errors import PineconeError, PineconeValueError
+from pinecone.errors import PineconeError, PineconeTypeError, PineconeValueError
 from pinecone.models.indexes.requests import (
     ConfigureIndexRequest,
     CreateIndexRequest,
@@ -223,32 +223,18 @@ class TestCreateRequestValidation:
         with pytest.raises(PineconeError):
             CreateIndexRequest(schema={"fields": {field_name: {"type": "dense_vector"}}})
 
-    def test_unknown_deployment_type_lists_allowed_values(self) -> None:
-        with pytest.raises(PineconeValueError) as exc_info:
-            CreateIndexRequest(
-                schema=_SCHEMA,
-                deployment={"deployment_type": "serverless", "cloud": "aws"},
-            )
-        message = str(exc_info.value)
-        assert "serverless" in message
-        assert "managed | pod | byoc" in message
+    @pytest.mark.parametrize("deployment_type", ["MANAGED", "Pod", "serverless", "edge"])
+    def test_an_unknown_deployment_type_is_kept_for_the_server(self, deployment_type: str) -> None:
+        req = CreateIndexRequest(
+            schema=_SCHEMA, deployment={"deployment_type": deployment_type, "cloud": "aws"}
+        )
 
-    @pytest.mark.parametrize("deployment_type", ["MANAGED", "Pod", "serverless", "managed "])
-    def test_bad_deployment_type_raises_pinecone_value_error(self, deployment_type: str) -> None:
-        """PineconeValueError subclasses ValueError, so pytest.raises(ValueError)
-        cannot distinguish the two; the exact-type assert is what fails pre-fix.
-        """
-        with pytest.raises(PineconeValueError) as exc_info:
-            CreateIndexRequest(
-                schema=_SCHEMA,
-                deployment={"deployment_type": deployment_type, "cloud": "aws"},
-            )
-        assert type(exc_info.value) is PineconeValueError
-        assert deployment_type in str(exc_info.value)
+        sent = msgspec.to_builtins(req)["deployment"]
+        assert sent == {"deployment_type": deployment_type, "cloud": "aws"}
 
-    def test_bad_deployment_type_is_catchable_as_pinecone_error(self) -> None:
-        with pytest.raises(PineconeError):
-            CreateIndexRequest(schema=_SCHEMA, deployment={"deployment_type": "MANAGED"})
+    def test_a_deployment_type_that_is_not_a_string_raises_a_type_error(self) -> None:
+        with pytest.raises(PineconeTypeError, match="deployment_type must be a string"):
+            CreateIndexRequest(schema=_SCHEMA, deployment={"deployment_type": 5})
 
     def test_valid_deployment_types_accepted(self) -> None:
         for deployment_type in ("managed", "pod", "byoc"):

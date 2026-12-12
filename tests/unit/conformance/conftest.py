@@ -4,7 +4,9 @@ scripts/api_coverage.py sets PINECONE_CONFORMANCE_RESULTS to a file path
 and reads back, per claimed test, which operations it claims and whether it
 passed. Outcome folding is deliberately pessimistic: any failed phase
 (setup, call, or the claim-satisfaction check that runs at teardown) and
-any skip leaves the test not-passed, so its claims do not count.
+any skip leaves the test not-passed, so its claims do not count. A strict
+xfail on a ``tracked_gap`` test is recorded as ``xfailed``, which also does
+not count.
 """
 
 from __future__ import annotations
@@ -34,14 +36,19 @@ def claim(request: pytest.FixtureRequest) -> Generator[ClaimRecorder, None, None
         pytest.fail("the claim fixture requires at least one @api_op decorator")
     recorder = ClaimRecorder(ops)
     yield recorder
-    recorder.assert_satisfied()
+    if request.node.get_closest_marker("tracked_gap") is None:
+        recorder.assert_satisfied()
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     for item in items:
         ops = _claimed(item)
         if ops:
-            _tracked[item.nodeid] = {"ops": ops, "outcome": "collected"}
+            _tracked[item.nodeid] = {
+                "ops": ops,
+                "outcome": "collected",
+                "tracked_gap": item.get_closest_marker("tracked_gap") is not None,
+            }
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
@@ -59,6 +66,8 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
         return
     if report.failed:
         info["outcome"] = "failed"
+    elif report.skipped and hasattr(report, "wasxfail") and info["outcome"] != "failed":
+        info["outcome"] = "xfailed"
     elif report.skipped and info["outcome"] != "failed":
         info["outcome"] = "skipped"
     elif report.when == "call" and report.passed and info["outcome"] == "collected":

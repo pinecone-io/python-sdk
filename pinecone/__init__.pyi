@@ -8,7 +8,7 @@ from pinecone._internal.config import PineconeConfig as PineconeConfig, RetryCon
 from pinecone.admin import Admin as Admin
 from pinecone.async_client.async_index import AsyncIndex as AsyncIndex
 from pinecone.async_client.pinecone import AsyncPinecone as AsyncPinecone, AsyncPinecone as PineconeAsyncio
-from pinecone.errors.exceptions import ApiError as ApiError, ConflictError as ConflictError, FailedPreconditionError as FailedPreconditionError, ForbiddenError as ForbiddenError, ForbiddenException as ForbiddenException, IndexInitFailedError as IndexInitFailedError, IndexTerminatedError as IndexTerminatedError, ListConversionException as ListConversionException, NotFoundError as NotFoundError, NotFoundException as NotFoundException, PayloadTooLargeError as PayloadTooLargeError, PaymentRequiredError as PaymentRequiredError, PineconeApiAttributeError as PineconeApiAttributeError, PineconeApiException as PineconeApiException, PineconeApiKeyError as PineconeApiKeyError, PineconeApiTypeError as PineconeApiTypeError, PineconeApiValueError as PineconeApiValueError, PineconeConfigurationError as PineconeConfigurationError, PineconeConnectionError as PineconeConnectionError, PineconeError as PineconeError, PineconeException as PineconeException, PineconeProtocolError as PineconeProtocolError, PineconeTimeoutError as PineconeTimeoutError, PineconeTypeError as PineconeTypeError, PineconeValueError as PineconeValueError, RateLimitError as RateLimitError, RateLimitException as RateLimitException, ResponseParsingError as ResponseParsingError, ServiceError as ServiceError, ServiceException as ServiceException, UnauthorizedError as UnauthorizedError, UnauthorizedException as UnauthorizedException
+from pinecone.errors.exceptions import ApiError as ApiError, ConflictError as ConflictError, ErrorDetails as ErrorDetails, ErrorReason as ErrorReason, FailedPreconditionError as FailedPreconditionError, ForbiddenError as ForbiddenError, ForbiddenException as ForbiddenException, IncompatibleResourceWarning as IncompatibleResourceWarning, IndexInitFailedError as IndexInitFailedError, IndexTerminatedError as IndexTerminatedError, ListConversionException as ListConversionException, NotFoundError as NotFoundError, NotFoundException as NotFoundException, PayloadTooLargeError as PayloadTooLargeError, PaymentRequiredError as PaymentRequiredError, PineconeApiAttributeError as PineconeApiAttributeError, PineconeApiException as PineconeApiException, PineconeApiKeyError as PineconeApiKeyError, PineconeApiTypeError as PineconeApiTypeError, PineconeApiValueError as PineconeApiValueError, PineconeConfigurationError as PineconeConfigurationError, PineconeConnectionError as PineconeConnectionError, PineconeError as PineconeError, PineconeException as PineconeException, PineconeProtocolError as PineconeProtocolError, PineconeRuntimeError as PineconeRuntimeError, PineconeTimeoutError as PineconeTimeoutError, PineconeTypeError as PineconeTypeError, PineconeValueError as PineconeValueError, RateLimitError as RateLimitError, RateLimitException as RateLimitException, ResponseParsingError as ResponseParsingError, ServiceError as ServiceError, ServiceException as ServiceException, UnauthorizedError as UnauthorizedError, UnauthorizedException as UnauthorizedException
 from pinecone.grpc import GrpcIndex as GrpcIndex
 from pinecone.grpc.future import PineconeFuture as PineconeFuture
 from pinecone.index import Index as Index
@@ -21,7 +21,7 @@ from pinecone.models.admin.project import ProjectList as ProjectList, ProjectMod
 from pinecone.models.admin.role_binding import PrincipalType as PrincipalType, ResourceType as ResourceType, RoleBindingInput as RoleBindingInput, RoleBindingList as RoleBindingList, RoleBindingModel as RoleBindingModel, RoleName as RoleName
 from pinecone.models.admin.service_account import ServiceAccountList as ServiceAccountList, ServiceAccountModel as ServiceAccountModel, ServiceAccountWithSecret as ServiceAccountWithSecret
 from pinecone.models.admin.token import TokenResponse as TokenResponse
-from pinecone.models.admin.user import UserList as UserList, UserModel as UserModel
+from pinecone.models.admin.user import UserAccount as UserAccount, UserList as UserList, UserModel as UserModel
 from pinecone.models.assistant.chat import ChatCompletionMessage as ChatCompletionMessage, ChatCompletionResponse as ChatCompletionResponse, ChatResponse as ChatResponse
 from pinecone.models.assistant.context import ContextResponse as ContextResponse
 from pinecone.models.assistant.evaluation import AlignmentResult as AlignmentResult
@@ -46,19 +46,20 @@ from pinecone.models.documents.score_by import DenseVectorQuery as DenseVectorQu
 from pinecone.models.enums import AwsRegion as AwsRegion, AzureRegion as AzureRegion, CloudProvider as CloudProvider, DeletionProtection as DeletionProtection, EmbedModel as EmbedModel, GcpRegion as GcpRegion, Metric as Metric, PodIndexEnvironment as PodIndexEnvironment, PodType as PodType, RerankModel as RerankModel, VectorType as VectorType
 from pinecone.models.imports.error_mode import ImportErrorMode as ImportErrorMode
 from pinecone.models.imports.list import ImportList as ImportList
-from pinecone.models.imports.model import ImportModel as ImportModel, StartImportResponse as StartImportResponse
+from pinecone.models.imports.model import ImportModel as ImportModel, ImportValidationResult as ImportValidationResult, StartImportResponse as StartImportResponse
+from pinecone.models.incompatible import IncompatibleBackup as IncompatibleBackup, IncompatibleBackupSchedule as IncompatibleBackupSchedule, IncompatibleCollection as IncompatibleCollection, IncompatibleIndex as IncompatibleIndex, IncompatibleResource as IncompatibleResource, IncompatibleRestoreJob as IncompatibleRestoreJob
 from pinecone.models.indexes.deployment import ByocDeployment as ByocDeployment, IndexDeployment as IndexDeployment, ManagedDeployment as ManagedDeployment, PodDeployment as PodDeployment
 from pinecone.models.indexes.index import ByocSpecInfo as ByocSpecInfo, IndexModel as IndexModel, IndexSpec as IndexSpec, IndexStatus as IndexStatus, IndexTags as IndexTags, ModelIndexEmbed as ModelIndexEmbed, PodSpecInfo as PodSpecInfo, ServerlessSpecInfo as ServerlessSpecInfo
 from pinecone.models.indexes.list import IndexList as IndexList
-from pinecone.models.indexes.read_capacity import ReadCapacityDedicatedConfig as ReadCapacityDedicatedConfig, ReadCapacityDedicatedResponse as ReadCapacityDedicatedResponse, ReadCapacityOnDemandResponse as ReadCapacityOnDemandResponse, ReadCapacityResponse as ReadCapacityResponse, ReadCapacityStatus as ReadCapacityStatus, ScalingConfigManual as ScalingConfigManual
+from pinecone.models.indexes.read_capacity import ReadCapacityAutoScaling as ReadCapacityAutoScaling, ReadCapacityDedicatedConfig as ReadCapacityDedicatedConfig, ReadCapacityDedicatedParams as ReadCapacityDedicatedParams, ReadCapacityDedicatedResponse as ReadCapacityDedicatedResponse, ReadCapacityManualScaling as ReadCapacityManualScaling, ReadCapacityOnDemandResponse as ReadCapacityOnDemandResponse, ReadCapacityParams as ReadCapacityParams, ReadCapacityResponse as ReadCapacityResponse, ReadCapacityStatus as ReadCapacityStatus, ScalingConfigAuto as ScalingConfigAuto, ScalingConfigManual as ScalingConfigManual
 from pinecone.models.indexes.requests import ConfigureIndexRequest as ConfigureIndexRequest, CreateIndexRequest as CreateIndexRequest
 from pinecone.models.indexes.schema import BooleanField as BooleanField, DenseVectorField as DenseVectorField, FieldEmbedConfig as FieldEmbedConfig, FieldSparseEmbedConfig as FieldSparseEmbedConfig, FloatField as FloatField, FullTextSearchConfig as FullTextSearchConfig, IndexSchema as IndexSchema, IndexSchemaField as IndexSchemaField, IntegerField as IntegerField, LegacyMetadataField as LegacyMetadataField, NgramConfig as NgramConfig, SemanticTextField as SemanticTextField, SparseVectorField as SparseVectorField, StringField as StringField, StringListField as StringListField
 from pinecone.models.indexes.specs import ByocSpec as ByocSpec, EmbedConfig as EmbedConfig, IntegratedSpec as IntegratedSpec, PodSpec as PodSpec, ServerlessSpec as ServerlessSpec
-from pinecone.models.inference.embed import DenseEmbedding as DenseEmbedding, EmbeddingsList as EmbeddingsList, SparseEmbedding as SparseEmbedding
+from pinecone.models.inference.embed import DenseEmbedding as DenseEmbedding, EmbeddingsList as EmbeddingsList, SparseEmbedding as SparseEmbedding, UnknownEmbedding as UnknownEmbedding
 from pinecone.models.inference.model_list import ModelInfoList as ModelInfoList
 from pinecone.models.inference.models import ModelInfo as ModelInfo
 from pinecone.models.inference.rerank import RankedDocument as RankedDocument, RerankResult as RerankResult
-from pinecone.models.namespaces.models import IndexedFields as IndexedFields, ListNamespacesResponse as ListNamespacesResponse, NamespaceDescription as NamespaceDescription, NamespaceFieldConfig as NamespaceFieldConfig, NamespaceSchema as NamespaceSchema
+from pinecone.models.namespaces.models import IndexedFields as IndexedFields, ListNamespaceAliasesResponse as ListNamespaceAliasesResponse, ListNamespacesResponse as ListNamespacesResponse, NamespaceAliasDescription as NamespaceAliasDescription, NamespaceDescription as NamespaceDescription, NamespaceFieldConfig as NamespaceFieldConfig, NamespaceSchema as NamespaceSchema
 from pinecone.models.pagination import AsyncPaginator as AsyncPaginator, Page as Page, Paginator as Paginator
 from pinecone.models.response_info import BatchResponseInfo as BatchResponseInfo, ResponseInfo as ResponseInfo
 from pinecone.models.vectors.query_aggregator import QueryNamespacesResults as QueryNamespacesResults, QueryResultsAggregator as QueryResultsAggregator
@@ -140,6 +141,8 @@ __all__ = [
     "EmbedModel",
     "EmbedQuery",
     "EmbeddingsList",
+    "ErrorDetails",
+    "ErrorReason",
     "FailedPreconditionError",
     "FetchByMetadataResponse",
     "FetchDocumentsRequest",
@@ -159,6 +162,14 @@ __all__ = [
     "ImportErrorMode",
     "ImportList",
     "ImportModel",
+    "ImportValidationResult",
+    "IncompatibleBackup",
+    "IncompatibleBackupSchedule",
+    "IncompatibleCollection",
+    "IncompatibleIndex",
+    "IncompatibleResource",
+    "IncompatibleResourceWarning",
+    "IncompatibleRestoreJob",
     "Index",
     "IndexDeployment",
     "IndexEmbed",
@@ -183,6 +194,7 @@ __all__ = [
     "ListDocumentsRequest",
     "ListDocumentsResponse",
     "ListFilesResponse",
+    "ListNamespaceAliasesResponse",
     "ListNamespacesResponse",
     "ListOperationsResponse",
     "ListResponse",
@@ -193,6 +205,7 @@ __all__ = [
     "ModelIndexEmbed",
     "ModelInfo",
     "ModelInfoList",
+    "NamespaceAliasDescription",
     "NamespaceDescription",
     "NamespaceFieldConfig",
     "NamespaceSchema",
@@ -221,6 +234,7 @@ __all__ = [
     "PineconeException",
     "PineconeFuture",
     "PineconeProtocolError",
+    "PineconeRuntimeError",
     "PineconeTimeoutError",
     "PineconeTypeError",
     "PineconeValueError",
@@ -239,9 +253,13 @@ __all__ = [
     "RankedDocument",
     "RateLimitError",
     "RateLimitException",
+    "ReadCapacityAutoScaling",
     "ReadCapacityDedicatedConfig",
+    "ReadCapacityDedicatedParams",
     "ReadCapacityDedicatedResponse",
+    "ReadCapacityManualScaling",
     "ReadCapacityOnDemandResponse",
+    "ReadCapacityParams",
     "ReadCapacityResponse",
     "ReadCapacityStatus",
     "RerankConfig",
@@ -257,6 +275,7 @@ __all__ = [
     "RoleBindingList",
     "RoleBindingModel",
     "RoleName",
+    "ScalingConfigAuto",
     "ScalingConfigManual",
     "SchemaBuilder",
     "ScoredVector",
@@ -292,6 +311,7 @@ __all__ = [
     "TokenResponse",
     "UnauthorizedError",
     "UnauthorizedException",
+    "UnknownEmbedding",
     "UpdateBackupScheduleRequest",
     "UpdateDocumentRecord",
     "UpdateDocumentsRequest",
@@ -301,6 +321,7 @@ __all__ = [
     "UpsertDocumentsResponse",
     "UpsertRecordsResponse",
     "UpsertResponse",
+    "UserAccount",
     "UserList",
     "UserModel",
     "Vector",

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -10,60 +9,14 @@ import pytest
 from pinecone._internal.indexes_helpers import (
     _normalize_schema,
     async_poll_index_until_ready,
-    build_byoc_body,
     build_integrated_body,
     poll_index_until_ready,
-    validate_read_capacity,
 )
-from pinecone.errors.exceptions import IndexInitFailedError, IndexTerminatedError, ValidationError
+from pinecone.errors.exceptions import IndexInitFailedError, IndexTerminatedError
 from pinecone.models.indexes.deployment import ManagedDeployment
 from pinecone.models.indexes.index import IndexModel, IndexStatus
 from pinecone.models.indexes.schema import DenseVectorField, IndexSchema
-from pinecone.models.indexes.specs import ByocSpec, EmbedConfig, IntegratedSpec
-
-
-def test_validate_read_capacity_dedicated_partial_shards_only() -> None:
-    """Partial patch with only shards specified must not raise."""
-    read_capacity = {
-        "mode": "Dedicated",
-        "dedicated": {"scaling": "Manual", "manual": {"shards": 4}},
-    }
-    validate_read_capacity(read_capacity)
-
-
-def test_validate_read_capacity_dedicated_partial_replicas_only() -> None:
-    """Partial patch with only replicas specified must not raise."""
-    read_capacity = {
-        "mode": "Dedicated",
-        "dedicated": {"scaling": "Manual", "manual": {"replicas": 2}},
-    }
-    validate_read_capacity(read_capacity)
-
-
-def test_validate_read_capacity_dedicated_no_node_type() -> None:
-    """Omitting node_type from a Dedicated patch must not raise."""
-    read_capacity = {
-        "mode": "Dedicated",
-        "dedicated": {},
-    }
-    validate_read_capacity(read_capacity)
-
-
-def test_validate_read_capacity_on_demand_no_raise() -> None:
-    """OnDemand mode requires no further fields."""
-    validate_read_capacity({"mode": "OnDemand"})
-
-
-def test_validate_read_capacity_missing_mode_raises() -> None:
-    """Omitting mode entirely must raise ValidationError."""
-    with pytest.raises(ValidationError, match="mode"):
-        validate_read_capacity({})
-
-
-def test_validate_read_capacity_dedicated_wrong_type_raises() -> None:
-    """Supplying a non-dict for 'dedicated' must raise ValidationError."""
-    with pytest.raises(ValidationError, match="dedicated"):
-        validate_read_capacity({"mode": "Dedicated", "dedicated": "string"})
+from pinecone.models.indexes.specs import EmbedConfig, IntegratedSpec
 
 
 def _make_integrated_spec() -> IntegratedSpec:
@@ -119,40 +72,6 @@ def test_build_integrated_body_read_capacity_absent_when_none() -> None:
     assert "read_capacity" not in body
 
 
-def _make_byoc_body(
-    *, spec: ByocSpec | None = None, schema: dict[str, Any] | None = None
-) -> dict[str, Any]:
-    return build_byoc_body(
-        name="test-byoc",
-        spec=spec if spec is not None else ByocSpec(environment="byoc-aws-abc123"),
-        dimension=128,
-        metric="cosine",
-        vector_type="dense",
-        deletion_protection="disabled",
-        tags=None,
-        schema=schema,
-    )
-
-
-def test_build_byoc_body_spec_schema_included() -> None:
-    """ByocSpec.schema bare form must be wrapped before it reaches the wire."""
-    spec = ByocSpec(environment="byoc-aws-abc123", schema={"genre": {"type": "str"}})
-    body = _make_byoc_body(spec=spec)
-    assert body["spec"]["byoc"]["schema"] == {"fields": {"genre": {"type": "str"}}}
-
-
-def test_build_byoc_body_method_schema_included() -> None:
-    """schema= method param must be wrapped and included in the byoc spec."""
-    body = _make_byoc_body(schema={"genre": {"type": "str"}})
-    assert body["spec"]["byoc"]["schema"] == {"fields": {"genre": {"type": "str"}}}
-
-
-def test_build_byoc_body_schema_absent_when_none() -> None:
-    """schema should not appear in the body when neither spec.schema nor schema= is set."""
-    body = _make_byoc_body()
-    assert "schema" not in body["spec"]["byoc"]
-
-
 def test_build_integrated_body_embed_dimension_included() -> None:
     """EmbedConfig.dimension must be sent when set."""
     spec = IntegratedSpec(
@@ -201,43 +120,6 @@ def test_normalize_schema_passes_through_already_wrapped() -> None:
     wrapped = {"fields": {"genre": {"filterable": True}}}
     result = _normalize_schema(wrapped)
     assert result == {"fields": {"genre": {"filterable": True}}}
-
-
-# ByocSpec schema round-trip tests
-
-
-def test_build_byoc_body_spec_schema_wrapped_input_passes_through() -> None:
-    spec = ByocSpec(
-        environment="byoc-aws-abc123",
-        schema={"fields": {"genre": {"filterable": True}}},
-    )
-    body = _make_byoc_body(spec=spec)
-    assert body["spec"]["byoc"]["schema"] == {"fields": {"genre": {"filterable": True}}}
-
-
-def test_build_byoc_body_spec_schema_bare_input_gets_wrapped() -> None:
-    spec = ByocSpec(
-        environment="byoc-aws-abc123",
-        schema={"genre": {"filterable": True}},
-    )
-    body = _make_byoc_body(spec=spec)
-    assert body["spec"]["byoc"]["schema"] == {"fields": {"genre": {"filterable": True}}}
-
-
-def test_build_byoc_body_method_and_spec_schema_normalized_match() -> None:
-    bare = {"genre": {"filterable": True}}
-    wrapped = {"fields": {"genre": {"filterable": True}}}
-
-    spec_via_spec = ByocSpec(environment="byoc-aws-abc123", schema=bare)
-    body_via_spec = _make_byoc_body(spec=spec_via_spec)
-
-    body_via_method = _make_byoc_body(schema=bare)
-
-    assert (
-        body_via_spec["spec"]["byoc"]["schema"]
-        == body_via_method["spec"]["byoc"]["schema"]
-        == wrapped
-    )
 
 
 # Integrated schema round-trip tests
@@ -321,3 +203,52 @@ async def test_async_poll_index_until_ready_still_raises_on_initialization_faile
     describe_fn = AsyncMock(return_value=_make_index("InitializationFailed"))
     with pytest.raises(IndexInitFailedError):
         await async_poll_index_until_ready(describe_fn, "test-index", timeout=10)
+
+
+def test_poll_index_until_ready_raises_on_failed() -> None:
+    describe_fn = MagicMock(return_value=_make_index("Failed"))
+    with pytest.raises(IndexTerminatedError) as exc_info:
+        poll_index_until_ready(describe_fn, "test-index", timeout=None)
+    assert exc_info.value.state == "Failed"
+    assert describe_fn.call_count == 1
+
+
+async def test_async_poll_index_until_ready_raises_on_failed() -> None:
+    describe_fn = AsyncMock(return_value=_make_index("Failed"))
+    with pytest.raises(IndexTerminatedError) as exc_info:
+        await async_poll_index_until_ready(describe_fn, "test-index", timeout=None)
+    assert exc_info.value.state == "Failed"
+    assert describe_fn.await_count == 1
+
+
+def test_poll_index_until_ready_keeps_polling_unknown_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("pinecone._internal.indexes_helpers.time.sleep", lambda *_: None)
+    describe_fn = MagicMock(
+        side_effect=[_make_index("Rebalancing"), _make_index("Ready", ready=True)]
+    )
+    result = poll_index_until_ready(describe_fn, "test-index", timeout=None)
+    assert result.status.state == "Ready"
+    assert describe_fn.call_count == 2
+
+
+def test_poll_index_until_ready_returns_disabled_reported_ready() -> None:
+    describe_fn = MagicMock(return_value=_make_index("Disabled", ready=True))
+    result = poll_index_until_ready(describe_fn, "test-index", timeout=None)
+    assert result.status.state == "Disabled"
+
+
+async def test_async_poll_index_until_ready_keeps_polling_unknown_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _no_sleep(*_: object) -> None:
+        return None
+
+    monkeypatch.setattr("pinecone._internal.indexes_helpers.asyncio.sleep", _no_sleep)
+    describe_fn = AsyncMock(
+        side_effect=[_make_index("Rebalancing"), _make_index("Ready", ready=True)]
+    )
+    result = await async_poll_index_until_ready(describe_fn, "test-index", timeout=None)
+    assert result.status.state == "Ready"
+    assert describe_fn.await_count == 2

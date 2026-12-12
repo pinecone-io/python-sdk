@@ -31,7 +31,7 @@ namespace (`iter_*`, `*_page`, or `*_paginated` on the index):
 | Assistant operations | `pc.assistants.list_operations(…)` | `pc.assistants.list_operations_page(…)` |
 | Documents | `idx.documents.list(namespace=…)` | — |
 | Vector IDs | `idx.list()` | `idx.list_paginated()` |
-| Namespaces | `idx.list_namespaces()` | `idx.list_namespaces_paginated()` |
+| Namespaces | `idx.namespaces.list()` | `idx.namespaces.list_paginated()` |
 | Bulk imports | `idx.list_imports()` | `idx.list_imports_paginated()` |
 | Admin users, invites, service accounts, role bindings | `admin.<ns>.list()` | — |
 
@@ -219,6 +219,11 @@ Paging walks a live result set rather than a fixed snapshot, so rows created or
 deleted between requests can shift later pages. De-duplicate on the row's own
 identifier rather than relying on page order.
 
+A listing leaves out resources this API version can't describe. The paginator,
+and each page, lists them in its `incompatible` attribute, which fills in as
+pages arrive; {doc}`/migration/incompatible-resources` shows how to check it
+after a loop.
+
 ## What `limit` means
 
 `limit` is the page size the SDK asks the server for. On *some* paginators it
@@ -231,7 +236,7 @@ also caps the total number of items iteration will yield:
 - **Page size only** (the paginator still walks every page):
   `idx.documents.list`, `admin.users.list`, `admin.invites.list`,
   `admin.service_accounts.list`, `admin.role_bindings.list`, and the
-  `Index` listings (`idx.list`, `idx.list_namespaces`, `idx.list_imports`).
+  `Index` listings (`idx.list`, `idx.namespaces.list`, `idx.list_imports`).
 
 Check the method's own `limit` documentation before relying on it to stop
 iteration. To stop early on any listing, `break` out of the loop or wrap it in
@@ -334,7 +339,7 @@ The data-plane listings on `Index` keep their own shape. The auto-following
 form is a plain generator, not a paginator, so `.pages()`,
 `.to_list()`, and `.pagination_token` are not available on it.
 
-`idx.list()` and `idx.list_namespaces()` yield **one response object per page**,
+`idx.list()` and `idx.namespaces.list()` yield **one response object per page**,
 not one row at a time, so the loop body iterates the page as well:
 
 ```python
@@ -347,7 +352,7 @@ for page in idx.list(prefix="product#", limit=100):
     for item in page.vectors:
         print(item.id)
 
-for page in idx.list_namespaces(prefix="prod-"):
+for page in idx.namespaces.list(prefix="prod-"):
     for ns in page.namespaces:
         print(ns.name, ns.record_count, ns.size_bytes)
 ```
@@ -384,12 +389,13 @@ while page.pagination is not None and page.pagination.next is not None:
 print(len(ids))
 ```
 
-To inspect many namespaces, prefer `idx.list_namespaces()` over repeated
-`describe_namespace()` calls: it describes every namespace in one request per
+To inspect many namespaces, prefer `idx.namespaces.list()` over repeated
+`idx.namespaces.describe()` calls: it describes every namespace in one request per
 page.
 
 ## See also
 
 - {doc}`/guides/error-handling`: what a failed page request raises.
+- {doc}`/migration/incompatible-resources`: resources a listing leaves out.
 - {doc}`/guides/sync-vs-async`: choosing between `Pinecone` and `AsyncPinecone`.
 - {doc}`/guides/retries`: a page request retries like any other request.

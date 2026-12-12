@@ -16,6 +16,7 @@ import pytest
 
 from pinecone import Pinecone
 from pinecone._internal.config import RetryConfig
+from pinecone._internal.constants import DATA_PLANE_API_VERSION
 from pinecone.errors.exceptions import PineconeConnectionError, PineconeValueError
 from pinecone.grpc import GrpcIndex
 
@@ -195,7 +196,7 @@ def test_python_and_rust_proxy_scheme_rules_agree(scheme: str) -> None:
         lambda: GrpcChannel(
             f"https://{_HOST}:443",
             "test-api-key",
-            "2025-10",
+            DATA_PLANE_API_VERSION,
             "0.0.0",
             proxy_url=proxy_url,
         )

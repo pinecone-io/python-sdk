@@ -133,6 +133,24 @@ Sparse fields, full-text-only fields, and metadata such as `category` are option
 server rejects a document that is missing a required field with a `400` naming the
 document and the field.
 
+Pinecone stores document numbers as 64-bit floats, which hold integers exactly only up
+to `2**53` in magnitude. A larger integer, such as a snowflake ID or a nanosecond
+timestamp, is stored and returned rounded, and a filter on it may also match documents
+whose values round to the same float; `upsert` and `update` warn when a document holds
+one. To keep such a value exact, store it as a string.
+
+New index schemas have no numeric field types. On an older index, a field declared
+as `integer` or `float` rejects a string with a `400`. An `integer` field also rejects
+a value above `2**63 - 1` with a `400` instead of rounding it.
+
+Fetch and search return every number as a float, so `5` comes
+back as `5.0`.
+
+`upsert` and `update` send a `datetime`, `date`, or `time` value as its ISO-8601 string.
+The range operators `$gt`, `$gte`, `$lt`, and `$lte` take numbers only and reject a string
+with a `400`, so for range queries store a numeric timestamp field, such as
+`int(created.timestamp())`, alongside the date.
+
 The `support-articles` index above takes the same documents without the vectors, since
 Pinecone embeds `body` for you:
 
@@ -221,6 +239,8 @@ async with AsyncPinecone(api_key="your-api-key") as pc:
                     "body_vector": [0.045, 0.021, -0.064],  # 1536 floats in practice
                     "title": "Gravity-fed irrigation today",
                     "body": "Farms still move water downhill without pumps",
+                    "category": "engineering",
+                    "year": 2023,
                 },
             ],
         )

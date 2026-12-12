@@ -80,7 +80,7 @@ def test_divergent_op_validates_against_the_documented_alternative() -> None:
     entry = _entry(_DIVERGENT_OP)
     assert entry["divergence"]["issue"] == 170
     assert entry["divergence"]["response_schema"] == "assistant_control:Assistant"
-    assert entry["response_schema"] == "assistant_control:UpdateAssistantResponse"
+    assert entry["response_schema"] == "assistant_control:UpdateAssistantResult"
     validate_response_payload(_DIVERGENT_OP, entry, ASSISTANT)
 
 

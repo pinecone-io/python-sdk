@@ -14,10 +14,13 @@ from pinecone._internal.bulk.classify import (
 )
 from pinecone.errors.exceptions import (
     ApiError,
+    ConflictError,
+    FailedPreconditionError,
     PineconeConnectionError,
     PineconeTimeoutError,
     PineconeTypeError,
     PineconeValueError,
+    ServiceError,
 )
 
 
@@ -33,6 +36,30 @@ def test_transient_statuses_are_retryable(status: int) -> None:
 @pytest.mark.parametrize("status", [400, 401, 403, 404, 409, 413, 422])
 def test_deterministic_statuses_are_not_retryable(status: int) -> None:
     assert is_retryable(_api_error(status)) is False
+
+
+@pytest.mark.parametrize(
+    ("error", "retryable"),
+    [
+        pytest.param(ConflictError(code="ABORTED"), True, id="ABORTED"),
+        pytest.param(ApiError("cancelled", 499, code="CANCELLED"), True, id="CANCELLED"),
+        pytest.param(ServiceError(code="DATA_LOSS"), True, id="DATA_LOSS"),
+        pytest.param(ApiError("out of range", 400, code="OUT_OF_RANGE"), False, id="OUT_OF_RANGE"),
+        pytest.param(
+            ServiceError(status_code=501, code="UNIMPLEMENTED"), False, id="UNIMPLEMENTED"
+        ),
+        pytest.param(
+            FailedPreconditionError(code="FAILED_PRECONDITION"), False, id="FAILED_PRECONDITION"
+        ),
+        pytest.param(ConflictError(code="ALREADY_EXISTS"), False, id="ALREADY_EXISTS"),
+        pytest.param(ConflictError(), False, id="409-no-code"),
+    ],
+)
+def test_grpc_status_classes_keep_their_retry_answer(error: ApiError, retryable: bool) -> None:
+    """gRPC ABORTED and CANCELLED raise ConflictError (409) and ApiError (499),
+    statuses that are not transient, yet both mean "try again" and 10.x marked
+    them retryable. A 409 for any other code stays a poison batch."""
+    assert is_retryable(error) is retryable
 
 
 @pytest.mark.parametrize(
@@ -108,3 +135,13 @@ def test_batch_result_serialization_includes_counters() -> None:
     assert "final_limit" in d
     assert "peak_inflight" in d
     assert d["final_limit"] == result.final_limit
+
+
+def test_a_monthly_limit_429_is_not_retryable() -> None:
+    error = ApiError(message="monthly", status_code=429, reason="MONTHLY_LIMIT_EXCEEDED")
+    assert is_retryable(error) is False
+
+
+def test_a_rate_limit_429_stays_retryable() -> None:
+    error = ApiError(message="slow down", status_code=429, reason="RATE_LIMIT_EXCEEDED")
+    assert is_retryable(error) is True

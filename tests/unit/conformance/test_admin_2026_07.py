@@ -59,6 +59,7 @@ API_KEY: dict[str, Any] = {
     "name": "devkey",
     "project_id": "5c8b1a1e-4e6b-4c1a-9a1e-9c8b1a1e4e6b",
     "roles": ["ProjectEditor", "DataPlaneViewer"],
+    "created_at": "2026-04-10T15:23:00Z",
 }
 
 API_KEY_WITH_SECRET: dict[str, Any] = {"key": API_KEY, "value": "pckey_devkey_abc123"}

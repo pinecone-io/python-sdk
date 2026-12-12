@@ -557,41 +557,6 @@ def test_create_names_index_of_entry_missing_a_required_key(
     assert repr(missing_key) in message
 
 
-def test_create_names_index_of_entry_with_unknown_resource_type(invites: Invites) -> None:
-    with respx.mock:
-        route = respx.post(f"{BASE_URL}/admin/invites").mock(
-            return_value=httpx.Response(200, json=_invite())
-        )
-        with pytest.raises(ValidationError) as exc:
-            invites.create(
-                email="newhire@acme.com",
-                role_bindings=[{"resource_type": "workspace", "role": "OrgMember"}],
-            )
-        assert route.call_count == 0
-
-    message = str(exc.value)
-    assert "role_bindings[0]" in message
-    assert "resource_type" in message
-    assert "workspace" in message
-
-
-def test_create_names_index_of_entry_with_unknown_role(invites: Invites) -> None:
-    with respx.mock:
-        route = respx.post(f"{BASE_URL}/admin/invites").mock(
-            return_value=httpx.Response(200, json=_invite())
-        )
-        with pytest.raises(ValidationError) as exc:
-            invites.create(
-                email="newhire@acme.com",
-                role_bindings=[ORG_BINDING, {"resource_type": "organization", "role": "OrgGod"}],
-            )
-        assert route.call_count == 0
-
-    message = str(exc.value)
-    assert "role_bindings[1]" in message
-    assert "OrgGod" in message
-
-
 def test_create_names_index_of_project_entry_missing_resource_id(invites: Invites) -> None:
     with respx.mock:
         route = respx.post(f"{BASE_URL}/admin/invites").mock(

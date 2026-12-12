@@ -1,5 +1,5 @@
 {
-  "api_version": "2026-07",
+  "api_version": "2026-10",
   "purpose": "Hand-maintained divergence exception list consumed by scripts/api_coverage.py --write-manifest. Each 'divergences' entry switches conformance fixture validation for one operation from the OAS response schema to the alternative component schema the SDK deliberately implements (backend behavior over spec); each 'base_path_overrides' entry corrects the request path prefix a whole surface is mounted under when the spec's servers URL omits it. Every entry MUST reference an open 'SPEC-vs-BACKEND' question issue by number; the --gate mode fails if the referenced issue is closed or is not a question issue. See tests/unit/conformance/README.md.",
   "base_path_overrides": {
     "assistant_data": {

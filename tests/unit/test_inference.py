@@ -11,7 +11,7 @@ import pytest
 import respx
 
 from pinecone._internal.config import PineconeConfig
-from pinecone._internal.constants import API_VERSION_HEADER
+from pinecone._internal.constants import API_VERSION_HEADER, INFERENCE_API_VERSION
 from pinecone.client.inference import Inference
 from pinecone.errors.exceptions import (
     ApiError,
@@ -387,16 +387,6 @@ def test_list_models_filter_by_vector_type(inference: Inference) -> None:
     assert request.url.params["vector_type"] == "dense"
 
 
-def test_list_models_invalid_type_raises(inference: Inference) -> None:
-    with pytest.raises(ValidationError, match="must be one of"):
-        inference.list_models(type="invalid")
-
-
-def test_list_models_invalid_vector_type_raises(inference: Inference) -> None:
-    with pytest.raises(ValidationError, match="must be one of"):
-        inference.list_models(vector_type="invalid")
-
-
 def test_list_models_rerank_vector_type_raises(inference: Inference) -> None:
     with pytest.raises(ValidationError, match="vector_type is not supported"):
         inference.list_models(type="rerank", vector_type="dense")
@@ -560,7 +550,7 @@ def test_inference_model_get_unexpected_kwarg_raises(inference: Inference) -> No
 
 
 @respx.mock
-def test_all_operations_send_the_2026_07_version_header(inference: Inference) -> None:
+def test_all_operations_send_the_2026_10_version_header(inference: Inference) -> None:
     embed = respx.post(f"{BASE_URL}/embed").mock(
         return_value=httpx.Response(200, json=make_embed_response()),
     )
@@ -580,7 +570,7 @@ def test_all_operations_send_the_2026_07_version_header(inference: Inference) ->
     inference.get_model(model="multilingual-e5-large")
 
     for route in (embed, rerank, list_models, get_model):
-        assert route.calls.last.request.headers[API_VERSION_HEADER] == "2026-07"
+        assert route.calls.last.request.headers[API_VERSION_HEADER] == INFERENCE_API_VERSION
 
 
 # ---------------------------------------------------------------------------
@@ -637,7 +627,7 @@ def test_embed_serializes_2026_07_embed_model_ids(
     body = orjson.loads(route.calls[0].request.content)
     assert body["model"] == wire_value
     assert result.model == wire_value
-    assert route.calls.last.request.headers[API_VERSION_HEADER] == "2026-07"
+    assert route.calls.last.request.headers[API_VERSION_HEADER] == INFERENCE_API_VERSION
 
 
 @respx.mock
@@ -877,7 +867,7 @@ def test_embed_sends_the_model_id_for_every_embed_model_member(
     }
     assert b"EmbedModel." not in request.content
     assert result.model == member.value
-    assert request.headers[API_VERSION_HEADER] == "2026-07"
+    assert request.headers[API_VERSION_HEADER] == INFERENCE_API_VERSION
 
 
 @respx.mock
@@ -901,7 +891,7 @@ def test_rerank_sends_the_model_id_for_every_rerank_model_member(
     }
     assert b"RerankModel." not in request.content
     assert result.model == member.value
-    assert request.headers[API_VERSION_HEADER] == "2026-07"
+    assert request.headers[API_VERSION_HEADER] == INFERENCE_API_VERSION
 
 
 @respx.mock

@@ -19,6 +19,7 @@ import pytest
 
 from tests.unit.conformance import (
     CLAIMS,
+    EXPECTED_API_VERSION,
     ClaimRecorder,
     ConformanceError,
     UnknownOperationError,
@@ -58,7 +59,7 @@ class RequiredOnlyModel(msgspec.Struct):
     name: str
 
 
-def _request(method: str, path: str, version: str | None = "2026-07") -> httpx.Request:
+def _request(method: str, path: str, version: str | None = EXPECTED_API_VERSION) -> httpx.Request:
     headers = {"X-Pinecone-Api-Version": version} if version else {}
     return httpx.Request(method, f"https://api.pinecone.io{path}", headers=headers)
 
@@ -79,7 +80,7 @@ def _overall(stdout: str, kind: str) -> tuple[int, int]:
 
 
 def test_parse_oas_file_extracts_operations(tmp_path: Path) -> None:
-    oas = tmp_path / "widgets_2026-07.oas.yaml"
+    oas = tmp_path / "widgets_2026-10.oas.yaml"
     oas.write_text(
         textwrap.dedent(
             """
@@ -196,7 +197,7 @@ def test_parse_oas_file_extracts_operations(tmp_path: Path) -> None:
 
 
 def test_parse_oas_file_records_the_server_base_path(tmp_path: Path) -> None:
-    oas = tmp_path / "widgets_2026-07.oas.yaml"
+    oas = tmp_path / "widgets_2026-10.oas.yaml"
     oas.write_text(
         textwrap.dedent(
             """
@@ -219,7 +220,7 @@ def test_parse_oas_file_records_the_server_base_path(tmp_path: Path) -> None:
 
 
 def test_parse_oas_file_rejects_servers_that_disagree_on_base_path(tmp_path: Path) -> None:
-    oas = tmp_path / "widgets_2026-07.oas.yaml"
+    oas = tmp_path / "widgets_2026-10.oas.yaml"
     oas.write_text(
         textwrap.dedent(
             """
@@ -249,14 +250,14 @@ def test_assert_request_requires_the_server_base_path() -> None:
 
 
 def test_parse_oas_file_requires_operation_ids(tmp_path: Path) -> None:
-    oas = tmp_path / "widgets_2026-07.oas.yaml"
+    oas = tmp_path / "widgets_2026-10.oas.yaml"
     oas.write_text("paths:\n  /widgets:\n    get:\n      summary: no id\n")
     with pytest.raises(cov.SpecError, match="no operationId"):
         cov.parse_oas_file(oas)
 
 
 def test_parse_proto_file_extracts_rpcs(tmp_path: Path) -> None:
-    proto = tmp_path / "db_data_2026-07.proto"
+    proto = tmp_path / "db_data_2026-10.proto"
     proto.write_text(
         textwrap.dedent(
             """
@@ -302,14 +303,14 @@ def test_parse_proto_file_extracts_rpcs(tmp_path: Path) -> None:
 
 
 def test_parse_proto_file_rejects_rpc_outside_service(tmp_path: Path) -> None:
-    proto = tmp_path / "db_data_2026-07.proto"
+    proto = tmp_path / "db_data_2026-10.proto"
     proto.write_text("message Req {}\nmessage Resp {}\nrpc Orphan(Req) returns (Resp) {}\n")
     with pytest.raises(cov.SpecError, match="outside any service"):
         cov.parse_proto_file(proto)
 
 
 def test_parse_proto_file_rejects_an_undefined_response_message(tmp_path: Path) -> None:
-    proto = tmp_path / "db_data_2026-07.proto"
+    proto = tmp_path / "db_data_2026-10.proto"
     proto.write_text(
         "message Req {}\nservice VectorService {\n  rpc Op(Req) returns (Ghost) {}\n}\n"
     )
@@ -488,7 +489,7 @@ components:
 
 
 def test_parse_oas_file_applies_divergences(tmp_path: Path) -> None:
-    oas = tmp_path / "widgets_2026-07.oas.yaml"
+    oas = tmp_path / "widgets_2026-10.oas.yaml"
     oas.write_text(_DIVERGENT_OAS)
     divergences = {
         "widgets:update_widget": {
@@ -509,7 +510,7 @@ def test_parse_oas_file_applies_divergences(tmp_path: Path) -> None:
 
 
 def test_parse_oas_file_rejects_divergence_naming_a_missing_component(tmp_path: Path) -> None:
-    oas = tmp_path / "widgets_2026-07.oas.yaml"
+    oas = tmp_path / "widgets_2026-10.oas.yaml"
     oas.write_text(_DIVERGENT_OAS)
     divergences = {
         "widgets:update_widget": {
@@ -525,8 +526,8 @@ def test_parse_oas_file_rejects_divergence_naming_a_missing_component(tmp_path: 
 def _synthetic_specs_dir(tmp_path: Path) -> Path:
     specs = tmp_path / "specs"
     specs.mkdir()
-    (specs / "widgets_2026-07.oas.yaml").write_text(_DIVERGENT_OAS)
-    (specs / "db_data_2026-07.proto").write_text(
+    (specs / "widgets_2026-10.oas.yaml").write_text(_DIVERGENT_OAS)
+    (specs / "db_data_2026-10.proto").write_text(
         'syntax = "proto3";\n'
         "message UpsertRequest {\n  repeated Vector vectors = 1;\n}\n"
         "message UpsertResponse {\n  uint32 upserted_count = 1;\n}\n"
@@ -539,7 +540,7 @@ def _synthetic_specs_dir(tmp_path: Path) -> Path:
 def test_manifest_generation_is_deterministic(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    divergences_path = tmp_path / "divergences_2026-07.json"
+    divergences_path = tmp_path / "divergences_2026-10.json"
     divergences_path.write_text(
         json.dumps(
             {
@@ -573,7 +574,7 @@ def test_manifest_generation_is_deterministic(
 def test_derive_manifest_rejects_divergences_for_unknown_operations(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    divergences_path = tmp_path / "divergences_2026-07.json"
+    divergences_path = tmp_path / "divergences_2026-10.json"
     divergences_path.write_text(
         json.dumps(
             {
@@ -612,7 +613,7 @@ def test_derive_manifest_rejects_divergences_for_unknown_operations(
 def test_load_divergences_rejects_malformed_entries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: dict[str, Any], message: str
 ) -> None:
-    divergences_path = tmp_path / "divergences_2026-07.json"
+    divergences_path = tmp_path / "divergences_2026-10.json"
     divergences_path.write_text(json.dumps({"divergences": {"widgets:update_widget": entry}}))
     monkeypatch.setattr(cov, "DIVERGENCES_PATH", divergences_path)
     with pytest.raises(cov.SpecError, match=message):
@@ -620,7 +621,7 @@ def test_load_divergences_rejects_malformed_entries(
 
 
 def test_parse_oas_file_applies_a_base_path_override(tmp_path: Path) -> None:
-    oas = tmp_path / "widgets_2026-07.oas.yaml"
+    oas = tmp_path / "widgets_2026-10.oas.yaml"
     oas.write_text(
         textwrap.dedent(
             """
@@ -653,7 +654,7 @@ def test_parse_oas_file_applies_a_base_path_override(tmp_path: Path) -> None:
 def test_derive_manifest_rejects_base_path_overrides_for_unknown_surfaces(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    divergences_path = tmp_path / "divergences_2026-07.json"
+    divergences_path = tmp_path / "divergences_2026-10.json"
     divergences_path.write_text(
         json.dumps(
             {
@@ -685,7 +686,7 @@ def test_derive_manifest_rejects_base_path_overrides_for_unknown_surfaces(
 def test_load_base_path_overrides_rejects_malformed_entries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: dict[str, Any], message: str
 ) -> None:
-    divergences_path = tmp_path / "divergences_2026-07.json"
+    divergences_path = tmp_path / "divergences_2026-10.json"
     divergences_path.write_text(json.dumps({"base_path_overrides": {"widgets": entry}}))
     monkeypatch.setattr(cov, "DIVERGENCES_PATH", divergences_path)
     with pytest.raises(cov.SpecError, match=message):
@@ -696,20 +697,44 @@ def test_vendored_manifest_denominators() -> None:
     ops = manifest_operations()
     http = [op for op, entry in ops.items() if entry["kind"] == "http"]
     grpc = [op for op, entry in ops.items() if entry["kind"] == "grpc"]
-    assert len(http) == 102
-    assert len(grpc) == 12
+    assert len(http) == 114
+    assert len(grpc) == 17
     for op_id, entry in ops.items():
         surface, _, name = op_id.partition(":")
         assert surface and name
+        assert surface not in cov.EXCLUDED_SURFACES
         if entry["kind"] == "http":
             assert entry["method"] and entry["path"].startswith("/")
         else:
             assert surface == "db_data_grpc"
-            assert entry["service"] == "VectorService"
+            assert entry["service"] in ("VectorService", "NamespaceAliasService")
             assert entry["rpc"] == name
 
 
-@pytest.mark.skipif(not cov.DEFAULT_SPECS_DIR.is_dir(), reason="2026-07 spec checkout not present")
+def test_nexus_is_excluded_from_the_denominator_with_a_reason() -> None:
+    assert set(cov.EXCLUDED_SURFACES) == {"nexus_control", "nexus_data"}
+    assert all(reason.strip() for reason in cov.EXCLUDED_SURFACES.values())
+    assert not any(op_id.startswith("nexus") for op_id in manifest_operations())
+
+
+def test_derive_manifest_skips_an_excluded_surface(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cov, "DIVERGENCES_PATH", tmp_path / "divergences_2026-10.json")
+    specs = tmp_path / "specs"
+    specs.mkdir()
+    (specs / "widgets_2026-10.oas.yaml").write_text(_DIVERGENT_OAS)
+    (specs / "nexus_data_2026-10.oas.yaml").write_text("not: [valid, oas")
+    (specs / "db_data_2026-10.proto").write_text(
+        "service S {\n  rpc Ping(PingRequest) returns (PingResponse) {}\n}\n"
+        "message PingRequest {}\nmessage PingResponse { string id = 1; }\n"
+    )
+    ops = cov.derive_manifest(specs)["operations"]
+    assert not any(op_id.startswith("nexus") for op_id in ops)
+    assert "db_data_grpc:Ping" in ops
+
+
+@pytest.mark.skipif(not cov.DEFAULT_SPECS_DIR.is_dir(), reason="2026-10 spec checkout not present")
 def test_vendored_manifest_matches_live_specs() -> None:
     derived = cov.derive_manifest(cov.DEFAULT_SPECS_DIR)
     vendored = cov.load_manifest()
@@ -720,27 +745,29 @@ def test_vendored_manifest_matches_live_specs() -> None:
 def test_version_constants_extraction() -> None:
     source = textwrap.dedent(
         """
-        CONTROL_PLANE_API_VERSION: str = "2026-07"
+        CONTROL_PLANE_API_VERSION: str = "2026-10"
         ASSISTANT_API_VERSION = "2025-10"
         API_VERSION_HEADER: str = "X-Pinecone-Api-Version"
         DEFAULT_BASE_URL: str = "https://api.pinecone.io"
-        SOME_DATE = "2026-07"
+        SOME_DATE = "2026-10"
         """
     )
     assert cov.version_constants(source) == {
-        "CONTROL_PLANE_API_VERSION": "2026-07",
-        "ASSISTANT_API_VERSION": "2025-10",
+        "CONTROL_PLANE_API_VERSION": "2026-10",  # api-version-literal: ok - parser fixture
+        "ASSISTANT_API_VERSION": "2025-10",  # api-version-literal: ok - parser fixture
     }
 
 
 def test_unexcepted_constants_honors_decision_comments() -> None:
     constants = {
-        "CONTROL_PLANE_API_VERSION": "2026-07",
-        "ASSISTANT_API_VERSION": "2025-10",
-        "ADMIN_API_VERSION": "2025-10",
+        "CONTROL_PLANE_API_VERSION": "2026-10",  # api-version-literal: ok - parser fixture
+        "ASSISTANT_API_VERSION": "2025-10",  # api-version-literal: ok - parser fixture
+        "ADMIN_API_VERSION": "2025-10",  # api-version-literal: ok - parser fixture
     }
     decisions = ["DECISION: ASSISTANT_API_VERSION stays at 2025-10 until assistants GA"]
-    assert cov.unexcepted_constants(constants, decisions) == {"ADMIN_API_VERSION": "2025-10"}
+    assert cov.unexcepted_constants(constants, decisions) == {
+        "ADMIN_API_VERSION": "2025-10"
+    }  # api-version-literal: ok - parser fixture
 
 
 def test_real_constants_file_parses() -> None:
@@ -752,13 +779,35 @@ def test_real_constants_file_parses() -> None:
 EXEMPT_OP = "db_metrics:fetch_prometheus_targets"
 OTHER_OP = "db_control:list_indexes"
 
+# Spelled out rather than read from cov.COVERAGE_EXEMPTIONS, so widening the
+# exemption list fails these tests instead of relabelling them.
+FENCED_OPS = (
+    "admin:create_cost_usage_export",
+    "admin:fetch_cost_usage_export",
+    "admin:list_cost_usage_exports",
+    "db_control:cancel_conversion_job",
+    "db_control:convert_index",
+    "db_control:describe_conversion_job",
+    "db_control:list_conversion_jobs",
+)
+TRACKED_GAP_OPS: tuple[str, ...] = ()
+DELIBERATE_OMISSIONS = (EXEMPT_OP, *FENCED_OPS)
+ALL_EXEMPT_OPS = (*DELIBERATE_OMISSIONS, *TRACKED_GAP_OPS)
+
+
+@pytest.fixture
+def only_the_db_metrics_exemption(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise the exemption mechanism over a small synthetic operation map."""
+    monkeypatch.setattr(cov, "COVERAGE_EXEMPTIONS", {EXEMPT_OP: cov.COVERAGE_EXEMPTIONS[EXEMPT_OP]})
+
+
 # Spelled out rather than read from cov.RELEASE_MILESTONES, so wiring the sum to
 # the wrong milestones fails these tests instead of relabelling them.
 RELEASE_MILESTONE_TITLES = (
-    "2026-07 M1: Foundations & version bumps",
-    "2026-07 M2: Shared models & validation",
-    "2026-07 M3: Transport implementations",
-    "2026-07 M4: Graduation cleanup, docs & release notes",
+    "2026-10 M1: Foundations & version bumps",
+    "2026-10 M2: Shared models & validation",
+    "2026-10 M3: Transport implementations",
+    "2026-10 M4: Graduation cleanup, docs & release notes",
 )
 
 
@@ -778,12 +827,18 @@ def _milestone_payload(counts: tuple[int, int, int, int]) -> list[dict[str, obje
     ]
 
 
-def test_the_db_metrics_exemption_is_named_and_cites_its_decision() -> None:
-    assert set(cov.COVERAGE_EXEMPTIONS) == {EXEMPT_OP}
-    assert EXEMPT_OP in manifest_operations()
+def test_every_exemption_is_named_and_cites_its_decision() -> None:
+    assert set(cov.COVERAGE_EXEMPTIONS) == set(ALL_EXEMPT_OPS)
+    assert set(ALL_EXEMPT_OPS) <= set(manifest_operations())
     assert "issuecomment-5365004482" in cov.COVERAGE_EXEMPTIONS[EXEMPT_OP]
+    for op_id in FENCED_OPS:
+        assert "fenced from the 2026-10 release by decision" in cov.COVERAGE_EXEMPTIONS[op_id]
+    assert set(cov.TRACKED_GAPS) == set(TRACKED_GAP_OPS)
+    for op_id in TRACKED_GAP_OPS:
+        assert "in a follow-up" in cov.COVERAGE_EXEMPTIONS[op_id]
 
 
+@pytest.mark.usefixtures("only_the_db_metrics_exemption")
 def test_coverage_status_honors_the_named_exemption() -> None:
     status = cov.coverage_status(_ops(EXEMPT_OP, OTHER_OP), {OTHER_OP})
     assert status.ok
@@ -793,6 +848,7 @@ def test_coverage_status_honors_the_named_exemption() -> None:
     assert "uncovered" not in status.detail
 
 
+@pytest.mark.usefixtures("only_the_db_metrics_exemption")
 def test_coverage_status_still_fails_a_different_uncovered_operation() -> None:
     status = cov.coverage_status(_ops(EXEMPT_OP, OTHER_OP), set())
     assert not status.ok
@@ -801,6 +857,7 @@ def test_coverage_status_still_fails_a_different_uncovered_operation() -> None:
     assert "1 uncovered (run --gaps)" in status.detail
 
 
+@pytest.mark.usefixtures("only_the_db_metrics_exemption")
 def test_coverage_status_excuses_only_the_operation_the_exemption_names() -> None:
     """One named operation, not a tolerance of one: which op is excused matters.
 
@@ -815,6 +872,7 @@ def test_coverage_status_excuses_only_the_operation_the_exemption_names() -> Non
     assert "2 uncovered (run --gaps)" in status.detail
 
 
+@pytest.mark.usefixtures("only_the_db_metrics_exemption")
 def test_coverage_status_reports_a_stale_exemption() -> None:
     ops = _ops(EXEMPT_OP, OTHER_OP)
     status = cov.coverage_status(ops, set(ops))
@@ -824,6 +882,7 @@ def test_coverage_status_reports_a_stale_exemption() -> None:
     assert EXEMPT_OP in status.problems[0]
 
 
+@pytest.mark.usefixtures("only_the_db_metrics_exemption")
 def test_coverage_status_reports_an_exemption_for_an_operation_off_the_specs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -833,7 +892,7 @@ def test_coverage_status_reports_an_exemption_for_an_operation_off_the_specs(
     status = cov.coverage_status(_ops(OTHER_OP), {OTHER_OP})
     assert not status.ok
     assert any(
-        "gone:removed_operation" in p and "not in the 2026-07 specs" in p for p in status.problems
+        "gone:removed_operation" in p and "not in the 2026-10 specs" in p for p in status.problems
     )
 
 
@@ -850,14 +909,14 @@ def test_release_milestone_status_sums_only_the_release_milestones() -> None:
     ok, message = cov.release_milestone_status(_milestone_payload((0, 0, 16, 15)))
     assert not ok
     assert "31 open issues" in message
-    assert "2026-07 M3 16" in message
-    assert "2026-07 M4 15" in message
+    assert "2026-10 M3 16" in message
+    assert "2026-10 M4 15" in message
 
 
 def test_release_milestone_status_passes_only_when_every_milestone_is_empty() -> None:
     ok, message = cov.release_milestone_status(_milestone_payload((0, 0, 0, 0)))
     assert ok
-    assert "zero open issues across the 4 2026-07 milestones" in message
+    assert "zero open issues across the 4 2026-10 milestones" in message
     assert not cov.release_milestone_status(_milestone_payload((0, 0, 0, 1)))[0]
 
 
@@ -871,33 +930,36 @@ def test_release_milestone_status_fails_when_a_release_milestone_is_missing() ->
 
 
 def test_release_milestone_status_counts_a_later_release_milestone_too() -> None:
-    """A fifth 2026-07 milestone cannot hold work the gate never looks at."""
+    """A fifth 2026-10 milestone cannot hold work the gate never looks at."""
     payload = [
         *_milestone_payload((0, 0, 0, 0)),
-        {"title": "2026-07 M5: late addition", "open_issues": 2, "closed_issues": 0},
+        {"title": "2026-10 M5: late addition", "open_issues": 2, "closed_issues": 0},
     ]
     ok, message = cov.release_milestone_status(payload)
     assert not ok
-    assert "2 open issues across the 5 2026-07 milestones" in message
+    assert "2 open issues across the 5 2026-10 milestones" in message
 
 
-def test_the_real_manifest_has_exactly_one_deliberate_omission() -> None:
-    """The exempt op is a named id, and it is the only one the gate excuses.
+def test_the_real_manifest_has_exactly_the_named_deliberate_omissions() -> None:
+    """The exempt ops are named ids, and they are the only ones the gate excuses.
 
-    A bare 101/102 would read the same if a different operation silently
-    dropped out, so this asserts which operation is missing, not how many.
+    A bare 123/131 would read the same if a different operation silently
+    dropped out, so this asserts which operations are missing, not how many.
     """
     ops = manifest_operations()
-    required = set(ops) - {EXEMPT_OP}
+    required = set(ops) - set(ALL_EXEMPT_OPS)
 
     status = cov.coverage_status(ops, required)
     assert status.ok
     assert status.missing == []
-    assert f"deliberate omission(s): {EXEMPT_OP}" in status.detail
+    assert f"{len(DELIBERATE_OMISSIONS)} deliberate omission(s): " in status.detail
+    assert (f"{len(TRACKED_GAP_OPS)} tracked gap(s): " in status.detail) == bool(TRACKED_GAP_OPS)
+    for op_id in ALL_EXEMPT_OPS:
+        assert op_id in status.detail
 
-    dropped = cov.coverage_status(ops, required - {OTHER_OP})
+    dropped = cov.coverage_status(ops, required - {"db_control:describe_index"})
     assert not dropped.ok
-    assert dropped.missing == [OTHER_OP]
+    assert dropped.missing == ["db_control:describe_index"]
 
 
 # Spelled out rather than read from cov.VACUOUS_VERSION_HEADER, so widening or
@@ -949,7 +1011,7 @@ def test_a_vacuous_annotation_for_an_operation_off_the_specs_is_reported(
 ) -> None:
     monkeypatch.setitem(cov.VACUOUS_VERSION_HEADER, "gone:removed_operation", 348)
     problems = cov.vacuous_version_header_problems(_ops(OTHER_OP), {OTHER_OP})
-    assert any("gone:removed_operation" in p and "not in the 2026-07 specs" in p for p in problems)
+    assert any("gone:removed_operation" in p and "not in the 2026-10 specs" in p for p in problems)
     assert cov.vacuous_version_header_ops(_ops(OTHER_OP)) == {}
 
 
@@ -963,6 +1025,7 @@ def test_a_vacuous_annotation_whose_claim_stopped_passing_is_reported() -> None:
     assert cov.vacuous_version_header_problems(ops, set(ops)) == []
 
 
+@pytest.mark.usefixtures("only_the_db_metrics_exemption")
 def test_the_coverage_line_records_the_vacuous_assertions_next_to_the_number() -> None:
     """The number is where the claim is loudest, so the qualification goes there."""
     ops = _ops(*VACUOUS_OPS, OTHER_OP, EXEMPT_OP)
@@ -986,7 +1049,7 @@ def test_report_annotates_the_surfaces_and_lists_the_operations(
 
     assert "assistant_evaluation    1 / 1   (1 of 1 with a vacuous version assertion)" in out
     db_data = next(line for line in out.splitlines() if line.startswith("  db_data  "))
-    assert "4 of 24 with a vacuous version assertion" in db_data
+    assert "4 of 29 with a vacuous version assertion" in db_data
     assert cov.VACUOUS_VERSION_HEADER_EVIDENCE in out
     for op_id in VACUOUS_OPS:
         assert f"vacuous version assertion: {op_id} — " in out
@@ -1030,7 +1093,9 @@ def test_an_annotated_operation_still_has_to_assert_the_version_header() -> None
     """
     recorder = ClaimRecorder([VACUOUS_OP])
     with pytest.raises(ConformanceError, match="x-pinecone-api-version"):
-        recorder.assert_api_version(_request("GET", "/bulk/imports", version="2025-10"))
+        recorder.assert_api_version(
+            _request("GET", "/bulk/imports", version="2025-10")
+        )  # api-version-literal: ok - stale on purpose
 
     recorder.assert_request(_request("GET", "/bulk/imports"))
     with pytest.raises(ConformanceError, match=f"{VACUOUS_OP}: api_version"):
@@ -1127,7 +1192,7 @@ def _gate_with_stubbed_lookups(
 ) -> Callable[[], int]:
     """A --gate run whose GitHub and pytest lookups are stubbed healthy."""
     ops = manifest_operations()
-    monkeypatch.setattr(cov, "run_verify", lambda o: (True, set(o) - {EXEMPT_OP}, []))
+    monkeypatch.setattr(cov, "run_verify", lambda o: (True, set(o) - set(ALL_EXEMPT_OPS), []))
     monkeypatch.setattr(cov, "fetch_decision_comments", lambda issue: [])
     monkeypatch.setattr(
         cov, "fetch_issue_state", lambda issue: issue_states.get(issue, ("OPEN", {"question"}))
@@ -1147,6 +1212,27 @@ def test_the_gate_prints_the_version_header_condition(
     assert "[PASS] version header: 5 operation(s) annotated" in out
     assert "open question issue #348" in out
     assert "gate: PASS" in out
+
+
+def test_an_in_tree_decision_excepts_the_constant_it_names() -> None:
+    source = textwrap.dedent(
+        """
+        CONTROL_PLANE_API_VERSION: str = "2026-10"
+        # DECISION: ASSISTANT_API_VERSION stays 2026-07 until the service serves 2026-10
+        ASSISTANT_API_VERSION: str = "2026-07"
+        """
+    )
+    constants = cov.version_constants(source)
+    assert cov.unexcepted_constants(constants, cov.in_tree_decisions(source)) == {}
+    assert cov.unexcepted_constants(constants, []) == {
+        "ASSISTANT_API_VERSION": "2026-07"
+    }  # api-version-literal: ok - parser fixture
+
+
+def test_every_real_version_constant_is_at_the_release_version() -> None:
+    source = cov.CONSTANTS_PATH.read_text()
+    assert cov.in_tree_decisions(source) == []
+    assert cov.unexcepted_constants(cov.version_constants(source), []) == {}
 
 
 def test_the_gate_fails_when_the_annotations_tracking_issue_closes(
@@ -1184,25 +1270,25 @@ def _issue(number: int, labels: list[str], milestone: str | None) -> dict[str, o
 def test_unclassified_release_issues_flags_a_ticket_the_milestone_sum_cannot_see() -> None:
     """Unmilestoned does not imply `question` — the converse is where work hides."""
     issues = [
-        _issue(371, ["release/2026-07", "lane:rest", "breaking-change"], None),
-        _issue(374, ["release/2026-07", "bug", "lane:models"], None),
-        _issue(368, ["release/2026-07", "question"], None),
-        _issue(366, ["release/2026-07", "lane:tooling"], "2026-07 M4: Graduation cleanup"),
+        _issue(371, ["release/2026-10", "lane:rest", "breaking-change"], None),
+        _issue(374, ["release/2026-10", "bug", "lane:models"], None),
+        _issue(368, ["release/2026-10", "question"], None),
+        _issue(366, ["release/2026-10", "lane:tooling"], "2026-10 M4: Graduation cleanup"),
     ]
     assert cov.unclassified_release_issues(issues, epoch_issue=87) == [371, 374]
 
 
 def test_unclassified_release_issues_excepts_the_epoch_parent_by_number() -> None:
     """#87 carries the release label with no milestone and no `question` label."""
-    issues = [_issue(87, ["release/2026-07"], None)]
+    issues = [_issue(87, ["release/2026-10"], None)]
     assert cov.unclassified_release_issues(issues, epoch_issue=87) == []
     assert cov.unclassified_release_issues(issues, epoch_issue=999) == [87]
 
 
 def test_unclassified_release_issues_accepts_either_legitimate_state() -> None:
     issues = [
-        _issue(1, ["release/2026-07"], "2026-07 M3: Transport implementations"),
-        _issue(2, ["release/2026-07", "question"], None),
+        _issue(1, ["release/2026-10"], "2026-10 M3: Transport implementations"),
+        _issue(2, ["release/2026-10", "question"], None),
     ]
     assert cov.unclassified_release_issues(issues, epoch_issue=87) == []
 
@@ -1210,15 +1296,15 @@ def test_unclassified_release_issues_accepts_either_legitimate_state() -> None:
 def test_unclassified_release_issues_flags_a_ticket_on_a_non_release_milestone() -> None:
     """Having *a* milestone is not classification — the sum must be the one counting it.
 
-    `release_milestone_status` only sums `2026-07*` titles, so a release ticket
+    `release_milestone_status` only sums `2026-10*` titles, so a release ticket
     parked on `9.2.0` reads as classified while being counted by nobody. The
     two functions have to agree on which milestones count or the gap between
     them is where work disappears.
     """
     issues = [
-        _issue(500, ["release/2026-07", "lane:rest"], "9.2.0"),
-        _issue(501, ["release/2026-07", "bug"], "Bulk core rewrite"),
-        _issue(502, ["release/2026-07"], "2026-07 M4: Graduation cleanup"),
+        _issue(500, ["release/2026-10", "lane:rest"], "9.2.0"),
+        _issue(501, ["release/2026-10", "bug"], "Bulk core rewrite"),
+        _issue(502, ["release/2026-10"], "2026-10 M4: Graduation cleanup"),
     ]
     assert cov.unclassified_release_issues(issues, epoch_issue=87) == [500, 501]
 
@@ -1229,7 +1315,7 @@ def test_fetch_milestones_follows_pagination_past_the_first_page(
     """A release milestone on page two still reaches the sum and holds it nonzero."""
     pages = {
         1: [{"title": f"m{i}", "open_issues": 0} for i in range(cov._PAGE_SIZE)],
-        2: [{"title": "2026-07 M9: late", "open_issues": 4}],
+        2: [{"title": "2026-10 M9: late", "open_issues": 4}],
     }
     requested: list[str] = []
 
@@ -1241,7 +1327,7 @@ def test_fetch_milestones_follows_pagination_past_the_first_page(
     monkeypatch.setattr(cov, "_gh", fake_gh)
     milestones = cov.fetch_milestones()
     assert len(milestones) == cov._PAGE_SIZE + 1
-    assert {"title": "2026-07 M9: late", "open_issues": 4} in milestones
+    assert {"title": "2026-10 M9: late", "open_issues": 4} in milestones
     assert len(requested) == 2
     assert not cov.release_milestone_status(milestones)[0]
 
@@ -1289,6 +1375,48 @@ def test_coverage_counting_excludes_non_passing_tests() -> None:
     }
 
 
+def test_an_xfailed_tracked_gap_claim_is_not_a_problem_and_not_coverage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tracked_op = "db_control:list_indexes"
+    monkeypatch.setattr(cov, "TRACKED_GAPS", {tracked_op: "awaiting a field"})
+    results = {
+        "tests": {
+            "t::gap": {
+                "ops": [tracked_op],
+                "outcome": "xfailed",
+                "tracked_gap": True,
+            },
+        }
+    }
+    assert cov.unverified_claimed_tests(results) == {}
+    assert cov.verified_ops(results) == set()
+    assert cov.firm_claims(results) == {}
+    assert tracked_op not in cov.untracked_gaps(results)
+
+
+def test_an_xfail_outside_the_tracked_gaps_is_still_a_problem() -> None:
+    results = {
+        "tests": {
+            "t::unmarked": {"ops": ["db_control:list_indexes"], "outcome": "xfailed"},
+            "t::untracked_op": {
+                "ops": ["db_control:describe_index"],
+                "outcome": "xfailed",
+                "tracked_gap": True,
+            },
+        }
+    }
+    assert cov.unverified_claimed_tests(results) == {
+        "t::unmarked": "xfailed",
+        "t::untracked_op": "xfailed",
+    }
+
+
+def test_a_tracked_gap_with_no_xfailed_test_is_reported() -> None:
+    results = {"tests": {"t::a": {"ops": ["db_control:list_indexes"], "outcome": "passed"}}}
+    assert set(cov.untracked_gaps(results)) == set(TRACKED_GAP_OPS)
+
+
 def test_api_op_rejects_unknown_operation() -> None:
     with pytest.raises(UnknownOperationError, match="not_a_real_op"):
         api_op("db_control:not_a_real_op")
@@ -1333,8 +1461,10 @@ def test_recorder_rejects_wrong_method() -> None:
 
 def test_recorder_rejects_wrong_or_missing_version() -> None:
     recorder = ClaimRecorder(["db_control:list_indexes"])
-    with pytest.raises(ConformanceError, match="expected '2026-07'"):
-        recorder.assert_api_version(_request("GET", "/indexes", version="2025-10"))
+    with pytest.raises(ConformanceError, match="expected '2026-10'"):
+        recorder.assert_api_version(
+            _request("GET", "/indexes", version="2025-10")
+        )  # api-version-literal: ok - stale on purpose
     with pytest.raises(ConformanceError, match="is None"):
         recorder.assert_api_version(_request("GET", "/indexes", version=None))
 
@@ -1342,7 +1472,7 @@ def test_recorder_rejects_wrong_or_missing_version() -> None:
 def test_recorder_grpc_request_and_metadata() -> None:
     recorder = ClaimRecorder(["db_data_grpc:Upsert"])
     recorder.assert_grpc_request("/VectorService/Upsert")
-    recorder.assert_api_version([("x-pinecone-api-version", "2026-07")])
+    recorder.assert_api_version([("x-pinecone-api-version", EXPECTED_API_VERSION)])
     with pytest.raises(ConformanceError, match="call used"):
         recorder.assert_grpc_request("/VectorService/Query")
     with pytest.raises(ConformanceError, match="use assert_request"):
@@ -1442,14 +1572,14 @@ def test_claim_fixture_enforcement_end_to_end(tmp_path: Path) -> None:
                 return httpx.Request(
                     method,
                     f"https://api.pinecone.io{path}",
-                    headers={"X-Pinecone-Api-Version": "2026-07"},
+                    headers={"X-Pinecone-Api-Version": "2026-10"},
                 )
 
 
             @api_op("db_data_grpc:Upsert")
             def test_satisfied(claim):
                 claim.assert_grpc_request("/VectorService/Upsert")
-                claim.assert_api_version([("x-pinecone-api-version", "2026-07")])
+                claim.assert_api_version([("x-pinecone-api-version", "2026-10")])
                 claim.assert_roundtrip(Probe, {"a": 1, "b": "x"}, optional_absent=["b"])
 
 
@@ -1488,7 +1618,7 @@ def test_report_mode_end_to_end() -> None:
     assert proc.returncode == 0, proc.stdout + proc.stderr
     http_covered, http_total = _overall(proc.stdout, "http")
     grpc_covered, grpc_total = _overall(proc.stdout, "grpc")
-    assert (http_total, grpc_total) == (102, 12)
+    assert (http_total, grpc_total) == (114, 17)
     assert 0 <= http_covered <= http_total
     assert 0 <= grpc_covered <= grpc_total
     assert f"deliberate omission: {EXEMPT_OP} — " in proc.stdout
@@ -1502,7 +1632,7 @@ def test_report_mode_end_to_end() -> None:
 
 # The #327 sweep for unit tests near the 5s ceiling turned this up as the only
 # genuinely CPU-bound one: two `scripts/api_coverage.py` subprocesses, each an
-# interpreter start plus a parse of every 2026-07 OAS. Measured 1.65s at 94% CPU,
+# interpreter start plus a parse of every 2026-10 OAS. Measured 1.65s at 94% CPU,
 # so unlike the eight wall-clock-bound tests #327 marked, it scales with runner
 # speed — the same profile as the grpc dataframe property test that amplified
 # >3.3x local->CI and blew the 5s default (#306). 3x margin is not enough on that
@@ -1523,7 +1653,7 @@ def test_gaps_mode_end_to_end() -> None:
     assert set(gaps) <= set(manifest_operations())
     assert "db_data_grpc:Upsert" not in gaps
     # The exempt operation stays listed — annotated, not hidden, so an
-    # unexplained 101/102 cannot be mistaken for a regression.
+    # unexplained gap cannot be mistaken for a regression.
     assert EXEMPT_OP in gaps
     annotated = next(line for line in lines if line.startswith(EXEMPT_OP))
     assert "deliberate omission" in annotated

@@ -6,6 +6,8 @@ Requires Python 3.10+.
 
 Upgrading from 9.x? `create` and `configure` moved from `spec=`/`dimension=` to `schema=`/`deployment=`; see the [v10 migration guide](https://sdk.pinecone.io/python/migration/v10-migration.html) for the field-by-field mapping.
 
+Upgrading from 10.x? See the [v11 migration guide](https://sdk.pinecone.io/python/migration/v11-migration.html) for what changes with API version 2026-10.
+
 ## Installation
 
 ```bash
@@ -51,7 +53,7 @@ results = index.documents.search(
     include_fields=["title"],
 )
 for doc in results.matches:
-    print(doc.id, doc.score)
+    print(doc.id, doc.score, doc.title)  # or doc["title"], doc.get("title")
 ```
 
 Upserts apply asynchronously, so a document may not be visible to the next search
@@ -87,7 +89,7 @@ async def main():
                 include_fields=["title"],
             )
             for doc in results.matches:
-                print(doc.id, doc.score)
+                print(doc.id, doc.score, doc.title)
 
 
 asyncio.run(main())

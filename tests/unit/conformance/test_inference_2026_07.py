@@ -97,11 +97,12 @@ MODEL_INFO: dict[str, Any] = {
     "vector_type": "dense",
     "default_dimension": 1024,
     "supported_dimensions": [256, 512, 1024],
-    "modality": "text",
+    "modalities": ["text"],
     "max_sequence_length": 512,
     "max_batch_size": 96,
     "provider_name": "NVIDIA",
     "supported_metrics": ["cosine", "euclidean", "dotproduct"],
+    "supported_on": ["standalone_inference", "integrated_index", "document_index"],
     "supported_parameters": [
         {
             "parameter": "input_type",
@@ -133,11 +134,12 @@ MODEL_INFO_OPTIONALS = [
     "vector_type",
     "default_dimension",
     "supported_dimensions",
-    "modality",
+    "modalities",
     "max_sequence_length",
     "max_batch_size",
     "provider_name",
     "supported_metrics",
+    "supported_on",
 ]
 
 MODEL_LIST: dict[str, Any] = {"models": [MODEL_INFO]}

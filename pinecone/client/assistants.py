@@ -13,19 +13,26 @@ import msgspec
 import msgspec.structs
 import orjson
 
+from pinecone._internal.adapters._decode import convert_response
 from pinecone._internal.adapters.assistants_adapter import AssistantsAdapter
 from pinecone._internal.constants import (
     ASSISTANT_API_VERSION,
     ASSISTANT_EVALUATION_BASE_URL,
     DEFAULT_BASE_URL,
 )
-from pinecone._internal.validation import require_str
+from pinecone._internal.validation import (
+    RequestTimeout,
+    require_non_empty,
+    require_str,
+    validate_request_timeout,
+)
 from pinecone.client._assistants_legacy import AssistantsLegacyNamespaceMixin
 from pinecone.errors.exceptions import (
     NotFoundError,
     PineconeError,
     PineconeTimeoutError,
     PineconeValueError,
+    ResponseParsingError,
 )
 from pinecone.models.assistant.chat import ChatCompletionResponse, ChatResponse
 from pinecone.models.assistant.context import ContextResponse
@@ -54,7 +61,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_VALID_REGIONS = ("us", "eu")
 _CREATE_POLL_INTERVAL_SECONDS = 0.5
 _DELETE_POLL_INTERVAL_SECONDS = 5
 _UPLOAD_POLL_INTERVAL_SECONDS = 5
@@ -66,10 +72,7 @@ _UPLOAD_POLL_INTERVAL_SECONDS = 5
 # dead connection. Both endpoints get the raised floor so they fail alike.
 _STREAM_TIMEOUT_FLOOR_SECONDS = 300.0
 
-# Checked client-side because the backend answers an unparseable filter with a
-# 400 that does not enumerate what it would have accepted.
-_VALID_OPERATION_TYPES = ("upload_file", "upsert_file", "update_file_metadata", "delete_file")
-_VALID_OPERATION_STATUSES = ("Processing", "Completed", "Failed")
+_OPERATION_DONE_STATUSES = ("Completed",)
 
 # Statuses that mean delete() will never see the 404 it polls for: the
 # server-side reconciler only rescues Create operations, so an assistant that
@@ -100,22 +103,16 @@ def _stream_upload_name(file_name: str | None) -> str:
     return file_name
 
 
-def _validate_choice(name: str, value: str, valid: tuple[str, ...]) -> str:
-    if value not in valid:
-        raise PineconeValueError(f"{name} must be one of {valid!r}, got {value!r}")
-    return value
-
-
-def _stream_timeout(config_timeout: float, override: float | None) -> float:
+def _stream_timeout(config_timeout: float, override: float | None) -> RequestTimeout:
     """Resolve the HTTP timeout for a streaming chat request.
 
-    An explicit per-call *override* is used verbatim, including values below the
+    An explicit per-call *override* is checked and used, including values below the
     floor. Otherwise *config_timeout* is raised to
     :data:`_STREAM_TIMEOUT_FLOOR_SECONDS` — raised only, never lowered, so a
     client configured with a longer timeout keeps it.
     """
     if override is not None:
-        return override
+        return validate_request_timeout(override)
     return max(config_timeout, _STREAM_TIMEOUT_FLOOR_SECONDS)
 
 
@@ -284,10 +281,11 @@ class Assistants(AssistantsLegacyNamespaceMixin):
     ) -> OperationModel:
         """Poll :meth:`describe_operation` until the operation is done.
 
-        Returns the terminal :class:`OperationModel`. Raises
-        :exc:`PineconeError` when the operation reports ``"Failed"``, quoting
-        the server's ``error_message`` verbatim, and
-        :exc:`PineconeTimeoutError` when *timeout* elapses first.
+        Returns the :class:`OperationModel` once it reports ``"Completed"``.
+        Raises :exc:`PineconeError` when the operation reports ``"Failed"``,
+        quoting the server's ``error_message`` verbatim, and
+        :exc:`PineconeTimeoutError` when *timeout* elapses first. Any other
+        status, including one this SDK does not know, keeps the wait going.
         """
         start = time.monotonic()
         while True:
@@ -295,9 +293,9 @@ class Assistants(AssistantsLegacyNamespaceMixin):
                 assistant_name=assistant_name, operation_id=operation_id
             )
 
-            if operation.status != "Processing":
-                if operation.status == "Failed":
-                    raise PineconeError(_operation_failure_message(action, file_id, operation))
+            if operation.status == "Failed":
+                raise PineconeError(_operation_failure_message(action, file_id, operation))
+            if operation.status in _OPERATION_DONE_STATUSES:
                 return operation
 
             if timeout is not None:
@@ -824,11 +822,11 @@ class Assistants(AssistantsLegacyNamespaceMixin):
 
         Args:
             assistant_name: Name of the assistant whose operations to list.
-            operation_type: Restrict the listing to one kind of operation. One
-                of ``"upload_file"``, ``"upsert_file"``,
-                ``"update_file_metadata"`` or ``"delete_file"``.
-            status: Restrict the listing to one status. One of
-                ``"Processing"``, ``"Completed"`` or ``"Failed"``
+            operation_type: Restrict the listing to one kind of operation.
+                Known values include ``"upload_file"``, ``"upsert_file"``,
+                ``"update_file_metadata"`` and ``"delete_file"``.
+            status: Restrict the listing to one status. Known values include
+                ``"Processing"``, ``"Completed"`` and ``"Failed"``
                 (case-sensitive).
             limit: Maximum number of operations to yield across all pages.
                 ``None`` (default) yields all of them.
@@ -839,9 +837,11 @@ class Assistants(AssistantsLegacyNamespaceMixin):
             ``for`` loops, ``.to_list()``, ``.pages()``, and ``limit``.
 
         Raises:
-            :exc:`PineconeTypeError`: If *assistant_name* is not a ``str``.
-            :exc:`PineconeValueError`: If *operation_type* or *status* is not
-                one of the values above.
+            :exc:`PineconeTypeError`: If *assistant_name*, *operation_type* or
+                *status* is not a ``str``.
+            :exc:`PineconeValueError`: If *operation_type* or *status* is
+                blank. A value this SDK does not list is sent as given, and the
+                server decides.
             :exc:`NotFoundError`: If the assistant does not exist.
 
         Examples:
@@ -895,11 +895,11 @@ class Assistants(AssistantsLegacyNamespaceMixin):
 
         Args:
             assistant_name: Name of the assistant whose operations to list.
-            operation_type: Restrict the listing to one kind of operation. One
-                of ``"upload_file"``, ``"upsert_file"``,
-                ``"update_file_metadata"`` or ``"delete_file"``.
-            status: Restrict the listing to one status. One of
-                ``"Processing"``, ``"Completed"`` or ``"Failed"``
+            operation_type: Restrict the listing to one kind of operation.
+                Known values include ``"upload_file"``, ``"upsert_file"``,
+                ``"update_file_metadata"`` and ``"delete_file"``.
+            status: Restrict the listing to one status. Known values include
+                ``"Processing"``, ``"Completed"`` and ``"Failed"``
                 (case-sensitive).
             page_size: Maximum number of operations in this page. Omit it to
                 let the server choose the page size.
@@ -911,9 +911,11 @@ class Assistants(AssistantsLegacyNamespaceMixin):
             optional ``next`` continuation token.
 
         Raises:
-            :exc:`PineconeTypeError`: If *assistant_name* is not a ``str``.
-            :exc:`PineconeValueError`: If *operation_type* or *status* is not
-                one of the values above.
+            :exc:`PineconeTypeError`: If *assistant_name*, *operation_type* or
+                *status* is not a ``str``.
+            :exc:`PineconeValueError`: If *operation_type* or *status* is
+                blank. A value this SDK does not list is sent as given, and the
+                server decides.
             :exc:`NotFoundError`: If the assistant does not exist.
 
         Examples:
@@ -941,11 +943,11 @@ class Assistants(AssistantsLegacyNamespaceMixin):
         """
         params: dict[str, str | int] = {}
         if operation_type is not None:
-            params["operation_type"] = _validate_choice(
-                "operation_type", operation_type, _VALID_OPERATION_TYPES
-            )
+            require_non_empty("operation_type", operation_type)
+            params["operation_type"] = operation_type
         if status is not None:
-            params["status"] = _validate_choice("status", status, _VALID_OPERATION_STATUSES)
+            require_non_empty("status", status)
+            params["status"] = status
         if page_size is not None:
             params["limit"] = page_size
         if pagination_token is not None:
@@ -987,8 +989,8 @@ class Assistants(AssistantsLegacyNamespaceMixin):
                 response, e.g. ``"Always cite the source document."``.
             metadata (dict[str, Any] | None): Optional metadata to attach to
                 the assistant, e.g. ``{"team": "docs"}``.
-            region (str): Region to deploy the assistant in, ``"us"`` or
-                ``"eu"``. Defaults to ``"us"``. Cannot be changed afterwards:
+            region (str): Region to deploy the assistant in, such as ``"us"``
+                or ``"eu"``. Defaults to ``"us"``. Cannot be changed afterwards:
                 an assistant in the wrong region has to be recreated.
             environment (str | None): Reserved for internal Pinecone use. Leave
                 it unset; the server rejects it for other projects.
@@ -1004,8 +1006,9 @@ class Assistants(AssistantsLegacyNamespaceMixin):
             :class:`AssistantModel` describing the created assistant.
 
         Raises:
-            :exc:`PineconeTypeError`: If *name* is not a ``str``.
-            :exc:`PineconeValueError`: If *region* is not ``"us"`` or ``"eu"``.
+            :exc:`PineconeTypeError`: If *name* or *region* is not a ``str``.
+            :exc:`PineconeValueError`: If *region* is blank. A region this SDK
+                does not list is sent as given, and the server decides.
             :exc:`PineconeError`: If the assistant fails to initialize or is
                 deleted while the call waits for it.
             :exc:`PineconeTimeoutError`: If the assistant does not become ready
@@ -1060,8 +1063,7 @@ class Assistants(AssistantsLegacyNamespaceMixin):
             )
         require_str("name", name)
 
-        if region not in _VALID_REGIONS:
-            raise PineconeValueError(f"region must be one of {_VALID_REGIONS!r}, got {region!r}")
+        require_non_empty("region", region)
 
         body: dict[str, Any] = {
             "name": name,
@@ -1898,8 +1900,8 @@ class Assistants(AssistantsLegacyNamespaceMixin):
                     break
                 chunk_data: dict[str, Any] = orjson.loads(line)
                 try:
-                    yield msgspec.convert(chunk_data, ChatStreamChunk)
-                except msgspec.ValidationError:
+                    yield convert_response(chunk_data, ChatStreamChunk)
+                except ResponseParsingError:
                     logger.debug("Skipping unknown chunk type: %s", chunk_data.get("type"))
 
     def _chat_completions_streaming(
@@ -1956,8 +1958,8 @@ class Assistants(AssistantsLegacyNamespaceMixin):
                     break
                 chunk_data: dict[str, Any] = orjson.loads(line)
                 try:
-                    yield msgspec.convert(chunk_data, ChatCompletionStreamChunk)
-                except msgspec.ValidationError:
+                    yield convert_response(chunk_data, ChatCompletionStreamChunk)
+                except ResponseParsingError:
                     logger.debug("Skipping unparseable completion chunk: %s", chunk_data)
 
     def evaluate_alignment(

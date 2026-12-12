@@ -9,7 +9,9 @@ import httpx
 import pytest
 
 from pinecone._internal.config import PineconeConfig, RetryConfig
+from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import (
+    NO_RETRY_AFTER_SEND,
     HTTPClient,
     _AsyncRetryTransport,
     _RetryTransport,
@@ -791,7 +793,7 @@ class TestHTTPClientRetryIntegration:
     def test_sync_client_retries_500_then_raises(self, mock_sleep: Any) -> None:
         """HTTPClient wraps transport with _RetryTransport; 500s are retried then raised."""
         config = PineconeConfig(api_key="test-key", host=BASE_URL)
-        client = HTTPClient(config, api_version="2025-10")
+        client = HTTPClient(config, api_version=CONTROL_PLANE_API_VERSION)
 
         # Replace the inner transport with our fake
         fake = _FakeTransport(
@@ -814,7 +816,7 @@ class TestHTTPClientRetryIntegration:
     @patch("pinecone._internal.http_client._retry_sleep")
     def test_sync_client_retries_then_succeeds(self, mock_sleep: Any) -> None:
         config = PineconeConfig(api_key="test-key", host=BASE_URL)
-        client = HTTPClient(config, api_version="2025-10")
+        client = HTTPClient(config, api_version=CONTROL_PLANE_API_VERSION)
 
         fake = _FakeTransport(
             [
@@ -830,4 +832,151 @@ class TestHTTPClientRetryIntegration:
 
         resp = client.get("/indexes")
         assert resp.status_code == 200
+        assert fake.call_count == 2
+
+
+# ---------------------------------------------------------------------------
+# NO_RETRY_AFTER_SEND: transport errors retried only before the request is sent
+# ---------------------------------------------------------------------------
+
+
+class _RaisingTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
+    def __init__(self, outcomes: list[httpx.TransportError | httpx.Response]) -> None:
+        self._outcomes = list(outcomes)
+        self.call_count = 0
+
+    def _next(self) -> httpx.Response:
+        outcome = self._outcomes[min(self.call_count, len(self._outcomes) - 1)]
+        self.call_count += 1
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        return self._next()
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        return self._next()
+
+
+def _flagged_request(flagged: bool) -> httpx.Request:
+    extensions = {NO_RETRY_AFTER_SEND: True} if flagged else {}
+    return httpx.Request("POST", "https://index.example/bulk/imports", extensions=extensions)
+
+
+_AFTER_SEND = [
+    httpx.ReadTimeout("timed out"),
+    httpx.WriteTimeout("timed out"),
+    httpx.ReadError("reset"),
+    httpx.WriteError("broken pipe"),
+    httpx.RemoteProtocolError("Server disconnected"),
+]
+_BEFORE_SEND = [
+    httpx.ConnectError("refused"),
+    httpx.ConnectTimeout("timed out"),
+    httpx.PoolTimeout("no connection"),
+]
+_CONFIG = RetryConfig(max_retries=3, backoff_factor=0.01, max_wait=0.01)
+
+
+class TestNoRetryAfterSend:
+    @pytest.mark.parametrize("exc", _AFTER_SEND, ids=lambda e: type(e).__name__)
+    def test_sync_flagged_request_not_retried_after_send(self, exc: httpx.TransportError) -> None:
+        fake = _RaisingTransport([exc])
+        transport = _RetryTransport(transport=fake, retry_config=_CONFIG)  # type: ignore[arg-type]
+        with pytest.raises(type(exc)):
+            transport.handle_request(_flagged_request(True))
+        assert fake.call_count == 1
+
+    @pytest.mark.parametrize("exc", _BEFORE_SEND, ids=lambda e: type(e).__name__)
+    def test_sync_flagged_request_retried_before_send(self, exc: httpx.TransportError) -> None:
+        fake = _RaisingTransport([exc, httpx.Response(200)])
+        transport = _RetryTransport(transport=fake, retry_config=_CONFIG)  # type: ignore[arg-type]
+        assert transport.handle_request(_flagged_request(True)).status_code == 200
+        assert fake.call_count == 2
+
+    @pytest.mark.parametrize("exc", _AFTER_SEND, ids=lambda e: type(e).__name__)
+    def test_sync_unflagged_request_still_retried(self, exc: httpx.TransportError) -> None:
+        fake = _RaisingTransport([exc, httpx.Response(200)])
+        transport = _RetryTransport(transport=fake, retry_config=_CONFIG)  # type: ignore[arg-type]
+        assert transport.handle_request(_flagged_request(False)).status_code == 200
+        assert fake.call_count == 2
+
+    @pytest.mark.parametrize("status", [429, 503])
+    def test_sync_flagged_request_retries_unprocessed_status(self, status: int) -> None:
+        fake = _RaisingTransport([httpx.Response(status), httpx.Response(200)])
+        transport = _RetryTransport(transport=fake, retry_config=_CONFIG)  # type: ignore[arg-type]
+        assert transport.handle_request(_flagged_request(True)).status_code == 200
+        assert fake.call_count == 2
+
+    @pytest.mark.parametrize("status", [408, 500, 502, 504])
+    def test_sync_flagged_request_returns_status_after_send(self, status: int) -> None:
+        fake = _RaisingTransport([httpx.Response(status), httpx.Response(200)])
+        transport = _RetryTransport(transport=fake, retry_config=_CONFIG)  # type: ignore[arg-type]
+        assert transport.handle_request(_flagged_request(True)).status_code == status
+        assert fake.call_count == 1
+
+    @pytest.mark.parametrize("status", [408, 500, 502, 504])
+    def test_sync_unflagged_request_still_retries_status(self, status: int) -> None:
+        fake = _RaisingTransport([httpx.Response(status), httpx.Response(200)])
+        transport = _RetryTransport(transport=fake, retry_config=_CONFIG)  # type: ignore[arg-type]
+        assert transport.handle_request(_flagged_request(False)).status_code == 200
+        assert fake.call_count == 2
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("exc", _AFTER_SEND, ids=lambda e: type(e).__name__)
+    async def test_async_flagged_request_not_retried_after_send(
+        self, exc: httpx.TransportError
+    ) -> None:
+        fake = _RaisingTransport([exc])
+        transport = _AsyncRetryTransport(transport=fake, retry_config=_CONFIG)  # type: ignore[arg-type]
+        with pytest.raises(type(exc)):
+            await transport.handle_async_request(_flagged_request(True))
+        assert fake.call_count == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("exc", _BEFORE_SEND, ids=lambda e: type(e).__name__)
+    async def test_async_flagged_request_retried_before_send(
+        self, exc: httpx.TransportError
+    ) -> None:
+        fake = _RaisingTransport([exc, httpx.Response(200)])
+        transport = _AsyncRetryTransport(transport=fake, retry_config=_CONFIG)  # type: ignore[arg-type]
+        response = await transport.handle_async_request(_flagged_request(True))
+        assert response.status_code == 200
+        assert fake.call_count == 2
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("exc", _AFTER_SEND, ids=lambda e: type(e).__name__)
+    async def test_async_unflagged_request_still_retried(self, exc: httpx.TransportError) -> None:
+        fake = _RaisingTransport([exc, httpx.Response(200)])
+        transport = _AsyncRetryTransport(transport=fake, retry_config=_CONFIG)  # type: ignore[arg-type]
+        response = await transport.handle_async_request(_flagged_request(False))
+        assert response.status_code == 200
+        assert fake.call_count == 2
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("status", [429, 503])
+    async def test_async_flagged_request_retries_unprocessed_status(self, status: int) -> None:
+        fake = _RaisingTransport([httpx.Response(status), httpx.Response(200)])
+        transport = _AsyncRetryTransport(transport=fake, retry_config=_CONFIG)  # type: ignore[arg-type]
+        response = await transport.handle_async_request(_flagged_request(True))
+        assert response.status_code == 200
+        assert fake.call_count == 2
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("status", [408, 500, 502, 504])
+    async def test_async_flagged_request_returns_status_after_send(self, status: int) -> None:
+        fake = _RaisingTransport([httpx.Response(status), httpx.Response(200)])
+        transport = _AsyncRetryTransport(transport=fake, retry_config=_CONFIG)  # type: ignore[arg-type]
+        response = await transport.handle_async_request(_flagged_request(True))
+        assert response.status_code == status
+        assert fake.call_count == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("status", [408, 500, 502, 504])
+    async def test_async_unflagged_request_still_retries_status(self, status: int) -> None:
+        fake = _RaisingTransport([httpx.Response(status), httpx.Response(200)])
+        transport = _AsyncRetryTransport(transport=fake, retry_config=_CONFIG)  # type: ignore[arg-type]
+        response = await transport.handle_async_request(_flagged_request(False))
+        assert response.status_code == 200
         assert fake.call_count == 2

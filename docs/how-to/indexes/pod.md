@@ -5,7 +5,8 @@ the index's throughput, latency, and storage capacity. They predate serverless i
 reach for a [serverless index](serverless.md) unless you have a reason not to.
 
 ```{important}
-API version `2026-07`, the version this SDK targets, does not create pod-based indexes. The
+API version `2026-10`, the version this SDK targets, does not create pod-based
+indexes (no version since `2026-07` does). The
 server rejects a {meth}`~pinecone.client.indexes.Indexes.create` call that carries a pod
 deployment (`deployment={"deployment_type": "pod", ...}` or the deprecated
 `spec=PodSpec(...)`) with a 400 {exc}`~pinecone.errors.exceptions.ApiError`.

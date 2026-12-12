@@ -83,7 +83,8 @@ response = index.documents.update(
 print(response.matched_records)
 ```
 
-A patch naming an ID that does not exist does nothing. To remove a field, list it in
+A patch naming an ID that does not exist does nothing, but an update in a namespace that
+has never been written raises `NotFoundError`. To remove a field, list it in
 `_remove_fields` or `remove_fields`; setting it to `None` fails with a `400`. Changing the
 text of an `embed` or `sparse_embed` field has Pinecone embed the new text, and
 `response.usage` reports the tokens embedded.
@@ -91,9 +92,12 @@ text of an `embed` or `sparse_embed` field has Pinecone embed the new text, and
 ## Delete documents
 
 {meth}`~pinecone.client.documents.Documents.delete` takes exactly one of `ids`, `filter`, or
-`delete_all=True`. Deleting an ID that does not exist is not an error.
+`delete_all=True`. Deleting an ID that does not exist is not an error, but deleting from
+a namespace that has never been written raises `NotFoundError`.
 
 ```python
+from pinecone import NotFoundError
+
 index.documents.delete(namespace="articles-en", ids=["article-101"])
 
 response = index.documents.delete(
@@ -102,7 +106,10 @@ response = index.documents.delete(
 )
 print(response.matched_records)
 
-index.documents.delete(namespace="drafts", delete_all=True)
+try:
+    index.documents.delete(namespace="drafts", delete_all=True)
+except NotFoundError:
+    pass
 ```
 
 The filters of `update` and `delete` reject the text-match operators (`$match_phrase`,

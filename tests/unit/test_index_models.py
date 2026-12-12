@@ -733,8 +733,7 @@ class TestLegacyEmbedProperty:
         model = msgspec.convert(make_index_response(schema=_SEMANTIC_SCHEMA), IndexModel)
         assert model.embed.field_map == {"text": "chunk_text"}  # type: ignore[union-attr]
 
-    def test_dimension_and_vector_type_are_none(self) -> None:
-        """A 2026-07 semantic_text field reports neither, so neither is guessed."""
+    def test_dimension_and_vector_type_are_none_without_a_reported_width(self) -> None:
         model = msgspec.convert(make_index_response(schema=_SEMANTIC_SCHEMA), IndexModel)
         assert model.embed.dimension is None  # type: ignore[union-attr]
         assert model.embed.vector_type is None  # type: ignore[union-attr]

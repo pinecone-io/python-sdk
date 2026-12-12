@@ -37,6 +37,44 @@ def test_includes_body_content_when_no_known_key() -> None:
     assert "INVALID_ARGUMENT" in str(exc_info.value)
 
 
+def test_string_status_names_the_code_over_numeric_http_code() -> None:
+    with pytest.raises(ApiError) as exc_info:
+        _raise_for_status(_resp(400, b'{"code": 400, "status": "INVALID_ARGUMENT"}'))
+    assert exc_info.value.code == "INVALID_ARGUMENT"
+
+
+def test_string_status_alone_is_not_a_code() -> None:
+    with pytest.raises(ApiError) as exc_info:
+        _raise_for_status(_resp(400, b'{"status": "error", "message": "m"}'))
+    assert exc_info.value.code is None
+
+
+def test_defined_grpc_code_wins_over_string_status() -> None:
+    with pytest.raises(ApiError) as exc_info:
+        _raise_for_status(_resp(400, b'{"code": 3, "status": "FOO"}'))
+    assert exc_info.value.code == "INVALID_ARGUMENT"
+
+
+def test_defined_unknown_grpc_code_wins_over_string_status() -> None:
+    with pytest.raises(ApiError) as exc_info:
+        _raise_for_status(_resp(400, b'{"code": 2, "status": "FOO"}'))
+    assert exc_info.value.code == "UNKNOWN"
+
+
+def test_string_unknown_code_wins_over_string_status() -> None:
+    with pytest.raises(ApiError) as exc_info:
+        _raise_for_status(_resp(409, b'{"code": "UNKNOWN", "status": "ALREADY_EXISTS"}'))
+    assert exc_info.value.code == "UNKNOWN"
+
+
+def test_string_code_names_the_code_over_string_status() -> None:
+    with pytest.raises(ApiError) as exc_info:
+        _raise_for_status(
+            _resp(409, b'{"code": "NAME_IN_USE", "status": "ALREADY_EXISTS", "message": "taken"}')
+        )
+    assert exc_info.value.code == "NAME_IN_USE"
+
+
 def test_includes_plain_text_body_when_not_json() -> None:
     with pytest.raises(ApiError) as exc_info:
         _raise_for_status(_resp(400, b"Invalid query syntax near '('", ct="text/plain"))

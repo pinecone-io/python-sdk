@@ -7,6 +7,30 @@ from msgspec import Struct
 from pinecone.models._mixin import StructDictMixin
 
 
+class ImportValidationResult(StructDictMixin, Struct, kw_only=True, rename="camel"):
+    """How many records passed and failed the validation run over an import's data.
+
+    The server validates the data before writing it and reports the tally on
+    :attr:`ImportModel.validation_result` once that run has happened.
+
+    Attributes:
+        import_successes: Records that passed validation, or ``None`` when the server
+            did not report a count.
+        import_errors: Records that failed validation, or ``None`` when the server did
+            not report a count.
+
+    Examples:
+        .. code-block:: python
+
+            operation = idx.describe_import(id=import_id)
+            if operation.validation_result is not None:
+                print(operation.validation_result.import_errors)
+    """
+
+    import_successes: int | None = None
+    import_errors: int | None = None
+
+
 class ImportModel(StructDictMixin, Struct, kw_only=True, rename="camel"):
     """The current state of one bulk import, as ``describe_import`` reports it.
 
@@ -31,6 +55,8 @@ class ImportModel(StructDictMixin, Struct, kw_only=True, rename="camel"):
             figure. A ``Failed`` import can leave this above zero, so a failure does not
             imply nothing was written.
         error: Why the import failed, or ``None``. Populated only for ``Failed``.
+        validation_result: The :class:`ImportValidationResult` tally of records that
+            passed and failed validation, or ``None`` until validation has run.
 
     Examples:
         .. code-block:: python
@@ -53,6 +79,7 @@ class ImportModel(StructDictMixin, Struct, kw_only=True, rename="camel"):
     percent_complete: float | None = None
     records_imported: int | None = None
     error: str | None = None
+    validation_result: ImportValidationResult | None = None
 
 
 class StartImportResponse(StructDictMixin, Struct, kw_only=True):

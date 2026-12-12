@@ -21,8 +21,8 @@ Out of the box, no configuration needed:
 |------|------------------|
 | Max retries (after initial attempt) | 3 for REST (4 total attempts), 5 for gRPC (6 total attempts) |
 | HTTP methods retried | All of them: GET, HEAD, POST, PUT, PATCH, DELETE |
-| Retryable HTTP status codes | 408, 429, 500, 502, 503, 504 |
-| Retried transport failures | Any `httpx.TransportError`: connect, read, write, and pool timeouts, and connection resets |
+| Retryable HTTP status codes | 408, 429, 500, 502, 503, 504. `start_import` excepted (see [Writes are retried too](#writes-are-retried-too)) |
+| Retried transport failures | Any `httpx.TransportError`: connect, read, write, and pool timeouts, and connection resets. `start_import` excepted (see [Writes are retried too](#writes-are-retried-too)) |
 | Retryable gRPC status codes | UNAVAILABLE, RESOURCE\_EXHAUSTED, ABORTED. DEADLINE\_EXCEEDED is **not** retried |
 | Backoff algorithm | Decorrelated jitter: random walk floored at `backoff_factor` and capped at `max_wait` |
 | `Retry-After` header | Honored when it parses as a number of seconds, capped at `max_wait`, plus a random smear. The HTTP-date form is not parsed |
@@ -34,9 +34,14 @@ requests reach the network, and `max_retries=0` means exactly one.
 
 ### Writes are retried too
 
-The SDK retries every method, including POST, because Pinecone's data-plane writes are
-idempotent at the server: upsert overwrites by ID, and delete-by-ID and update-by-ID converge
-on the same state however many times they land.
+The SDK retries every method, including POST, because most of Pinecone's data-plane writes
+are idempotent at the server: upsert overwrites by ID, and delete-by-ID and update-by-ID
+converge on the same state however many times they land.
+
+`start_import` is the exception. The server creates a new import job for every request it
+accepts and does not de-duplicate them, so `start_import` does not automatically retry a
+request that may already have reached the server. Check `list_imports()` before you call
+`start_import` again after it raises.
 
 A retryable failure never tells you the write did *not* land: a response can be lost after
 the server applied it. That is harmless for a data-plane write, but control-plane deletes are
@@ -53,7 +58,7 @@ request those clients make:
 | Requests | Governed by |
 |----------|-------------|
 | Control plane (`pc.indexes`, `pc.collections`, `pc.backups`, `pc.inference`, `pc.assistants`) | The `retry_config` you passed to `Pinecone()` / `AsyncPinecone()` |
-| gRPC data plane (`pc.index(grpc=True)`, `GrpcIndex`) | The same `retry_config`, but only when you set it explicitly. See [Transport differences](#transport-differences) |
+| gRPC data plane (`pc.index(grpc=True)`, `GrpcIndex`) | The same `retry_config`, but only when you set it explicitly. Covers every method on the handle, including [the ones that go over REST](#the-rest-backed-grpcindex-methods). See [Transport differences](#transport-differences) |
 | REST data plane (`Index`, `AsyncIndex`, including everything from `pc.index()`) | Built-in defaults only. `retry_config` is not forwarded, and neither class accepts one |
 
 So this reduces the control plane to a single attempt and leaves the upsert at four:
@@ -102,13 +107,22 @@ pc = Pinecone(
 | `max_wait` | `float` | `60.0` | Maximum delay cap in seconds. Also caps how long a server's `Retry-After` can hold a request. |
 | `retryable_status_codes` | `frozenset[int]` | `{408, 429, 500, 502, 503, 504}` | HTTP status codes that trigger a retry. The SDK retries on these codes and raises on all others. |
 
+`RetryConfig` checks these when you build it. A `max_retries` that isn't an integer, a
+`backoff_factor` or `max_wait` that isn't a real number, a status code that isn't an
+integer, or a `bool` in any of them raises `PineconeTypeError`. A negative `max_retries`, a
+negative, NaN or infinite `backoff_factor` or `max_wait`, or a status code outside 100-599
+raises `PineconeValueError`. Other integer and real types, such as NumPy scalars, are
+accepted and stored as `int` and `float`. `retryable_status_codes` can be any collection of
+integers, and is kept as a `frozenset`.
+
 Those four are the whole configurable surface. `RetryConfig` carries a fifth field,
 `on_throttle`, which is how the SDK wires its own adaptive-concurrency callback: the client
 overwrites whatever you pass there, so it is not a hook you can use.
 
 Transport-level failures are retried regardless of `retryable_status_codes`, which only classifies
 responses that arrived. A connection reset or a read timeout never produces a status code, and the
-retry loop treats every `httpx.TransportError` as retryable.
+retry loop treats every `httpx.TransportError` as retryable, except on `start_import` (see
+[Writes are retried too](#writes-are-retried-too)).
 
 There is no method filter to configure, and no way to add one. See
 [Writes are retried too](#writes-are-retried-too).
@@ -128,7 +142,10 @@ error. Data-plane REST calls keep their four attempts.
 
 ### Handling rate limits without retrying
 
-By default, 429 responses are retried automatically. To receive `RateLimitError` immediately from
+By default, 429 responses are retried automatically. The exception is a 429 whose `reason` is
+`MONTHLY_LIMIT_EXCEEDED`: a spent monthly quota does not clear until it resets, so the SDK raises
+`RateLimitError` for it at once, on every client and transport. Only a response that names that
+reason counts: a 429 whose body names no reason, or can't be read, is retried like any other. To receive `RateLimitError` immediately from
 control-plane calls instead, exclude 429 from the retryable set:
 
 ```python
@@ -344,7 +361,7 @@ REST and gRPC share the same retry shape. The differences are in the defaults, i
 | Default `max_retries` | 3 (4 total attempts) | 3 (4 total attempts) | 5 (6 total attempts) |
 | Default `backoff_factor` | 0.25 | 0.25 | 0.1 |
 | Configured via | `retry_config` passed to `Pinecone()` | Not configurable | `retry_config` on `Pinecone()` when set explicitly, or passed directly to `GrpcIndex()` |
-| Retryable codes | `{408, 429, 500, 502, 503, 504}` | Same, fixed | UNAVAILABLE, RESOURCE\_EXHAUSTED, ABORTED (fixed); `retryable_status_codes` is ignored |
+| Retryable codes | `{408, 429, 500, 502, 503, 504}` | Same, fixed | UNAVAILABLE, RESOURCE\_EXHAUSTED, ABORTED (fixed); `retryable_status_codes` is ignored on the channel, honored on [the REST-backed methods](#the-rest-backed-grpcindex-methods) |
 | Jitter algorithm | Decorrelated jitter (Python) | Decorrelated jitter (Python) | Decorrelated jitter (Rust) |
 | Server hint honored | `Retry-After` | `Retry-After` | `grpc-retry-pushback-ms`, then `retry-after` |
 | Async support | Yes (`AsyncPinecone`) | Yes (`AsyncIndex`) | No (gRPC transport is sync-only) |
@@ -370,6 +387,45 @@ Three gRPC behaviors have no REST counterpart:
 
 The set of retryable gRPC codes is fixed from Python. `RetryConfig.retryable_status_codes`
 carries HTTP status codes and is not translated onto this transport.
+
+### The REST-backed `GrpcIndex` methods
+
+The gRPC API has no records or import operations, so seven methods on `GrpcIndex` reach the
+data plane over REST instead: `upsert_records`, `search` (and its `search_records` alias),
+`start_import`, `describe_import`, `cancel_import`, `list_imports`, and
+`list_imports_paginated`.
+
+Explicit `max_retries`, `backoff_factor`, and `max_wait` settings apply to both transports,
+whether passed to `GrpcIndex` or its parent `Pinecone`. `retryable_status_codes` applies only
+to REST because the gRPC channel uses gRPC status codes.
+
+These methods retry like any REST call, connection errors and timeouts included, so
+`max_retries` multiplies the per-call `timeout` here. A gRPC call whose deadline expires is
+not retried. `start_import` is not idempotent, so it does not automatically retry a
+request that may already have reached the server; see [Writes are retried too](#writes-are-retried-too).
+
+Omission or `None` preserves the shipped defaults: REST allows four total attempts with a
+0.25s backoff floor, while gRPC allows six with a 0.1s floor. An explicit `RetryConfig()`
+uses its declared values on both transports.
+
+Throttle callback delivery is unchanged. REST reports to its existing bulk admission gate;
+it does not invoke the gRPC callback or newly notify the parent's adaptive limiter.
+The gRPC callback retains its existing precedence and delivery.
+
+For example:
+
+```python
+from pinecone import Pinecone, RetryConfig
+
+pc = Pinecone(retry_config=RetryConfig(max_retries=20))
+idx = pc.index(name="product-search", grpc=True)
+
+idx.upsert(vectors=[{"id": "doc-1", "values": [0.1, 0.2]}])  # up to 21 attempts, over gRPC
+idx.search(namespace="reviews", top_k=3, inputs={"text": "hi"})  # up to 21, over REST, timeouts included
+```
+
+Both are ceilings rather than counts, and they are bounded differently: the REST call draws
+on the [process-global retry budget](#retry-budget), the gRPC call on its channel's own.
 
 ---
 

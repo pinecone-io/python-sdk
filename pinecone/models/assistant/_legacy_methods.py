@@ -20,6 +20,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import IO, TYPE_CHECKING, Any, ClassVar
 
+from pinecone.errors.exceptions import PineconeRuntimeError, PineconeTypeError
+
 if TYPE_CHECKING:
     from pinecone.client.assistants import Assistants
     from pinecone.models.assistant.chat import ChatCompletionResponse, ChatResponse
@@ -44,7 +46,7 @@ class AssistantModelLegacyMethodsMixin:
     :meth:`Assistants.list`.
 
     Sync only: a model obtained from ``AsyncAssistants`` raises
-    :exc:`TypeError` here.
+    :exc:`PineconeTypeError` here.
 
     .. deprecated:: 9.0.0
         Call the :class:`Assistants` namespace method directly, passing
@@ -58,8 +60,8 @@ class AssistantModelLegacyMethodsMixin:
         """Return the owning sync :class:`Assistants` namespace.
 
         Raises:
-            RuntimeError: If the model has no client reference at all.
-            TypeError: If the back-reference is an :class:`AsyncAssistants`
+            PineconeRuntimeError: If the model has no client reference at all.
+            PineconeTypeError: If the back-reference is an :class:`AsyncAssistants`
                 instance — legacy shims are sync-only; async callers must use
                 the namespace method directly (e.g. ``await pc.assistants.chat(
                 assistant_name=model.name, ...)``).
@@ -68,7 +70,7 @@ class AssistantModelLegacyMethodsMixin:
         # AsyncAssistants is imported lazily to avoid a circular import at module level.
         ref: Assistants | None = getattr(self, "_assistants", None)
         if ref is None:
-            raise RuntimeError(
+            raise PineconeRuntimeError(
                 "This AssistantModel has no client reference, so legacy "
                 "methods cannot delegate. Use pc.assistants.<method>(...) "
                 "directly, or obtain the model via "
@@ -77,7 +79,7 @@ class AssistantModelLegacyMethodsMixin:
         from pinecone.async_client.assistants import AsyncAssistants
 
         if isinstance(ref, AsyncAssistants):
-            raise TypeError(
+            raise PineconeTypeError(
                 "Legacy assistant methods on AssistantModel are sync-only "
                 "and cannot be used on a model retrieved from AsyncAssistants. "
                 "Use the async namespace directly: "

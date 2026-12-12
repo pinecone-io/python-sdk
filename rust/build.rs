@@ -10,7 +10,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // stale vendored proto.
         .file_descriptor_set_path(out_dir.join("db_data_descriptor.bin"))
         .compile_protos(
-            &[proto_root.join("db_data_2026-07.proto")],
+            &[proto_root.join("db_data_2026-10.proto")],
             &[&proto_root, &google_include],
         )?;
 

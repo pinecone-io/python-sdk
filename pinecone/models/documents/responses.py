@@ -42,10 +42,13 @@ class DocumentSearchUsage(Struct, kw_only=True, gc=False):
         embed_total_tokens: Tokens Pinecone embedded for the query text of an
             ``embed`` or ``sparse_embed`` clause, or ``None`` when the search embedded no
             text or the server did not report it.
+        egress_bytes: Billed egress for this response, in bytes, measured on the encoded
+            response payload, or ``None`` when the server does not report it.
     """
 
     read_units: int
     embed_total_tokens: int | None = None
+    egress_bytes: int | None = None
 
 
 class DocumentFetchUsage(Struct, kw_only=True, gc=False):
@@ -53,9 +56,12 @@ class DocumentFetchUsage(Struct, kw_only=True, gc=False):
 
     Attributes:
         read_units: Read units this call consumed.
+        egress_bytes: Billed egress for this response, in bytes, measured on the encoded
+            response payload, or ``None`` when the server does not report it.
     """
 
     read_units: int
+    egress_bytes: int | None = None
 
 
 class DocumentListUsage(Struct, kw_only=True, gc=False):
@@ -63,9 +69,12 @@ class DocumentListUsage(Struct, kw_only=True, gc=False):
 
     Attributes:
         read_units: Read units this call consumed.
+        egress_bytes: Billed egress for this response, in bytes, measured on the encoded
+            response payload, or ``None`` when the server does not report it.
     """
 
     read_units: int
+    egress_bytes: int | None = None
 
 
 class DocumentUpsertUsage(Struct, kw_only=True, gc=False):
@@ -277,6 +286,7 @@ class SearchDocumentsResponse:
                 DocumentSearchUsage(
                     read_units=raw_usage["read_units"],
                     embed_total_tokens=raw_usage.get("embed_total_tokens"),
+                    egress_bytes=raw_usage.get("egress_bytes"),
                 )
                 if raw_usage is not None
                 else None
@@ -298,6 +308,8 @@ class SearchDocumentsResponse:
             usage: dict[str, Any] = {"read_units": self.usage.read_units}
             if self.usage.embed_total_tokens is not None:
                 usage["embed_total_tokens"] = self.usage.embed_total_tokens
+            if self.usage.egress_bytes is not None:
+                usage["egress_bytes"] = self.usage.egress_bytes
             result["usage"] = usage
         return result
 
@@ -401,7 +413,10 @@ class FetchDocumentsResponse:
             documents={doc_id: Document(doc) for doc_id, doc in data.get("documents", {}).items()},
             namespace=data.get("namespace", ""),
             usage=(
-                DocumentFetchUsage(read_units=raw_usage["read_units"])
+                DocumentFetchUsage(
+                    read_units=raw_usage["read_units"],
+                    egress_bytes=raw_usage.get("egress_bytes"),
+                )
                 if raw_usage is not None
                 else None
             ),
@@ -422,7 +437,10 @@ class FetchDocumentsResponse:
             "namespace": self.namespace,
         }
         if self.usage is not None:
-            result["usage"] = {"read_units": self.usage.read_units}
+            usage: dict[str, Any] = {"read_units": self.usage.read_units}
+            if self.usage.egress_bytes is not None:
+                usage["egress_bytes"] = self.usage.egress_bytes
+            result["usage"] = usage
         if self.pagination is not None:
             result["pagination"] = {"next": self.pagination.next}
         return result

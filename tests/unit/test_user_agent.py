@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pinecone import __version__
 from pinecone._internal.config import PineconeConfig
+from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import _build_headers
 from pinecone._internal.user_agent import build_user_agent
 
@@ -68,17 +69,17 @@ class TestBuildHeadersUserAgent:
 
     def test_default_user_agent(self) -> None:
         config = PineconeConfig(api_key="test-key")
-        headers = _build_headers(config, "2025-10")
+        headers = _build_headers(config, CONTROL_PLANE_API_VERSION)
         assert headers["User-Agent"] == f"python-client-{__version__}"
 
     def test_user_agent_with_source_tag(self) -> None:
         config = PineconeConfig(api_key="test-key", source_tag="my_tag")
-        headers = _build_headers(config, "2025-10")
+        headers = _build_headers(config, CONTROL_PLANE_API_VERSION)
         assert headers["User-Agent"] == f"python-client-{__version__} source_tag=my_tag"
 
     def test_user_agent_no_source_tag_suffix_when_empty(self) -> None:
         config = PineconeConfig(api_key="test-key", source_tag="")
-        headers = _build_headers(config, "2025-10")
+        headers = _build_headers(config, CONTROL_PLANE_API_VERSION)
         assert headers["User-Agent"] == f"python-client-{__version__}"
         assert "source_tag" not in headers["User-Agent"]
 
@@ -91,12 +92,12 @@ class TestBuildHeadersUserAgent:
             host="https://test.pinecone.io",
             source_tag="test_tag",
         )
-        client = HTTPClient(config, "2025-10")
+        client = HTTPClient(config, CONTROL_PLANE_API_VERSION)
         expected_ua = f"python-client-{__version__} source_tag=test_tag"
         assert client._headers["User-Agent"] == expected_ua
         client.close()
 
     def test_api_version_header_present(self) -> None:
         config = PineconeConfig(api_key="test-key")
-        headers = _build_headers(config, "2025-10")
-        assert headers["X-Pinecone-Api-Version"] == "2025-10"
+        headers = _build_headers(config, CONTROL_PLANE_API_VERSION)
+        assert headers["X-Pinecone-Api-Version"] == CONTROL_PLANE_API_VERSION

@@ -59,7 +59,18 @@ SCHEDULE: dict[str, Any] = {
 
 SCHEDULE_OPTIONALS = ["next_scheduled_run"]
 
-SCHEDULE_LIST: dict[str, Any] = {"data": [SCHEDULE], "pagination": {"next": "page-2"}}
+INCOMPATIBLE_SCHEDULE: dict[str, Any] = {
+    "schedule_id": "sched-conformance-2027",
+    "minimum_api_version": "2027-04",
+    "preview_api_version": None,
+    "message": "Backup schedule 'sched-conformance-2027' uses features that 2026-10 can't represent.",
+}
+
+SCHEDULE_LIST: dict[str, Any] = {
+    "data": [SCHEDULE],
+    "pagination": {"next": "page-2"},
+    "incompatible_data": [INCOMPATIBLE_SCHEDULE],
+}
 
 HISTORY_ITEM: dict[str, Any] = {
     "backup_id": "bkp-conformance-123",
@@ -75,7 +86,18 @@ HISTORY_ITEM: dict[str, Any] = {
     "created_at": "2026-07-16T09:00:00Z",
 }
 
-HISTORY_LIST: dict[str, Any] = {"data": [HISTORY_ITEM], "pagination": {"next": "page-2"}}
+INCOMPATIBLE_BACKUP: dict[str, Any] = {
+    "backup_id": "bkp-conformance-2027",
+    "minimum_api_version": None,
+    "preview_api_version": "2027-07.alpha",
+    "message": "Backup 'bkp-conformance-2027' uses features that 2026-10 can't represent.",
+}
+
+HISTORY_LIST: dict[str, Any] = {
+    "data": [HISTORY_ITEM],
+    "pagination": {"next": "page-2"},
+    "incompatible_data": [INCOMPATIBLE_BACKUP],
+}
 
 
 @pytest.fixture
@@ -205,7 +227,9 @@ def test_list_backup_schedules(claim: Any, pc: Pinecone, respx_mock: respx.MockR
     route = respx_mock.get(f"{BASE_URL}/indexes/{INDEX_NAME}/backup-schedules").mock(
         return_value=httpx.Response(200, json=SCHEDULE_LIST)
     )
-    assert pc.backup_schedules.list(index_name=INDEX_NAME)[0].schedule_id == SCHEDULE_ID
+    result = pc.backup_schedules.list(index_name=INDEX_NAME)
+    assert result[0].schedule_id == SCHEDULE_ID
+    assert [s.to_dict() for s in result.incompatible] == [INCOMPATIBLE_SCHEDULE]
     _conforms(claim, route, _BackupScheduleListEnvelope, SCHEDULE_LIST, ["pagination"])
 
 
@@ -218,6 +242,7 @@ async def test_async_list_backup_schedules(
     )
     result = await async_pc.backup_schedules.list(index_name=INDEX_NAME)
     assert result[0].schedule_id == SCHEDULE_ID
+    assert [s.to_dict() for s in result.incompatible] == [INCOMPATIBLE_SCHEDULE]
     _conforms(claim, route, _BackupScheduleListEnvelope, SCHEDULE_LIST, ["pagination"])
 
 
@@ -230,6 +255,7 @@ def test_list_backup_schedule_history(
     )
     result = pc.backup_schedules.history(schedule_id=SCHEDULE_ID)
     assert result[0].backup_id == "bkp-conformance-123"
+    assert [b.to_dict() for b in result.incompatible] == [INCOMPATIBLE_BACKUP]
     _conforms(claim, route, _BackupScheduleHistoryEnvelope, HISTORY_LIST, ["pagination"])
 
 
@@ -242,4 +268,5 @@ async def test_async_list_backup_schedule_history(
     )
     result = await async_pc.backup_schedules.history(schedule_id=SCHEDULE_ID)
     assert result[0].backup_id == "bkp-conformance-123"
+    assert [b.to_dict() for b in result.incompatible] == [INCOMPATIBLE_BACKUP]
     _conforms(claim, route, _BackupScheduleHistoryEnvelope, HISTORY_LIST, ["pagination"])

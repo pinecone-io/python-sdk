@@ -32,6 +32,8 @@ import enum
 from collections import deque
 from typing import Any
 
+from pinecone.errors.exceptions import PineconeRuntimeError, PineconeValueError
+
 GATE_CEILING = 64
 STALL_CONSECUTIVE_FAILURES = 4
 """Failed settles at the floor before the gate reports stalled.
@@ -99,7 +101,7 @@ class GateCore:
 
     def __init__(self, initial_limit: int = GATE_CEILING) -> None:
         if not 1 <= initial_limit <= GATE_CEILING:
-            raise ValueError(f"initial_limit must be in [1, {GATE_CEILING}]")
+            raise PineconeValueError(f"initial_limit must be in [1, {GATE_CEILING}]")
         self._limit = initial_limit
         self._inflight = 0
         self._waiters: deque[Waiter] = deque()
@@ -180,7 +182,7 @@ class GateCore:
         """A granted slot settled (any outcome). Frees capacity, advances the
         decrease epoch, and grants to queued waiters in FIFO order."""
         if self._inflight <= 0:
-            raise AssertionError("release without a matching grant")
+            raise PineconeRuntimeError("release without a matching grant")
         self._inflight -= 1
         if self._epoch_settles_remaining > 0:
             self._epoch_settles_remaining -= 1

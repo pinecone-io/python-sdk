@@ -8,6 +8,7 @@ from pinecone.models.inference.embed import (
     EmbeddingsList,
     EmbedUsage,
     SparseEmbedding,
+    UnknownEmbedding,
 )
 from pinecone.models.inference.model_list import ModelInfoList
 from pinecone.models.inference.models import ModelInfo, ModelInfoSupportedParameter
@@ -25,4 +26,5 @@ __all__ = [
     "RerankResult",
     "RerankUsage",
     "SparseEmbedding",
+    "UnknownEmbedding",
 ]

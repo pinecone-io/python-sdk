@@ -14,9 +14,14 @@ from pinecone._internal.constants import ADMIN_API_VERSION
 from pinecone._internal.http_client import HTTPClient
 from pinecone.admin.projects import Projects
 from pinecone.errors.exceptions import (
+    ApiError,
+    ForbiddenError,
     NotFoundError,
+    PineconeConnectionError,
     PineconeError,
     PineconeValueError,
+    ServiceError,
+    UnauthorizedError,
     ValidationError,
 )
 from pinecone.models.admin.project import ProjectList, ProjectModel
@@ -413,6 +418,42 @@ def test_exists_by_name_multiple_matches_returns_true(projects: Projects) -> Non
     )
 
     assert projects.exists(name="dup") is True
+
+
+@pytest.mark.parametrize(
+    ("status", "cls"),
+    [(401, UnauthorizedError), (403, ForbiddenError), (500, ServiceError)],
+)
+@respx.mock
+def test_exists_by_id_raises_errors_other_than_not_found(
+    projects: Projects, status: int, cls: type[ApiError]
+) -> None:
+    respx.get(f"{BASE_URL}/admin/projects/proj-abc123").mock(
+        return_value=httpx.Response(status, json={"error": {"message": "nope"}}),
+    )
+
+    with pytest.raises(cls):
+        projects.exists(project_id="proj-abc123")
+
+
+@respx.mock
+def test_exists_by_name_raises_when_the_list_fails(projects: Projects) -> None:
+    respx.get(f"{BASE_URL}/admin/projects").mock(
+        return_value=httpx.Response(403, json={"error": {"message": "forbidden"}}),
+    )
+
+    with pytest.raises(ForbiddenError):
+        projects.exists(name="my-project")
+
+
+@respx.mock
+def test_exists_by_id_raises_on_connection_failure(projects: Projects) -> None:
+    respx.get(f"{BASE_URL}/admin/projects/proj-abc123").mock(
+        side_effect=httpx.ConnectError("refused"),
+    )
+
+    with pytest.raises(PineconeConnectionError):
+        projects.exists(project_id="proj-abc123")
 
 
 def test_exists_requires_one_param(projects: Projects) -> None:

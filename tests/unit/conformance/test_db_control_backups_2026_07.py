@@ -75,10 +75,22 @@ BACKUP_DELETED_SOURCE: dict[str, Any] = {
 
 BACKUP_OPTIONALS = ["schema", "tags"]
 
-BACKUP_LIST: dict[str, Any] = {"data": [BACKUP], "pagination": {"next": "page-2"}}
+INCOMPATIBLE_BACKUP: dict[str, Any] = {
+    "backup_id": "bk-2027",
+    "minimum_api_version": "2027-04",
+    "preview_api_version": None,
+    "message": "Backup 'bk-2027' uses features that API version 2026-10 can't represent.",
+}
+
+BACKUP_LIST: dict[str, Any] = {
+    "data": [BACKUP],
+    "pagination": {"next": "page-2"},
+    "incompatible_data": [INCOMPATIBLE_BACKUP],
+}
 BACKUP_LIST_DELETED: dict[str, Any] = {
     "data": [BACKUP_DELETED_SOURCE],
     "pagination": {"next": "page-2"},
+    "incompatible_data": [],
 }
 
 RESTORE: dict[str, Any] = {
@@ -197,7 +209,9 @@ def test_list_project_backups(claim: Any, pc: Pinecone, respx_mock: respx.MockRo
     route = respx_mock.get(f"{BASE_URL}/backups").mock(
         return_value=httpx.Response(200, json=BACKUP_LIST)
     )
-    assert pc.backups.list()[0].backup_id == BACKUP_ID
+    result = pc.backups.list()
+    assert result[0].backup_id == BACKUP_ID
+    assert [entry.to_dict() for entry in result.incompatible] == [INCOMPATIBLE_BACKUP]
     _conforms(claim, route, _BackupListEnvelope, BACKUP_LIST, ["pagination"])
 
 
@@ -210,6 +224,7 @@ async def test_async_list_project_backups(
     )
     result = await async_pc.backups.list()
     assert result[0].backup_id == BACKUP_ID
+    assert [entry.to_dict() for entry in result.incompatible] == [INCOMPATIBLE_BACKUP]
     _conforms(claim, route, _BackupListEnvelope, BACKUP_LIST, ["pagination"])
 
 

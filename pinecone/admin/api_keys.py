@@ -9,7 +9,7 @@ from urllib.parse import quote
 
 from pinecone._internal.adapters.admin_adapter import AdminAdapter
 from pinecone._internal.validation import require_max_length, require_non_empty
-from pinecone.errors.exceptions import ValidationError
+from pinecone.errors.exceptions import PineconeTypeError
 from pinecone.models.admin.api_key import APIKeyList, APIKeyModel, APIKeyRole, APIKeyWithSecret
 
 if TYPE_CHECKING:
@@ -17,20 +17,21 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_VALID_ROLES = {r.value for r in APIKeyRole}
+_KNOWN_ROLES = {r.value for r in APIKeyRole}
 
 
-def _validate_roles(roles: Sequence[APIKeyRole | str]) -> list[APIKeyRole]:
-    """Validate each role and return typed enum values."""
-    result: list[APIKeyRole] = []
+def _validate_roles(roles: Sequence[APIKeyRole | str]) -> list[APIKeyRole | str]:
+    """Map known role names to :class:`APIKeyRole`; send any other string as written."""
+    result: list[APIKeyRole | str] = []
     for index, role in enumerate(roles):
-        role_str = role.value if isinstance(role, APIKeyRole) else role
-        if role_str not in _VALID_ROLES:
-            opts = ", ".join(repr(v) for v in sorted(_VALID_ROLES))
-            raise ValidationError(
-                f"roles[{index}]: Invalid role {role_str!r}. Must be one of {opts}"
+        if isinstance(role, APIKeyRole):
+            result.append(role)
+        elif isinstance(role, str):
+            result.append(APIKeyRole(role) if role in _KNOWN_ROLES else role)
+        else:
+            raise PineconeTypeError(
+                f"roles[{index}] must be a string or APIKeyRole, got {type(role).__name__}"
             )
-        result.append(APIKeyRole(role_str))
     return result
 
 
@@ -112,11 +113,12 @@ class ApiKeys:
             project_id (str): The project the key will reach, e.g. ``"proj-abc123"``.
             name (str): Label for the key, e.g. ``"prod-search-key"``. The SDK
                 rejects an over-long name before sending the request.
-            roles (list[APIKeyRole | str] | None): Roles the key holds. Valid values are
+            roles (list[APIKeyRole | str] | None): Roles the key holds:
                 ``"ProjectEditor"``, ``"ProjectViewer"``, ``"ControlPlaneEditor"``,
-                ``"ControlPlaneViewer"``, ``"DataPlaneEditor"``, and
+                ``"ControlPlaneViewer"``, ``"DataPlaneEditor"``, or
                 ``"DataPlaneViewer"``, either as strings or as
-                :class:`~pinecone.APIKeyRole` members. Defaults to ``["ProjectEditor"]``.
+                :class:`~pinecone.APIKeyRole` members. A role newer than this SDK is
+                sent as written. Defaults to ``["ProjectEditor"]``.
                 Some roles are available only on some plans; see *Raises*.
 
         Returns:
@@ -128,11 +130,13 @@ class ApiKeys:
 
         Raises:
             :exc:`~pinecone.errors.exceptions.PineconeTypeError`: If *project_id* or *name* is not a
-                ``str``.
+                ``str``, or a role is neither a ``str`` nor an :class:`APIKeyRole`.
             :exc:`~pinecone.errors.exceptions.PineconeValueError`: If *project_id* or
-                *name* is empty, if *name* exceeds the length limit, or if *roles*
-                contains a value that is not a valid role name. All checked before the
-                request is sent.
+                *name* is empty, or if *name* exceeds the length limit. All checked
+                before the request is sent.
+            :exc:`~pinecone.errors.exceptions.ApiError`: If *roles* names a role the API
+                does not know. A role newer than this SDK is sent as written, so the
+                server decides.
             :exc:`~pinecone.errors.exceptions.PaymentRequiredError`: If the organization's
                 billing state does not permit creating an API key.
             :exc:`~pinecone.errors.exceptions.ForbiddenError`: Either the project has
@@ -233,10 +237,12 @@ class ApiKeys:
             An :class:`APIKeyModel` reflecting the stored state after the change.
 
         Raises:
-            :exc:`~pinecone.errors.exceptions.PineconeTypeError`: If *api_key_id* is not a ``str``.
+            :exc:`~pinecone.errors.exceptions.PineconeTypeError`: If *api_key_id* is not a
+                ``str``, or a role is neither a ``str`` nor an :class:`APIKeyRole`.
             :exc:`~pinecone.errors.exceptions.PineconeValueError`: If *api_key_id* is empty
-                or whitespace-only, or if *roles* contains a value that is not a valid
-                role name. Both checked before the request is sent.
+                or whitespace-only. Checked before the request is sent.
+            :exc:`~pinecone.errors.exceptions.ApiError`: If *roles* names a role the API
+                does not know; as with :meth:`create`, the server decides.
             :exc:`~pinecone.errors.exceptions.ForbiddenError`: If *roles* names a role the
                 organization's plan does not include. No API-key quota applies here,
                 because the key already exists.

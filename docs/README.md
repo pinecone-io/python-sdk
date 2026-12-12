@@ -83,3 +83,29 @@ documented objects share stays unresolved: qualify it, for example
 public name never goes in `nitpick_ignore`; give it a reference entry instead.
 Once the remaining docstring warnings are fixed, set `nitpicky = True` so CI
 enforces this.
+
+## Prose lint (Vale)
+
+CI runs [Vale](https://vale.sh) over these docs, the top-level `README.md` and
+the public docstrings in `pinecone/`. Most rules are the shared `SDKProse` and
+`SDKDocs` styles from
+[pinecone-io/sdk-styleguide](https://github.com/pinecone-io/sdk-styleguide),
+pinned by commit in `.vale.ini`; each style's README there says why each rule
+exists. Rules only this repo needs are in `.vale/styles/PythonSDK/README.md`.
+Only error-level alerts fail the build; warnings show in the log.
+
+Install Vale once (`brew install vale`, or a release binary from
+https://github.com/vale-cli/vale/releases), then from the repo root:
+
+```bash
+vale sync                                     # download the pinned shared styles
+vale --minAlertLevel=warning README.md docs   # errors and warnings
+vale --minAlertLevel=suggestion docs          # everything
+python scripts/lint_docstrings.py             # public docstrings in pinecone/
+```
+
+`lint_docstrings.py` copies each public docstring into a temporary `.rst` file,
+runs Vale on it and reports alerts at the docstring's `file:line`. To exempt one
+docstring from a rule, put `# docs-lint: allow ServerLimits` on or directly above
+its `def` or `class` line. In Markdown, wrap the passage in
+`<!-- vale SDKDocs.ServerLimits = NO -->` and `<!-- vale SDKDocs.ServerLimits = YES -->`.

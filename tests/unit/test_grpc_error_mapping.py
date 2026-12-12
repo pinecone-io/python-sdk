@@ -12,6 +12,7 @@ from __future__ import annotations
 import pytest
 from pinecone._grpc import GrpcChannel  # type: ignore[import-not-found]  # untyped extension
 
+from pinecone._internal.constants import DATA_PLANE_API_VERSION
 from pinecone.errors.exceptions import (
     ApiError,
     ConflictError,
@@ -358,7 +359,9 @@ class TestGrpcErrorMappingIntegration:
     ) -> None:
         # The dict is rejected while building the request, before any rpc, so the
         # unreachable endpoint is never dialled.
-        channel = GrpcChannel("http://127.0.0.1:1", "api-key", "2025-10", "0.0.0", secure=False)
+        channel = GrpcChannel(
+            "http://127.0.0.1:1", "api-key", DATA_PLANE_API_VERSION, "0.0.0", secure=False
+        )
         with pytest.raises(ResponseParsingError) as info:
             channel.upsert([vector], "ns")
         assert type(info.value) is ResponseParsingError
@@ -370,7 +373,7 @@ class TestGrpcErrorMappingIntegration:
     )
     def test_invalid_endpoint_raises_value_error(self, endpoint: str, reason: str) -> None:
         with pytest.raises(PineconeValueError) as info:
-            GrpcChannel(endpoint, "api-key", "2025-10", "0.0.0", secure=False)
+            GrpcChannel(endpoint, "api-key", DATA_PLANE_API_VERSION, "0.0.0", secure=False)
         assert type(info.value) is PineconeValueError
         assert isinstance(info.value, ValueError)
         assert info.value.message == f"Invalid endpoint: {reason}"

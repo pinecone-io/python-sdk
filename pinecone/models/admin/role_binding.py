@@ -8,7 +8,7 @@ from typing import Any
 
 from msgspec import Struct
 
-from pinecone._internal.validation import require_one_of
+from pinecone._internal.validation import require_non_empty
 from pinecone.errors.exceptions import ValidationError
 from pinecone.models._mixin import StructDictMixin, _struct_to_dict_recursive
 from pinecone.models.admin.pagination import PaginationResponse
@@ -55,9 +55,9 @@ class RoleName(str, Enum):
     ``ProjectViewer``, ``ControlPlaneEditor``, ``ControlPlaneViewer``,
     ``DataPlaneEditor``, ``DataPlaneViewer``.
 
-    Membership in this enum only means the SDK will forward the value. Which of
-    these roles may be bound to which scope and principal type, and which the
-    organization's plan includes, is the server's decision and is reported as
+    The SDK forwards any role string, listed here or not. Which roles may be
+    bound to which scope and principal type, and which the organization's plan
+    includes, is the server's decision and is reported as
     :exc:`~pinecone.errors.exceptions.ForbiddenError` at bind time.
 
     Examples:
@@ -79,10 +79,6 @@ class RoleName(str, Enum):
     CONTROL_PLANE_VIEWER = "ControlPlaneViewer"
     DATA_PLANE_EDITOR = "DataPlaneEditor"
     DATA_PLANE_VIEWER = "DataPlaneViewer"
-
-
-_VALID_RESOURCE_TYPES = [r.value for r in ResourceType]
-_VALID_ROLE_NAMES = [r.value for r in RoleName]
 
 
 def _as_str(value: str) -> str:
@@ -152,14 +148,18 @@ class RoleBindingInput(StructDictMixin, Struct, kw_only=True, omit_defaults=True
     required and must be the project UUID.
 
     Attributes:
-        resource_type (str): One of the :class:`ResourceType` values.
-        role (str): One of the :class:`RoleName` values.
+        resource_type (str): A :class:`ResourceType` value. A value this SDK
+            does not list is sent as given.
+        role (str): A :class:`RoleName` value. A value this SDK does not list
+            is sent as given.
         resource_id (str | None): The project UUID for ``project`` scope; leave
             unset for ``organization`` scope.
 
     Raises:
+        :exc:`~pinecone.errors.exceptions.PineconeTypeError`: If
+            ``resource_type`` or ``role`` is not a ``str``.
         :exc:`~pinecone.errors.exceptions.PineconeValueError`: If
-            ``resource_type`` or ``role`` is not a recognized value, or if
+            ``resource_type`` or ``role`` is blank, or if
             ``resource_type`` is ``project`` and ``resource_id`` is missing or
             empty. Raised at construction, so a malformed binding fails before
             the call that would have sent it.
@@ -201,8 +201,8 @@ class RoleBindingInput(StructDictMixin, Struct, kw_only=True, omit_defaults=True
     def __post_init__(self) -> None:
         self.resource_type = _as_str(self.resource_type)
         self.role = _as_str(self.role)
-        require_one_of("resource_type", self.resource_type, _VALID_RESOURCE_TYPES)
-        require_one_of("role", self.role, _VALID_ROLE_NAMES)
+        require_non_empty("resource_type", self.resource_type)
+        require_non_empty("role", self.role)
         if self.resource_type == ResourceType.PROJECT.value and not self.resource_id:
             raise ValidationError(
                 "resource_id is required when resource_type is 'project' "

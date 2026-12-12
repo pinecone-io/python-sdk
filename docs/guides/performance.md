@@ -26,7 +26,7 @@ knob on the wrong one.
 | `index.documents.batch_upsert(namespace=..., documents=[...])` | The index declares a `schema=` and you have more documents than one request carries | Client-side, in parallel, with partial-failure reporting |
 | `index.upsert(vectors=[...])` | The index was created with top-level `dimension=`/`metric=` and one request will hold the vectors | None: one request |
 | `index.upsert(vectors=[...], batch_size=N)` | Same index type, more vectors than one request carries | Client-side, in parallel, with partial-failure reporting |
-| `index.upsert_from_dataframe(df)` | Same index type, vectors already in a pandas DataFrame | Client-side, `batch_size=500` by default |
+| `index.upsert_from_dataframe(df)` | Same index type, vectors already in a pandas DataFrame | Client-side, `batch_size=100` by default |
 | `index.upsert_records(records=[...])` | The index is a legacy integrated index (created with `create_for_model`) | None: one request per call |
 | `index.start_import(uri="s3://...")` | Millions of records already sit in Parquet in cloud storage | Server-side and asynchronous; no client bandwidth spent |
 

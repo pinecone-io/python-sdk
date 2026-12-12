@@ -20,7 +20,10 @@ class Usage(Struct, rename="camel", kw_only=True, gc=False):
             operation does not report them.
         write_units (int | None): Write units this call consumed, or ``None`` when the
             operation does not report them.
+        egress_bytes (int | None): Billed egress for this response, in bytes, measured on
+            the encoded response payload. ``None`` when the server does not report it.
     """
 
     read_units: int | None = None
     write_units: int | None = None
+    egress_bytes: int | None = None

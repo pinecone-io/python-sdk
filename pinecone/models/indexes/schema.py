@@ -160,6 +160,10 @@ class SemanticTextField(Struct, tag="semantic_text", tag_field="type", kw_only=T
             ``"multilingual-e5-large"``.
         metric: How similarity is scored, or ``None`` when the field uses the
             model's own default.
+        dimension: Width of the dense vectors the model produces, such as
+            ``1024``. ``None`` for a model that produces sparse vectors, and on
+            older indexes that do not report it: the API sends ``0`` or
+            ``null`` there, and both read as ``None``.
         description: Free-text note about the field, or ``None``.
         read_parameters: Extra arguments passed to the model when embedding a
             query, e.g. ``{"input_type": "query"}``, or ``None``.
@@ -169,9 +173,14 @@ class SemanticTextField(Struct, tag="semantic_text", tag_field="type", kw_only=T
 
     model: str
     metric: str | None = None
+    dimension: int | None = None
     description: str | None = None
     read_parameters: dict[str, Any] | None = None
     write_parameters: dict[str, Any] | None = None
+
+    def __post_init__(self) -> None:
+        if self.dimension == 0:
+            self.dimension = None
 
 
 class NgramConfig(Struct, kw_only=True):
@@ -251,8 +260,9 @@ class FieldEmbedConfig(Struct, kw_only=True):
     The configuration is fixed at creation.
 
     The parameter defaults are chosen per model and are rarely worth changing.
-    ``pc.inference.get_model(model).supported_parameters`` lists the keys a
-    model accepts, and the `model guide
+    ``pc.inference.get_model(model=...).supported_parameters`` lists the keys a
+    model accepts, except that ``processing_location`` goes on the ``embed``
+    configuration itself, not in ``write_parameters``. The `model guide
     <https://docs.pinecone.io/guides/index-data/create-an-index#embedding-models>`_ describes
     each model.
 
@@ -276,12 +286,19 @@ class FieldEmbedConfig(Struct, kw_only=True):
             ``"us"``. Supported values depend on the model and your plan. See
             the `processing locations guide
             <https://docs.pinecone.io/guides/index-data/processing-locations>`_.
-            ``None`` on create takes the model's default.
+            ``None`` on create takes the model's default. If you set it,
+            upgrade any tooling that copies or recreates indexes from
+            ``describe()`` to 10.3.0 first: 10.2.0's describe drops the key,
+            so a clone created from its schema silently gets ``"global"``.
         write_parameters: Model parameters used when embedding document text,
-            e.g. ``{"dimension": 1024}``. Describe reports them merged with the
+            e.g. ``{"truncate": "NONE"}``. Set the embedding width with
+            ``dimension``, not here; the server rejects ``dimension`` in
+            ``write_parameters``. Describe reports them merged with the
             model's defaults.
         read_parameters: Model parameters used when embedding query text,
-            e.g. ``{"dimension": 1024}``. Describe reports them merged with the
+            e.g. ``{"truncate": "NONE"}``. Set the embedding width with
+            ``dimension``, not here; the server rejects ``dimension`` in
+            ``read_parameters``. Describe reports them merged with the
             model's defaults.
 
     Examples:
@@ -311,7 +328,7 @@ class FieldSparseEmbedConfig(Struct, kw_only=True):
     embedding has no dimension and no metric, so there is nothing to set but
     the model and its parameters. As with :class:`FieldEmbedConfig`, the
     parameter defaults are chosen per model and are rarely worth changing;
-    ``pc.inference.get_model(model).supported_parameters`` lists the keys a
+    ``pc.inference.get_model(model=...).supported_parameters`` lists the keys a
     model accepts, and the `model guide
     <https://docs.pinecone.io/guides/index-data/create-an-index#embedding-models>`_ describes
     each model.
@@ -617,6 +634,8 @@ class IndexSchema(Struct, kw_only=True):
 
     Attributes:
         fields: Field name to its typed definition, one of the types above.
+            A field whose ``type`` this SDK version does not know is left
+            out, so an index created by a newer API still describes.
 
     Examples:
         >>> idx = pc.indexes.describe("semantic-search")

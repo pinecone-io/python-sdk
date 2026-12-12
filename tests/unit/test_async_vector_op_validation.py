@@ -467,7 +467,7 @@ async def test_api_version_header_on_every_vector_op(
     await ACCEPTED_INVOCATIONS[case_id](index)
 
     assert route.calls.last.request.headers["X-Pinecone-Api-Version"] == DATA_PLANE_API_VERSION
-    assert DATA_PLANE_API_VERSION == "2026-07"
+    assert DATA_PLANE_API_VERSION == "2026-10"  # api-version-literal: ok - pinned on purpose
 
 
 @pytest.fixture(scope="module")

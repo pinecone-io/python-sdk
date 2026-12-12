@@ -39,10 +39,6 @@ DENSE_FIELD = "_values"
 #: Reserved schema field name the 2026-07 vectors API addresses sparse values by.
 SPARSE_FIELD = "_sparse_values"
 
-_VALID_METRICS = frozenset({"cosine", "euclidean", "dotproduct"})
-
-_VALID_VECTOR_TYPES = frozenset({"dense", "sparse"})
-
 _DICT_SPEC_KEYS: tuple[tuple[str, type[ServerlessSpec | PodSpec | ByocSpec]], ...] = (
     ("serverless", ServerlessSpec),
     ("pod", PodSpec),
@@ -211,38 +207,44 @@ def legacy_vector_schema(
         metric: Similarity metric, as a :class:`~pinecone.models.enums.Metric`
             member or a plain string. ``None`` means ``"cosine"``. Dropped for
             sparse indexes — 9.x's ``metric="dotproduct"`` on a sparse index
-            has nowhere to go in the 2026-07 schema.
+            has nowhere to go in the 2026-07 schema. A metric this SDK does not
+            list is sent as written.
         vector_type: ``"dense"`` (the default when ``None``) or ``"sparse"``,
             as a :class:`~pinecone.models.enums.VectorType` member or a string.
+            Any other string becomes the field's ``type`` unchanged, with
+            ``dimension`` and ``metric`` when the caller gave them, so the
+            server decides whether it knows that type.
 
     Returns:
-        ``{"fields": {"_values": {...}}}`` for dense, or
+        ``{"fields": {"_values": {...}}}`` for dense or any other type, or
         ``{"fields": {"_sparse_values": {"type": "sparse_vector"}}}`` for sparse.
 
     Raises:
-        PineconeValueError: The metric or vector_type is unknown, or
-            ``dimension`` is missing for a dense index or supplied for a
-            sparse one.
-        PineconeTypeError: ``dimension`` is not an integer.
+        PineconeValueError: ``dimension`` is missing for a dense index or
+            supplied for a sparse one.
+        PineconeTypeError: ``dimension`` is not an integer, or the metric or
+            vector_type is not a string.
 
-    The four messages raised here are the 9.x wording verbatim, because
-    existing user code may match on them.
+    The two dimension messages are the 9.x wording verbatim, because existing
+    user code may match on them.
     """
     resolved_metric = "cosine" if metric is None else resolve_enum_value(metric)
-    if resolved_metric not in _VALID_METRICS:
-        raise PineconeValueError(
-            f"metric must be one of {sorted(_VALID_METRICS)}, got {resolved_metric!r}"
-        )
+    if not isinstance(resolved_metric, str):
+        raise PineconeTypeError(f"metric must be a string, got {type(metric).__name__!r}")
 
     if dimension is not None and not isinstance(dimension, int):
         raise PineconeTypeError(f"dimension must be an integer, got {type(dimension).__name__!r}")
 
     resolved_vector_type = resolve_enum_value(vector_type)
-    if resolved_vector_type is not None and resolved_vector_type not in _VALID_VECTOR_TYPES:
-        raise PineconeValueError(
-            f"vector_type must be one of {sorted(_VALID_VECTOR_TYPES)}, "
-            f"got {resolved_vector_type!r}"
-        )
+    if resolved_vector_type is not None and not isinstance(resolved_vector_type, str):
+        raise PineconeTypeError(f"vector_type must be a string, got {type(vector_type).__name__!r}")
+    if resolved_vector_type not in (None, "dense", "sparse"):
+        field: dict[str, Any] = {"type": resolved_vector_type}
+        if dimension is not None:
+            field["dimension"] = dimension
+        if metric is not None:
+            field["metric"] = resolved_metric
+        return {"fields": {DENSE_FIELD: field}}
 
     if resolved_vector_type == "sparse":
         if dimension is not None:
