@@ -51,6 +51,9 @@ def _classify_error(e: Exception) -> tuple[bool, bool]:
     name = type(e).__name__.lower()
     msg = str(e).lower()
 
+    # An oversized *vector* upsert can also come back as HTTP 400 with
+    # "exceeds the maximum supported size", not just a 413. It must be split
+    # rather than treated as a permanent failure.
     oversized = (
         status == 413
         or "toolarge" in name
@@ -62,20 +65,28 @@ def _classify_error(e: Exception) -> tuple[bool, bool]:
                 "request entity too large",
                 "request too large",
                 "batch too large",
+                "exceeds the maximum supported size",
+                "exceeds the maximum",
+                "maximum supported size",
             )
         )
     )
 
+    # PineconeConnectionError and "server disconnected" are transient even
+    # when no "connection" substring appears in the message.
     timed_out = "timeout" in name or "timed out" in msg or "timeout" in msg
+    connection = "connection" in name or any(
+        kw in msg for kw in ("connection", "disconnected", "server")
+    )
     transient = (
         timed_out
+        or connection
         or status in (429, 500, 502, 503, 504)
         or any(
             kw in msg
             for kw in (
                 "rate limit",
                 "429",
-                "connection",
                 "temporarily",
                 "server error",
                 "502",
