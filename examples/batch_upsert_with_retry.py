@@ -8,8 +8,10 @@ batches to fail. The helpers here make it easy to retry safely.
 
 Key concepts:
   - Idempotent upsert: re-sending the same vectors with the same IDs is safe
-  - Retry with exponential backoff
-  - Splitting failed batches into smaller chunks for retry
+  - Retry with exponential backoff (including after splitting a batch)
+  - Splitting oversized / repeatedly failing batches without permanently
+    shrinking the batch size used for the rest of the ingest
+  - Exhausted retries raise instead of silently skipping vectors
 """
 
 import os
@@ -29,13 +31,123 @@ API_KEY = os.getenv("PINECONE_API_KEY", "your-api-key")
 INDEX_NAME = os.getenv("PINECONE_INDEX", "example-index")
 DIMENSION = int(os.getenv("PINECONE_DIMENSION", "1536"))
 
+Vector = tuple[str, list[float]] | tuple[str, list[float], dict[str, Any]]
+
 
 # ---------------------------------------------------------------------------
-# Retry helper with batch splitting
+# Error classification
 # ---------------------------------------------------------------------------
+def _classify_error(e: Exception) -> tuple[bool, bool]:
+    """Return ``(is_recoverable, is_oversized)`` for an upsert failure.
+
+    Exception type and HTTP status are checked before message substrings:
+    ``PineconeTimeoutError`` messages such as "request timed out" do not
+    contain the word "timeout" and would otherwise be treated as permanent.
+    """
+    status = getattr(e, "status_code", None)
+    if status is None:
+        status = getattr(getattr(e, "response", None), "status_code", None)
+
+    name = type(e).__name__.lower()
+    msg = str(e).lower()
+
+    oversized = (
+        status == 413
+        or "toolarge" in name
+        or "payloadtoolarge" in name
+        or any(
+            kw in msg
+            for kw in (
+                "payload too large",
+                "request entity too large",
+                "request too large",
+                "batch too large",
+            )
+        )
+    )
+
+    timed_out = "timeout" in name or "timed out" in msg or "timeout" in msg
+    transient = (
+        timed_out
+        or status in (429, 500, 502, 503, 504)
+        or any(
+            kw in msg
+            for kw in (
+                "rate limit",
+                "429",
+                "connection",
+                "temporarily",
+                "server error",
+                "502",
+                "503",
+                "504",
+            )
+        )
+    )
+    return (transient or oversized), oversized
+
+
+def _upsert_chunk(
+    index,
+    chunk: list[Vector],
+    namespace: str,
+    max_retries: int,
+    base_delay: float,
+) -> int:
+    """Upsert ``chunk``, splitting or backing off on recoverable failures.
+
+    Split sizes are local to this chunk, so one transient failure never
+    shrinks the batch size of later chunks. Every failure (including a split)
+    waits before the next request, and exhausting the budget always raises.
+    """
+    pending: list[list[Vector]] = [list(chunk)]
+    upserted = 0
+
+    while pending:
+        current = pending.pop(0)
+        attempt = 0
+        while True:
+            try:
+                index.upsert(vectors=current, namespace=namespace)
+                print(f"[Upsert] {len(current)} vectors OK")
+                upserted += len(current)
+                break
+            except Exception as e:
+                recoverable, oversized = _classify_error(e)
+                if not recoverable:
+                    print(f"[Upsert] Non-recoverable error: {e}")
+                    raise
+
+                # A payload-size rejection must be split immediately, and any
+                # multi-vector batch is split after the first failed attempt.
+                if len(current) > 1 and (oversized or attempt >= 1):
+                    half = max(1, len(current) // 2)
+                    print(
+                        f"[Upsert] Batch of {len(current)} failed, splitting into "
+                        f"{half} + {len(current) - half}: {e}"
+                    )
+                    pending = [current[:half], current[half:]] + pending
+                    time.sleep(base_delay * (2 ** min(attempt, 6)))
+                    break
+
+                attempt += 1
+                if attempt > max_retries:
+                    print(f"[Upsert] Exhausted retries for {len(current)} vectors: {e}")
+                    raise
+
+                delay = base_delay * (2 ** (attempt - 1))
+                print(
+                    f"[Upsert] Retryable error (attempt {attempt}/{max_retries}): {e}. "
+                    f"Backing off {delay:.1f}s..."
+                )
+                time.sleep(delay)
+
+    return upserted
+
+
 def upsert_with_retry(
     index,
-    vectors: Iterable[tuple[str, list[float]] | tuple[str, list[float], dict[str, Any]]],
+    vectors: Iterable[Vector],
     namespace: str = "",
     max_retries: int = 3,
     base_delay: float = 1.0,
@@ -46,13 +158,12 @@ def upsert_with_retry(
 
     Strategy:
       1. Split vectors into batches of `initial_batch_size`
-      2. On failure, halve the batch size and retry the failed portion
-      3. After `max_retries` attempts with batch size 1, raise
+      2. On a recoverable failure, back off, then halve the failing portion
+      3. After `max_retries` attempts on a single vector, raise
 
-    This handles transient errors like:
-      - 429 Rate limits
-      - 5xx Server errors
-      - Network timeouts
+    This handles transient errors like 429 rate limits, 5xx server errors,
+    network timeouts and oversized payloads (413), without ever dropping a
+    vector or silently returning a partial ingest.
     """
     all_vectors = list(vectors)
     total = len(all_vectors)
@@ -60,63 +171,19 @@ def upsert_with_retry(
 
     results = {"upserted_count": 0, "batches_success": 0, "batches_failed": 0}
 
-    batch_size = initial_batch_size
+    batch_size = max(1, initial_batch_size)
     i = 0
 
     while i < total:
         batch = all_vectors[i : i + batch_size]
-        attempt = 0
-
-        while attempt < max_retries:
-            try:
-                resp = index.upsert(vectors=batch, namespace=namespace)
-                print(f"[Upsert] Batch {i // batch_size + 1} ({len(batch)} vectors) OK")
-                results["upserted_count"] += len(batch)
-                results["batches_success"] += 1
-                i += len(batch)
-                break
-
-            except Exception as e:
-                attempt += 1
-                msg = str(e).lower()
-
-                # Check if retryable
-                retryable = any(
-                    kw in msg
-                    for kw in ("rate", "429", "timeout", "connection", "server", "500", "502", "503", "504")
-                )
-
-                if not retryable:
-                    print(f"[Upsert] Non-retryable error: {e}")
-                    results["batches_failed"] += 1
-                    raise
-
-                # If batch still has >1 vector and we've tried at least once, split it
-                if len(batch) > 1 and attempt >= 1:
-                    new_size = max(1, len(batch) // 2)
-                    print(
-                        f"[Upsert] Batch of {len(batch)} failed, splitting to size {new_size}. "
-                        f"Attempt {attempt}/{max_retries}: {e}"
-                    )
-                    batch_size = new_size
-                    batch = all_vectors[i : i + batch_size]
-                    continue
-
-                # Full backoff for last attempt
-                if attempt >= max_retries:
-                    print(f"[Upsert] Exhausted retries: {e}")
-                    results["batches_failed"] += 1
-                    raise
-
-                delay = base_delay * (2 ** (attempt - 1))
-                print(
-                    f"[Upsert] Retryable error (attempt {attempt}/{max_retries}): {e}. "
-                    f"Backing off {delay:.1f}s..."
-                )
-                time.sleep(delay)
-        else:
-            # Shouldn't reach here, but safety net
-            i += len(batch)
+        try:
+            count = _upsert_chunk(index, batch, namespace, max_retries, base_delay)
+        except Exception:
+            results["batches_failed"] += 1
+            raise
+        results["upserted_count"] += count
+        results["batches_success"] += 1
+        i += len(batch)
 
     print(
         f"[Upsert] Done. {results['upserted_count']} vectors upserted, "
