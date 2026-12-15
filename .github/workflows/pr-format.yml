@@ -1,11 +1,5 @@
 name: PR format
 
-# Fails unless the PR title is a Conventional Commits title and the description
-# has Problem, Solution, User impact, Concepts used, Notes for reviewers and
-# Testing / Evidence sections and cites no server source paths (see
-# scripts/check_pr_format.py). Draft PRs are checked too. Editing the title
-# or description reruns it.
-
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize, ready_for_review]
@@ -15,8 +9,6 @@ permissions: {}
 jobs:
   check:
     name: PR title and description
-    if: >-
-      !contains(fromJSON('["dependabot[bot]", "renovate[bot]", "github-actions[bot]"]'), github.event.pull_request.user.login)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -25,8 +17,9 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
         with:
           persist-credentials: false
-      - name: Check PR format
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-        run: python3 scripts/check_pr_format.py
+      - uses: pinecone-io/sdk-styleguide/actions/pr-format@fbd5a33de4598e60f958698a3b700fb20bdf732f
+        with:
+          templates: |
+            .github/pull_request_template.md
+          server-internals-pattern: >-
+            \bpinecone-db\b|(?<![\w.-])(?:pc|svc)-[a-z0-9]+(?:-[a-z0-9]+)*/[\w./:-]*|(?<![\w.-])svc-[a-z0-9]+(?:-[a-z0-9]+)*

@@ -4,7 +4,8 @@ level: warning
 scope: heading
 match: $sentence
 # The shared SDKProse.HeadingCase exceptions, plus "Evidence": "Testing /
-# Evidence" is a required section name in scripts/check_pr_format.py.
+# Evidence" is a required section name in the PR format check
+# (.github/workflows/pr-format.yml).
 exceptions:
   - "What's Changed"
   - New Contributors
