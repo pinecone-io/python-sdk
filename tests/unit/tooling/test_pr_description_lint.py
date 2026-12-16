@@ -121,7 +121,7 @@ def test_title_case_heading_warns_without_failing(tmp_path: Path) -> None:
     code, alerts = _vale(body)
     assert code == 0
     assert [(a["Line"], a["Check"], a["Severity"]) for a in alerts] == [
-        (1, "PythonSDK.HeadingCase", "warning")
+        (1, "SDKProse.HeadingCase", "warning")
     ]
 
 

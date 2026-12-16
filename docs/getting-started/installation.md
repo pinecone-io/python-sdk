@@ -38,7 +38,7 @@ Wheels are published for Linux (glibc and musl, x86-64 and arm64), macOS (Intel 
 Apple silicon), and Windows x86-64. Installing from the source distribution instead
 builds the gRPC extension from Rust and needs a Rust toolchain.
 
-## pandas is not installed for you
+## Install pandas yourself
 
 One method, {meth}`~pinecone.index.Index.upsert_from_dataframe`, takes a
 `pandas.DataFrame`. pandas is not a dependency of the SDK and not offered as an

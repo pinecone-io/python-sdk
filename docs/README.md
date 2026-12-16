@@ -1,4 +1,4 @@
-# Pinecone SDK Docs
+# Pinecone SDK docs
 
 Sphinx sources for the published SDK reference. This file is in `conf.py`'s
 `exclude_patterns`, so it never renders — it's notes for whoever builds the docs.

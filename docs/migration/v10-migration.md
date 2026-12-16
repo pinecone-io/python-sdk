@@ -646,7 +646,7 @@ An empty index name now raises `PineconeValueError` from `exists()` /
 `has_index()` instead of returning `False`.
 
 (db-control)=
-#### create and configure
+#### Create and configure
 
 `dimension=`, `metric=`, `vector_type=`, and `spec=` are deprecated sugar —
 keyword-only on `pc.indexes.create()`, positional-or-keyword on the

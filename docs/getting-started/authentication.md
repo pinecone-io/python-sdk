@@ -57,7 +57,7 @@ A key that is present but wrong cannot be detected at construction time. That
 surfaces on the first call as {exc}`~pinecone.errors.exceptions.UnauthorizedError`;
 see [Error handling](../guides/error-handling.md).
 
-## The Admin client
+## The `Admin` client
 
 {class}`~pinecone.admin.Admin` takes a service account's `client_id` and
 `client_secret`, falling back to `PINECONE_CLIENT_ID` and `PINECONE_CLIENT_SECRET`.
