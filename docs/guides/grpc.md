@@ -1,4 +1,4 @@
-# Using the gRPC Client
+# Using the gRPC client
 
 `GrpcIndex` sends data-plane requests over gRPC instead of REST. Binary serialization
 and HTTP/2 multiplexing give it lower per-call overhead, which shows most on bulk upserts
@@ -107,7 +107,7 @@ integer.
 
 ## Retries and timeouts
 
-[Retries and Resilience](retries.md#transport-differences) compares the two transports.
+[Retries and resilience](retries.md#transport-differences) compares the two transports.
 Where gRPC differs:
 
 **What it retries.** Three status codes: `UNAVAILABLE`, `RESOURCE_EXHAUSTED` (except

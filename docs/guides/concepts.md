@@ -1,4 +1,4 @@
-# How Pinecone Works
+# How Pinecone works
 
 A vector database stores numerical representations of data, called vectors or embeddings,
 and retrieves the entries most similar to a query vector. Unlike a relational database
@@ -402,7 +402,7 @@ returns as soon as the delete is accepted; a positive `timeout` raises
 `AsyncPinecone` carries the same sub-clients with the same names. The methods that walk
 every page for you, such as `indexes.list()`, return an async iterator you use with
 `async for` instead of a coroutine; single-page methods such as `backups.list()` are
-awaited. See [Sync vs Async Clients](sync-vs-async.md).
+awaited. See [Sync vs async clients](sync-vs-async.md).
 
 
 ## Collections and backups
@@ -440,7 +440,7 @@ See [Collections](../how-to/collections.md) and
 ## Where to go next
 
 - [Quickstart](../getting-started/quickstart.md): create an index and search it end to end.
-- [Sync vs Async Clients](sync-vs-async.md): which client pair to reach for.
+- [Sync vs async clients](sync-vs-async.md): which client pair to reach for.
 - [Error handling](error-handling.md): the exception hierarchy every method shares.
 - [Pagination](pagination.md): how the list-shaped methods page.
 - [v10 migration guide](../migration/v10-migration.md): the field-by-field mapping from 9.x.

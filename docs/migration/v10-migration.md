@@ -766,7 +766,7 @@ configuration now surfaces as a `semantic_text` field in the returned
 deprecated view rebuilt from that field. Legacy integrated indexes require the
 legacy Records API. From `10.1.0`, a new index can instead give a document
 index a `string` field with integrated embedding (see
-[How Pinecone Works](../guides/concepts.md#integrated-embedding)).
+[How Pinecone works](../guides/concepts.md#integrated-embedding)).
 
 `ConfigureIndexRequest` rejects an unknown PATCH field rather than ignoring
 it.

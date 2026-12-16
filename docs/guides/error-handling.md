@@ -1,4 +1,4 @@
-# Error Handling
+# Error handling
 
 Every exception the SDK defines derives from `PineconeError`, so `except PineconeError`
 is the one blanket catch, and it is the right catch for anything that reaches the
@@ -24,7 +24,7 @@ from pinecone import NotFoundError
 from pinecone.errors import NotFoundError  # same class
 ```
 
-## Exception Hierarchy
+## Exception hierarchy
 
 ```
 PineconeError
@@ -67,7 +67,7 @@ every server-side failure; catch a subclass to single one out.
 
 Full API reference, including each class's attributes: {doc}`/reference/exceptions`.
 
-## Who Raises What
+## Who raises what
 
 The SDK runs a few cheap argument checks before sending a request. The server
 validates everything else and reports a rejection as an `ApiError`:
@@ -86,7 +86,7 @@ that talks to Pinecone. No method's own documentation repeats them, because the
 answer is the same everywhere: the call did not complete, and whether the write
 landed is unknown.
 
-## Catching Specific Errors
+## Catching specific errors
 
 ```python
 from pinecone import Pinecone
@@ -135,7 +135,7 @@ except PineconeTimeoutError:
 Order matters: an `except ApiError` placed before the status-specific clauses catches
 those statuses first, so the specific clauses never run.
 
-## ApiError Attributes
+## ApiError attributes
 
 `ApiError` and every subclass carry structured context. The attributes mirror the
 API's error object:
@@ -235,7 +235,7 @@ other REST endpoints.
 `Retry-After` header as a number of seconds. It is `None` when the header was
 absent, negative, or an HTTP-date, which the SDK does not parse.
 
-## Retry It, or Give Up
+## Retry it, or give up
 
 Whether an exception is worth a second attempt depends on its class, and for
 `RateLimitError` on its `reason`, not on the call site:

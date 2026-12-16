@@ -1,4 +1,4 @@
-# How Bulk Ingest Behaves
+# How bulk ingest behaves
 
 This page explains what happens when you hand the SDK a large amount of data
 in one call, and what each knob controls. The batched calls are

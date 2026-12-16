@@ -1,4 +1,4 @@
-# Retries and Resilience
+# Retries and resilience
 
 The SDK retries failed requests automatically. Three mechanisms stack on top of each other: a
 per-request retry loop with decorrelated jitter, a per-host retry budget that suppresses retries
@@ -13,7 +13,7 @@ For the exceptions the SDK raises when retries are exhausted, see {doc}`/guides/
 
 ---
 
-## Defaults at a Glance
+## Defaults at a glance
 
 Out of the box, no configuration needed:
 
@@ -50,7 +50,7 @@ you wrap one in a retry loop of your own.
 
 ---
 
-## Where Retry Configuration Applies
+## Where retry configuration applies
 
 `RetryConfig` is a constructor argument on `Pinecone` and `AsyncPinecone`. It does not reach every
 request those clients make:
@@ -81,7 +81,7 @@ so bulk operations self-tune against throttling on every path, configured or not
 
 ---
 
-## Configuring Retries
+## Configuring retries
 
 Pass a `RetryConfig` to the `Pinecone` constructor to customize control-plane retry behavior:
 
@@ -181,7 +181,7 @@ v8's timing exactly. Leave it unset unless your code depends on retry timing.
 
 ---
 
-## Tuning Data-Plane REST
+## Tuning data-plane REST
 
 The retry policy on `Index` and `AsyncIndex` is fixed, but three parameters still change how long a
 data-plane call runs and how hard it pushes:
@@ -233,7 +233,7 @@ that the worst case is four attempts plus backoff.
 
 ---
 
-## Jitter Strategy
+## Jitter strategy
 
 Jitter spreads retries across time so that concurrent clients with the same retry budget
 don't collide on the server at the same moment.
@@ -273,7 +273,7 @@ the subsequent backoff draws too.
 
 ---
 
-## Retry Budget
+## Retry budget
 
 Retrying harder is the wrong response to a host that fails every request, so each host has a
 retry budget. Retryable failures spend it and successful responses slowly refill it. While it
@@ -289,7 +289,7 @@ where two `Index` objects share one.
 
 ---
 
-## Adaptive Concurrency for Bulk Operations
+## Adaptive concurrency for bulk operations
 
 During bulk calls, the SDK reduces the number of in-flight requests when a host throttles,
 and recovers as throttling subsides.
@@ -351,7 +351,7 @@ about the gate.
 
 ---
 
-## Transport Differences
+## Transport differences
 
 REST and gRPC share the same retry shape. The differences are in the defaults, in what
 `retryable_status_codes` means, and in which of them `retry_config` can reach:
@@ -429,7 +429,7 @@ on the [process-global retry budget](#retry-budget), the gRPC call on its channe
 
 ---
 
-## Multi-Process and Serverless Workloads
+## Multi-process and serverless workloads
 
 ### What the SDK cannot do
 
@@ -560,7 +560,7 @@ For a data-plane REST bulk call, read the gate counters on the `BatchResult` ins
 
 ---
 
-## See Also
+## See also
 
 - {doc}`/guides/error-handling`: Exception hierarchy and how to catch specific errors
 - {doc}`/guides/performance`: Bulk upsert patterns, `max_concurrency` tuning, and transport selection

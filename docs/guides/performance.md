@@ -13,9 +13,9 @@ transport you pick.
 
 For the REST clients, parallel batched upsert (below) is how you drive
 concurrency. gRPC pulls ahead only at high concurrency; see
-[When to Use gRPC](#when-to-use-grpc).
+[When to use gRPC](#when-to-use-grpc).
 
-## Choosing How to Load Data
+## Choosing how to load data
 
 Throughput depends more on picking the right write path than on tuning any
 knob on the wrong one.
@@ -38,7 +38,7 @@ chunk the record list yourself and call it once per chunk.
 `upsert_from_dataframe()` needs pandas, which is not an SDK dependency. Install
 it yourself; without it the call raises and says so.
 
-## Connection Pooling
+## Connection pooling
 
 `Pinecone` and `Index` each hold a persistent `httpx.Client` (`httpx.AsyncClient`
 for the async variants). A new client per request pays for a new TLS handshake
@@ -74,7 +74,7 @@ with pc.index(name="product-search") as index:
     index.upsert(vectors=batch)
 ```
 
-## Cold Import Cost
+## Cold import cost
 
 `import pinecone` is cheap: top-level names such as `Pinecone` and
 `AsyncPinecone` load on first access, and heavy dependencies (the gRPC
@@ -89,7 +89,7 @@ def get_index():
     return pc.index(name="product-search")
 ```
 
-## Batching Large Upserts
+## Batching large upserts
 
 For more data than one request holds, pass `batch_size` to `Index.upsert()`.
 The SDK splits the input into batches and sends them in parallel, up to
@@ -117,7 +117,7 @@ With `batch_size` set, `upsert()` reports failed batches in the returned
 `UpsertResponse` instead of raising on the first one; see
 [Handling partial failures](../how-to/vectors/upsert-and-query.md#handling-partial-failures).
 For what each knob controls beyond throughput, see
-[How Bulk Ingest Behaves](bulk-ingest.md).
+[How bulk ingest behaves](bulk-ingest.md).
 
 Parallel batching is many times faster than a sequential loop of single
 requests, and the default `max_concurrency` gets most of that gain.
@@ -139,7 +139,7 @@ own `Index`, rather than raising `max_concurrency` further on one client. For
 multi-million-vector loads from cloud storage, use `index.start_import()`,
 which skips per-batch HTTP overhead entirely.
 
-## Query Latency
+## Query latency
 
 A query is one round trip, so parallel batching does not apply. On REST,
 decoding the response is a large share of the latency for big results: a
@@ -147,7 +147,7 @@ decoding the response is a large share of the latency for big results: a
 query returning only IDs and scores. Request values and metadata only when you
 use them. gRPC responses are protobuf, so large results decode faster there.
 
-## Async Concurrency
+## Async concurrency
 
 Pick the async client (`AsyncPinecone` / `AsyncIndex`) when your code already
 runs inside `async def`, most often in an async web framework such as
@@ -194,7 +194,7 @@ async with AsyncPinecone() as pc:
 For bulk upsert alone, sync and async reach similar throughput. Pick the
 client that matches your application style.
 
-## When to Use gRPC
+## When to use gRPC
 
 `GrpcIndex` accepts the same `batch_size=` and `max_concurrency=` arguments as
 the REST `Index`, so the call site looks identical. For how to open one, what

@@ -6,7 +6,7 @@ hands the vectors back to you, to upsert, to query with, or to store somewhere e
 
 If you would rather never handle a vector, give a document index a field with
 integrated embedding, and Pinecone embeds on both write and read. See
-[How Pinecone Works](../../guides/concepts.md#integrated-embedding). Legacy integrated
+[How Pinecone works](../../guides/concepts.md#integrated-embedding). Legacy integrated
 indexes do the same through the legacy Records API; see
 [Legacy integrated indexes](../integrated-records.md).
 

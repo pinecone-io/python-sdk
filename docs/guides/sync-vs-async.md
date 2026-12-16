@@ -1,4 +1,4 @@
-# Sync vs Async Clients
+# Sync vs async clients
 
 The SDK ships two client pairs over the same API, plus a sync-only gRPC data-plane client.
 
@@ -20,10 +20,10 @@ to a thread; `await` avoids both.
 
 Use the sync client everywhere else: scripts, CLI tools, notebooks, batch jobs, and any
 application that is not already running an event loop. It is not the slower choice for bulk
-upsert; see [Async Concurrency](performance.md#async-concurrency).
+upsert; see [Async concurrency](performance.md#async-concurrency).
 
 There is no async gRPC client. `GrpcIndex` is sync-only, so async code uses `AsyncIndex`
-over HTTP. See [Using the gRPC Client](grpc.md).
+over HTTP. See [Using the gRPC client](grpc.md).
 
 
 ## The one shape difference
@@ -188,7 +188,7 @@ asyncio.run(main())
 
 A client carries your API key, resolved host, and connection pool, so build one and reuse
 it rather than constructing one per call. See
-[Connection Pooling](performance.md#connection-pooling).
+[Connection pooling](performance.md#connection-pooling).
 
 A closed client stays closed: any call on it raises `PineconeError`, so build a new client
 rather than reusing one after `close()` or after its `with` block exits.
@@ -213,7 +213,7 @@ both.
 
 ## See also
 
-- [How Pinecone Works](concepts.md): the control-plane/data-plane split and the rest of
+- [How Pinecone works](concepts.md): the control-plane/data-plane split and the rest of
   the vocabulary used above.
 - {doc}`AsyncPinecone reference </reference/async-pinecone>` and
   {doc}`AsyncIndex reference </reference/async-index>`.

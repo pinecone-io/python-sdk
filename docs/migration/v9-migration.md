@@ -110,7 +110,7 @@ pc = Pinecone(
 
 `retries` has no compatibility shim: `Pinecone(retries=3)` raises `PineconeTypeError`
 (a `TypeError`). See
-[Retries and Resilience](../guides/retries.md) for what `retry_config` reaches and what
+[Retries and resilience](../guides/retries.md) for what `retry_config` reaches and what
 it does not.
 
 ### 5. gRPC: Rust extension replaces grpcio
@@ -126,7 +126,7 @@ index.upsert(vectors=[("product-42", [0.012, -0.087, 0.153])])
 ```
 
 `from pinecone.grpc import PineconeGRPC` still works, and `PineconeGRPC(...).Index(name=...)`
-still returns a `GrpcIndex`. [Using the gRPC Client](../guides/grpc.md) covers
+still returns a `GrpcIndex`. [Using the gRPC client](../guides/grpc.md) covers
 the transport, including what `GrpcIndex` does not carry.
 
 ### 6. Import paths
