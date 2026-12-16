@@ -904,7 +904,7 @@ class AsyncIndexes:
                 here; the message shows the equivalent current call where one
                 exists).
             :exc:`NotFoundError`: If the index does not exist.
-            :exc:`ApiError`: Typically status 422 or 400, if *schema* is passed
+            :exc:`ApiError`: Typically ``status_code`` 422 or 400, if *schema* is passed
                 for an index created with ``create(schema=...)`` (even
                 unchanged fields are refused), or if *deployment* has a key
                 other than ``replicas`` or ``pod_type``. The message comes

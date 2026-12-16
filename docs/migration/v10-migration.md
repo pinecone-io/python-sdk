@@ -1103,7 +1103,7 @@ is invisible to SDK users.
 but the SDK never exposed either name, so there's nothing to change in code
 that uses `Index.query()`. Pass your query vector as `vector=` (dense),
 `sparse_vector=` (sparse), or both. If you bypassed the typed surface and
-sent a raw request body containing `queries`, the server now returns a 400;
+sent a raw request body containing `queries`, the server now rejects it with an `ApiError`;
 issue separate queries instead, or use `query_namespaces()` when the same
 query fans out across namespaces.
 
@@ -1786,8 +1786,8 @@ live, since neither belongs to any one index.
 
 `pc.backups.list(index_name=...)` and `pc.indexes.list_backups(...)`
 both resolve the name against active indexes by default. If every index that
-used the name has been deleted, the API returns 404 rather than an empty
-list, so a 404 alone is not proof the name was never used:
+used the name has been deleted, the SDK raises `NotFoundError` rather than returning an empty
+list, so a `NotFoundError` alone is not proof the name was never used:
 
 | State of `index_name` in the project | omitted / `False` | `True` |
 | --- | --- | --- |
@@ -1905,8 +1905,8 @@ worth knowing before you rely on this.
 **Plan gating is asymmetric between `create` and `update`.** Backups are a
 plan entitlement, gated on exactly the Free and Builder plans. `create`
 always checks the entitlement, before the index is even looked up, so a
-project without the entitlement gets a 403 for a nonexistent index name too;
-the 403 is about the plan, never about the index. Toggling `update` from
+project without the entitlement gets a `ForbiddenError` for a nonexistent index name too;
+the error is about the plan, never about the index. Toggling `update` from
 disabled to enabled checks the entitlement as well, but disabling a schedule,
 or changing its `frequency` or `retention_days`, does not. That's
 intentional, so a downgraded organization can still turn off or retune a
@@ -2439,8 +2439,8 @@ deployments. Leave both unset against production.
 ### Token refresh
 
 `Admin` now renews its OAuth token before it expires, and retries a request
-once with a fresh token if it still gets a 401. A long-lived `Admin` no
-longer starts failing with 401s after its first token lapses, and threads
+once with a fresh token if it still gets an `UnauthorizedError`. A long-lived `Admin` no
+longer starts failing with `UnauthorizedError` after its first token lapses, and threads
 sharing one `Admin` share one token exchange. An `Authorization` entry in
 `additional_headers` turns refresh off; the token is then yours to manage.
 

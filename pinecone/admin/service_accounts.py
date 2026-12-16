@@ -200,7 +200,7 @@ class ServiceAccounts:
                 does not include service accounts or one of the requested roles.
                 The server's message says which.
             :exc:`~pinecone.errors.exceptions.ApiError`:
-                With status 400 if a *role_bindings* entry names a role that
+                With ``status_code`` 400 if a *role_bindings* entry names a role that
                 cannot be bound at its scope to a service account.
 
         Examples:

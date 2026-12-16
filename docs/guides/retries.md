@@ -279,7 +279,7 @@ Retrying harder is the wrong response to a host that fails every request, so eac
 retry budget. Retryable failures spend it and successful responses slowly refill it. While it
 is depleted, the SDK stops retrying that host. First attempts never consult the budget, so a
 struggling host still gets your traffic without the retry multiplier on top. Against a host
-that returns 429 to everything, calls quickly drop from four attempts to one.
+that answers everything with a retryable error response, calls quickly drop from four attempts to one.
 
 The budget is keyed by hostname and shared process-wide, so two `Pinecone` clients pointed at
 one host share it. It resets in a forked child.

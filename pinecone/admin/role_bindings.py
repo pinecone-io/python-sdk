@@ -294,7 +294,7 @@ class RoleBindings:
                 granting a permission it does not itself hold, or the
                 organization's plan does not include the role.
             :exc:`~pinecone.errors.exceptions.ApiError`:
-                With status 400 if the role cannot be bound at that scope or to
+                With ``status_code`` 400 if the role cannot be bound at that scope or to
                 that principal type.
 
         Examples:

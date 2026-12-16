@@ -36,9 +36,10 @@ reported, not raised.
 The gate keeps a concurrency limit for each host that adapts to what the
 backend can absorb:
 
-- When the server signals overload (HTTP 429, or a gRPC "slow down"), the
-  limit drops sharply. If the server says to retry after some interval, the
-  gate holds every new batch until that interval passes.
+- When the server signals overload (a rate-limit or other retryable error
+  response, or a gRPC "slow down"), the limit drops sharply. If the server
+  says to retry after some interval, the gate holds every new batch until
+  that interval passes.
 - When batches succeed steadily, the limit recovers one step at a time.
 
 A slowdown mid-ingest usually means the SDK heard the backend ask for room
@@ -149,7 +150,7 @@ call. The gate is shared by every bulk call to the same host in the process.
 
 | Field | Meaning | How to read it |
 |---|---|---|
-| `throttle_event_count` | Throttle signals (HTTP 429, gRPC "slow down") the host's gate saw during the call | Includes throttles from concurrent calls to the same host. Nonzero means the backend pushed back, not that the call failed. |
+| `throttle_event_count` | Throttle signals (rate-limit or other retryable error responses, gRPC "slow down") the host's gate saw during the call | Includes throttles from concurrent calls to the same host. Nonzero means the backend pushed back, not that the call failed. |
 | `peak_inflight` | Most batches this call had in flight at once | Never exceeds `max_concurrency`. Well below it means the gate or a small batch count held the call back. |
 | `final_limit` | The host gate's concurrency limit when the call finished, from 1 to 64; `None` if the call never used the gate | Compare with 64, not `max_concurrency`: the gate starts at 64 regardless. Lower means the gate backed off, possibly during an earlier call in the same process. |
 | `stalled` | `True` if the stall detector (above) fired and the rest of the call was abandoned | Abandoned batches are in `errors` with `disposition="abandoned"`. |

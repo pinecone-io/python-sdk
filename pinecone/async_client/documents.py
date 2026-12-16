@@ -242,7 +242,8 @@ class AsyncDocuments:
         passing ``result.failed_items`` back in.
 
         Requests are limited by encoded size as well as document count. When
-        the server rejects a batch as too large (HTTP 413, or on an index
+        the server rejects a batch as too large
+        (:exc:`~pinecone.errors.exceptions.PayloadTooLargeError`, or on an index
         that embeds text, a 400 saying the request size, which counts the
         vectors derived from that text, exceeds the limit), the batch is
         halved and each half resent, recursively, so documents of any size

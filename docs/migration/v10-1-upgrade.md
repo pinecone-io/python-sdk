@@ -258,15 +258,15 @@ raise `PineconeTypeError` instead of a plain `TypeError`. It is a subclass of
 ## Bulk document upserts
 
 When the server rejects a `documents.batch_upsert` batch as too large
-(HTTP 413), 10.1.0 halves the batch and resends each half, down to single
+(`PayloadTooLargeError`), 10.1.0 halves the batch and resends each half, down to single
 documents. 10.0.0 recorded the whole batch as failed. Code that retried
-`result.failed_items` with a smaller `batch_size` can drop that step: a 413
+`result.failed_items` with a smaller `batch_size` can drop that step: a `PayloadTooLargeError`
 left in `failed_items` is a single document too large to send. One batch can
 now land in part, so several `result.errors` rows can share a
 `batch_index`.
 
-A 413 from any call now raises `PayloadTooLargeError` rather than a plain
-`ApiError`. It is a subclass of `ApiError`, so `except ApiError` still
+Any call the server rejects as too large now raises `PayloadTooLargeError`
+rather than a plain `ApiError`. It is a subclass of `ApiError`, so `except ApiError` still
 catches it.
 
 The 10.0.0 `batch_upsert` example passed `batch_size=100`. On an index with

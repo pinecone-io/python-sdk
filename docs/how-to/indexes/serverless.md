@@ -134,7 +134,7 @@ pc.indexes.create(
 ```
 
 Your organization must be enabled for replica autoscaling. If it isn't, the request fails
-with a {class}`~pinecone.errors.exceptions.ForbiddenError` (HTTP 403), and so does a
+with a {class}`~pinecone.errors.exceptions.ForbiddenError`, and so does a
 request that would take the project over its read node limit, which counts the index at
 `shards × max_replicas`.
 
