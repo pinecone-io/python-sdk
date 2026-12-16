@@ -257,7 +257,7 @@ become `isinstance(field, IntegerField)`.
 | --- | --- |
 | `PreviewDenseVectorField` → `DenseVectorField` | `dimension` and `metric` are required, no longer defaulted to `None` |
 | `PreviewSparseVectorField` → `SparseVectorField` | `metric` removed; sparse fields have no configurable metric |
-| `PreviewSemanticTextField` → `SemanticTextField` | `model` is required; `dimension` removed. Can't be declared at create time on `2026-07`, it appears in responses only |
+| `PreviewSemanticTextField` → `SemanticTextField` | `model` is required; `dimension` removed. Can't be declared at create time on `2026-07`; it shows up only in responses |
 | `PreviewFullTextSearchConfig` → `FullTextSearchConfig` | `lowercase` and `max_term_len` removed; gained `ngram: NgramConfig \| None` |
 | `PreviewPodDeployment` → `PodDeployment` | `replicas` and `shards` are required; `pods` removed. The type still describes existing pod indexes, but `2026-07` won't create one — see [Pod deployments, and what that means for collections](#pod-collections) |
 | `PreviewByocDeployment` → `ByocDeployment` | `cloud` and `region` removed, only `environment` remains |
