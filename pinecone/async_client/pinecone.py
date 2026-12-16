@@ -928,9 +928,6 @@ class AsyncPinecone:
         Returns:
             :class:`IndexList` wrapping every index in the project.
 
-        Raises:
-            :exc:`ApiError`: If the API returns an error response.
-
         Examples:
             >>> for index in await pc.list_indexes():  # doctest: +SKIP
             ...     print(index.name)
@@ -954,7 +951,6 @@ class AsyncPinecone:
 
         Raises:
             :exc:`PineconeValueError`: If *name* is empty.
-            :exc:`ApiError`: If the API returns an error response other than a not-found error.
 
         :meta private:
         """
@@ -1283,9 +1279,6 @@ class AsyncPinecone:
         Returns:
             A :class:`RestoreJobList` supporting iteration, len(), and index
             access.
-
-        Raises:
-            :exc:`ApiError`: If the API returns an error response.
 
         :meta private:
         """
