@@ -1,7 +1,7 @@
 """Backwards-compatibility shim for :mod:`pinecone.inference`.
 
-Re-exports classes that used to live at :mod:`pinecone.inference` in earlier
-releases, so that code written against them keeps working. New code should
+Re-exports classes that used to live at :mod:`pinecone.inference`, so that code
+importing them from there keeps working. New code should
 import from the canonical module.
 
 :meta private:

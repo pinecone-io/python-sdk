@@ -183,7 +183,7 @@ class NamespaceAliases:
 
         Args:
             name (str): Name of the alias to repoint, e.g. ``"movies"``.
-            target_namespace (str): The namespace the alias resolves to from now on,
+            target_namespace (str): The namespace the alias resolves to after this call,
                 e.g. ``"movies-2026-10"``. It must already exist and be active, and it
                 cannot be another alias. Pass ``"__default__"`` for the default
                 namespace.

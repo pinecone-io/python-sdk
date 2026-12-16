@@ -86,12 +86,12 @@ class ErrorReason(str, Enum):
             count sent.
         RATE_LIMIT_EXCEEDED: With error code ``RESOURCE_EXHAUSTED``, when a
             per-second or per-minute limit was hit; the same request can
-            succeed after backing off. Embedding limits set it today, with
-            ``field`` and ``model``.
+            succeed after backing off. When an embedding limit sets it, ``field``
+            and ``model`` are present.
         MONTHLY_LIMIT_EXCEEDED: With error code ``RESOURCE_EXHAUSTED``, when a
             limit for the current month was hit; retrying fails until the limit
-            resets or the plan changes. Embedding limits set it today, with
-            ``field`` and ``model``.
+            resets or the plan changes. When an embedding limit sets it, ``field``
+            and ``model`` are present.
         NAME_IN_USE_BY_ALIAS: With error code ``ALREADY_EXISTS``
             (:class:`ConflictError`), when creating a namespace, or a vector
             upsert that would create one, uses a name a namespace alias already
@@ -317,7 +317,7 @@ class ApiError(PineconeError):
         """A backwards-compatibility shim for :attr:`code`, the older name.
 
         Reading it returns :attr:`code` and assigning to it sets :attr:`code`,
-        so code written for earlier releases keeps working; new code uses
+        so code that reads or sets ``error_code`` keeps working; new code uses
         :attr:`code`.
 
         .. deprecated:: 11.0
@@ -910,7 +910,7 @@ class PineconeTypeError(PineconeError, TypeError):
     """An argument was of a type the SDK cannot use.
 
     Raised before the request goes out, so nothing was created or changed.
-    Passing a keyword this SDK version no longer accepts produces this too,
+    Passing a keyword that this SDK version removed produces this too,
     with a message naming the current argument to use instead.
 
     When the failure is a value inside a request body that will not

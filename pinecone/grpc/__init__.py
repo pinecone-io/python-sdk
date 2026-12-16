@@ -1900,7 +1900,7 @@ class GrpcIndex:
         .. versionchanged:: 10.0
            Partial failures are aggregated into the response rather than raised,
            matching :meth:`upsert` with ``batch_size`` and the REST client. Pass
-           ``on_error="raise"`` to keep the previous behavior. See
+           ``on_error="raise"`` to raise on a batch failure, as 9.x did. See
            `gRPC partial failures <https://sdk.pinecone.io/python/migration/v10-grpc-partial-failures.html>`__.
         """
         try:

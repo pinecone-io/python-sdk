@@ -79,7 +79,7 @@ class ServerlessSpecInfo(StructDictMixin, Struct, kw_only=True):
     Built on demand by :attr:`IndexModel.spec` from a
     :class:`~pinecone.models.indexes.deployment.ManagedDeployment` plus the
     index's top-level ``read_capacity`` and ``schema``. Nothing decodes into
-    this class — it is a view over fields that now live elsewhere.
+    this class — it is a view over fields stored elsewhere.
 
     Attributes:
         cloud: Cloud provider, from ``deployment.cloud``.
@@ -319,7 +319,7 @@ class IndexModel(Struct, kw_only=True, dict=True):
 
     .. versionchanged:: 10.0
        ``dimension``, ``metric``, ``vector_type``, ``spec``, ``embed`` and
-       ``created_at`` are no longer plain attributes.
+       ``created_at`` stopped being plain attributes.
 
        The first five survive as deprecated properties computed from the
        fields above: ``dimension``, ``metric`` and ``vector_type`` resolve

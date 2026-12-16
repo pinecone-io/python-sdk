@@ -153,7 +153,7 @@ API's error object:
 | `request_id` | `str \| None` | Request ID, for correlating with Pinecone support |
 
 `error_code` is the older name for `code` and returns the same value; it is kept so
-code written for earlier releases keeps working. Before 11.0, `reason` held the HTTP
+code that reads `error_code` keeps working. Before 11.0, `reason` held the HTTP
 reason phrase; `http.HTTPStatus(exc.status_code).phrase` gives that phrase.
 {doc}`/migration/v11-error-fields` covers the change.
 

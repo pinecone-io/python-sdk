@@ -15,7 +15,7 @@ construct a client, not at import.
 
 ### Why does `pc.indexes.list()` yield only a single page?
 
-The server returns every index in one page today. The returned `Paginator` (or
+The server returns every index in one page. The returned `Paginator` (or
 `AsyncPaginator`) still exposes the paginator interface, so code that iterates it keeps
 working if that changes:
 

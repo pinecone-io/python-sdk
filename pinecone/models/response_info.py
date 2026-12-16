@@ -34,7 +34,7 @@ class ResponseInfo(StructDictMixin, Struct, kw_only=True, gc=False):
         request_id (str | None): Identifier the server assigned this request,
             from the ``x-pinecone-request-id`` header. ``None`` when the
             header is absent, which is always the case on documents-API
-            responses today.
+            responses.
         lsn_reconciled (int | None): How far the index has caught up, as a log
             position. Documents search responses report it; fetch responses
             do not. ``None`` when the header is absent, so a ``None`` here
@@ -103,7 +103,7 @@ class ResponseInfo(StructDictMixin, Struct, kw_only=True, gc=False):
 
         Returns:
             The request ID, or ``None`` when the server sent no such header.
-            Documents-API responses do not carry one today.
+            Documents-API responses do not carry one.
         """
         return self.raw_headers.get("x-pinecone-request-id")
 

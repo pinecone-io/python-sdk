@@ -58,8 +58,8 @@ class NamespaceDescription(StructDictMixin, Struct, kw_only=True):
             namespace has no schema.
         indexed_fields: The same field names without the per-field configuration, or
             ``None``.
-        size_bytes: The approximate size of the namespace's data, in bytes. Recently
-            deleted data may still be counted. Reads 0 when the server reports no
+        size_bytes: The approximate size of the namespace's data, in bytes. Deleted
+            data may be counted for a while after the delete. Reads 0 when the server reports no
             size, so a 0 does not by itself mean the namespace is empty.
     """
 

@@ -1,8 +1,8 @@
 """Backwards-compatibility shim for :mod:`pinecone.async_client.inference`.
 
 Re-exports the class that used to live at
-:mod:`pinecone.inference.inference_asyncio` in earlier releases, so that code
-written against it keeps working. New code should import from the canonical
+:mod:`pinecone.inference.inference_asyncio`, so that code importing it from
+there keeps working. New code should import from the canonical
 module.
 
 :meta private:

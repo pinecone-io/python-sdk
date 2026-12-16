@@ -67,8 +67,8 @@ summary page instead (kept 7 days).
 
 ## Cross-reference checking
 
-`nitpicky` is off in `conf.py` for now, so an unresolved cross-reference does
-not fail the `-W` build yet. Check them with:
+`nitpicky` is off in `conf.py`, so an unresolved cross-reference does not fail the
+`-W` build. Check them with:
 
 ```bash
 uv run --no-sync sphinx-build -E -n -b html . _build/nit -q

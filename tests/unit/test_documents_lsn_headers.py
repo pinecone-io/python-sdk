@@ -95,7 +95,7 @@ class TestResponseInfoHeaderNames:
         assert "fetch" in doc and "no reconciled position" in doc
 
     def test_request_id_doc_says_documents_api_sends_none(self) -> None:
-        assert "Documents-API responses do not carry one today" in (
+        assert "Documents-API responses do not carry one." in (
             ResponseInfo.request_id.__doc__ or ""
         )
 

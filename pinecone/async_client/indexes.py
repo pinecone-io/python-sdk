@@ -161,7 +161,7 @@ class AsyncIndexes:
 
         .. versionchanged:: 10.0
            Returns an :class:`~pinecone.models.pagination.AsyncPaginator`
-           instead of an ``IndexList``, and is no longer a coroutine;
+           instead of an ``IndexList``, and is not a coroutine;
            replace ``(await pc.indexes.list()).names()`` with
            ``[index.name async for index in pc.indexes.list()]``.
         """
@@ -275,7 +275,7 @@ class AsyncIndexes:
                         print("Index found")
 
         .. versionchanged:: 10.0
-           An empty *name* now raises :exc:`PineconeValueError` instead of
+           An empty *name* raises :exc:`PineconeValueError` instead of
            returning ``False``.
         """
         require_non_empty("name", name)

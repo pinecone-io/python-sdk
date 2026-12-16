@@ -862,8 +862,8 @@ class SchemaBuilder:
         Raises:
             :exc:`~pinecone.errors.exceptions.PineconeValueError`: If the
                 field name is empty or too long, or if
-                ``field_definition["type"]`` is response-only, which today
-                means ``"integer"``.
+                ``field_definition["type"]`` is response-only
+                (``"integer"``).
 
         Examples:
             >>> from pinecone.schema_builder import SchemaBuilder

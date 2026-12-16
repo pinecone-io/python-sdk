@@ -35,7 +35,7 @@ class AssistantModel(
         instructions: Optional description or directive for the assistant
             to apply to all responses, or ``None`` if not set.
         host: The host where the assistant is deployed, or ``None`` if
-            not yet available.
+            the API has not assigned one.
         region: The region the assistant is deployed in (``"us"`` or
             ``"eu"``), or ``None`` if not returned by the API.
     """

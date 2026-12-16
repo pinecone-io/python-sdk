@@ -306,7 +306,7 @@ class Indexes:
             True
 
         .. versionchanged:: 10.0
-           An empty *name* now raises :exc:`PineconeValueError` instead of
+           An empty *name* raises :exc:`PineconeValueError` instead of
            returning ``False``.
         """
         require_non_empty("name", name)

@@ -131,8 +131,8 @@ class AsyncModelResource:
 
         Args:
             model (str): The model name to look up, e.g.
-                ``"multilingual-e5-large"``. Call :meth:`list` for the names
-                currently available.
+                ``"multilingual-e5-large"``. Call :meth:`list` for the available
+                names.
             model_name (str): Deprecated alias for *model*. Passing both raises
                 :exc:`PineconeValueError`.
 
@@ -259,7 +259,7 @@ class AsyncInference:
                 ``"multilingual-e5-large"``. An
                 :class:`~pinecone.models.enums.EmbedModel` member is accepted
                 too; call :meth:`list_models` with ``type="embed"`` for the
-                names currently available.
+                available names.
             inputs (str | Sequence[str] | Sequence[Mapping[str, Any]]): The text
                 to embed. Any sequence (list, tuple) of strings or mappings; a
                 bare string is wrapped for you and still comes back as a
@@ -380,7 +380,7 @@ class AsyncInference:
                 ``"bge-reranker-v2-m3"``. A
                 :class:`~pinecone.models.enums.RerankModel` member is accepted
                 too; call :meth:`list_models` with ``type="rerank"`` for the
-                names currently available.
+                available names.
             query (str): The text the documents are scored against.
             documents (Sequence[str] | Sequence[Mapping[str, Any]]): Documents to rank.
                 Any sequence (list, tuple) of strings or mappings. A bare
@@ -596,7 +596,7 @@ class AsyncInference:
         Args:
             model (str): The model name to look up, e.g.
                 ``"multilingual-e5-large"``. Call :meth:`list_models` for the
-                names currently available.
+                available names.
             model_name (str): Deprecated alias for *model*. Passing both raises
                 :exc:`PineconeValueError`.
 

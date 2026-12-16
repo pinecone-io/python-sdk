@@ -2,7 +2,7 @@
 
 :class:`ServerlessSpec`, :class:`PodSpec` and :class:`ByocSpec` are deprecated
 sugar: the SDK translates each into the ``deployment=`` (and where present the
-``read_capacity=``) that :meth:`~pinecone.client.indexes.Indexes.create` now
+``read_capacity=``) that :meth:`~pinecone.client.indexes.Indexes.create`
 takes directly. :class:`EmbedConfig` is not deprecated — it is one of the
 shapes :meth:`~pinecone.client.indexes.Indexes.create_for_model` accepts for
 ``embed=``.

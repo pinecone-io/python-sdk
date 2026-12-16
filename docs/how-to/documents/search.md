@@ -214,7 +214,7 @@ response = index.documents.search(
 )
 ```
 
-Currently, a `dense_vector`, `sparse_vector`, `embed`, or `sparse_embed` clause must be
+A `dense_vector`, `sparse_vector`, `embed`, or `sparse_embed` clause must be
 the only clause in `score_by`. To rank by meaning and keep only documents that contain
 certain words, add a text-match filter, as in [Filter the search](#filter-the-search).
 To rank by both meaning and keywords, run one search per clause and merge the results in

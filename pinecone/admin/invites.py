@@ -116,7 +116,7 @@ class Invites:
             An invite missing from this list may simply have been accepted.
             :meth:`describe` still returns it, with
             ``status == InviteStatus.PROCESSED``, and the accepted invitee is
-            now a member reachable through
+            a member reachable through
             :meth:`Users.list() <pinecone.admin.users.Users.list>`. To reconcile who has
             access, read both lists.
 

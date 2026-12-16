@@ -210,7 +210,7 @@ class PineconeFuture(Future["_T"]):
         return self._underlying.done()
 
     def running(self) -> bool:
-        """Return ``True`` if the call is currently being executed."""
+        """Return ``True`` if the call is executing."""
         return self._underlying.running()
 
     def add_done_callback(self, fn: Callable[..., Any]) -> None:

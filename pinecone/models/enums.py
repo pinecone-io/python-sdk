@@ -71,8 +71,8 @@ class EmbedModel(str, Enum):
 
     A convenience enum rather than an exhaustive list: ``model`` is also accepted
     as a plain string, so a model added after this SDK release can still be used.
-    Call :meth:`~pinecone.client.inference.Inference.list_models` for the models
-    currently available.
+    Call :meth:`~pinecone.client.inference.Inference.list_models` for the available
+    models.
     """
 
     Multilingual_E5_Large = "multilingual-e5-large"
@@ -88,7 +88,7 @@ class RerankModel(str, Enum):
     than an exhaustive list.
 
     .. note::
-       ``Pinecone_Rerank_V0`` is deprecated and most projects can no longer use
+       ``Pinecone_Rerank_V0`` is deprecated and most projects cannot use
        it: a request naming it is rejected with a permission error whose message
        points to a current model. Prefer another member of this enum.
     """

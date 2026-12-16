@@ -133,7 +133,7 @@ class ModelInfo(Struct, kw_only=True):
 
     .. versionchanged:: 11.0
        Added ``modalities`` and ``supported_on``. ``modality`` is deprecated: it
-       is now derived from ``modalities``.
+       is derived from ``modalities``.
     """
 
     model: str

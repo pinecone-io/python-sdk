@@ -91,7 +91,7 @@ This SDK cannot make that request on any API version. It raises
 `source_collection` is passed to {meth}`~pinecone.client.indexes.Indexes.create` directly or
 set on a {class}`~pinecone.models.indexes.specs.PodSpec` passed to the deprecated `spec=`
 argument, and an `X-Pinecone-Api-Version` pin does not change that. To restore a collection,
-use a client that targets an earlier API version, or call the REST API with an earlier
+use a client that targets an API version before `2026-07`, or call the REST API with such a
 version header. Backups of serverless and BYOC indexes restore with
 {meth}`~pinecone.Pinecone.create_index_from_backup`; see
 [backups and restore](indexes/backups-and-restore.md).
