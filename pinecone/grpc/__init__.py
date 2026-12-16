@@ -375,12 +375,17 @@ class GrpcIndex:
     is the one to reach for when throughput on a long ingest matters; on
     everything else :class:`~pinecone.index.Index` is the better default,
     because gRPC has no asyncio twin and needs a compiled extension. Three
-    differences are visible in the code you write: the ``*_async`` methods here
-    return a :class:`~pinecone.grpc.future.PineconeFuture` rather than
-    something you ``await``; ``retry_config.retryable_status_codes`` has no
-    effect on the gRPC calls, since that transport retries gRPC status codes
-    rather than HTTP ones; and the records and bulk-import methods still travel
-    over REST, because the gRPC API exposes neither. See `Using the gRPC client
+    differences are visible in the code you write:
+
+    - The ``*_async`` methods here return a
+      :class:`~pinecone.grpc.future.PineconeFuture` rather than something you
+      ``await``.
+    - ``retry_config.retryable_status_codes`` has no effect on the gRPC calls,
+      since that transport retries gRPC status codes rather than HTTP ones.
+    - The records and bulk-import methods still travel over REST, because the
+      gRPC API exposes neither.
+
+    See `Using the gRPC client
     <https://sdk.pinecone.io/python/guides/grpc.html>`__.
 
     Args:

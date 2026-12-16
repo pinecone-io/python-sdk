@@ -462,13 +462,17 @@ print(index.status.ready)
 `SchemaBuilder.build()` already returns the `{"fields": {...}}` envelope, so
 pass its result straight to `schema=`.
 
-For a preview caller, four things changed: `create()` now polls until the
-index is ready by default (`timeout=-1` restores the old return-immediately
-behavior); `create()` no longer accepts `source_collection` or
-`source_backup_id` (the backend rejects both with a 400, use
-`pc.create_index_from_backup(...)` to restore a backup instead); `create()`
-and `configure()` accept a typed `IndexSchema` as well as a plain dict; and
-`create_for_model()` is new, replacing the old `spec=IntegratedSpec(...)` path for
+For a preview caller, four things changed:
+
+- `create()` now polls until the
+  index is ready by default (`timeout=-1` restores the old return-immediately
+  behavior).
+- `create()` no longer accepts `source_collection` or
+  `source_backup_id` (the backend rejects both with a 400, use
+  `pc.create_index_from_backup(...)` to restore a backup instead).
+- `create()`
+  and `configure()` accept a typed `IndexSchema` as well as a plain dict.
+- `create_for_model()` is new, replacing the old `spec=IntegratedSpec(...)` path for
 legacy integrated indexes.
 
 Everything else about the `2026-07` create/configure contract, including the
@@ -1334,7 +1338,7 @@ themselves.
 | 9 | `query(id=..., sparse_vector=...)` | only `id` alongside `vector` was rejected client-side; `id` alongside `sparse_vector` was forwarded | `id` is rejected alongside either `vector` or `sparse_vector` |
 | 10 | `update(filter=..., values=...)` / `update(filter=..., sparse_values=...)` | forwarded to the server | raises `PineconeValueError` before any request; a by-filter update cannot carry vector values |
 | 11 | Empty `filter={}` on `delete`, `update`, `fetch_by_metadata` | forwarded to the server, which rejected it | raises `PineconeValueError` locally, with the server's own wording |
-| 12 | `fetch(ids=...)`, `fetch_by_metadata(limit=...)`, `list_paginated(prefix=..., limit=...)` | `fetch` checked only that `ids` was non-empty; `fetch_by_metadata` checked only that `limit` was positive; `list_paginated` validated neither argument | all three validate the same ID/prefix shape and limit range every other vector operation already used |
+| 12 | `fetch(ids=...)`, `fetch_by_metadata(limit=...)`, `list_paginated(prefix=..., limit=...)` | `fetch` checked only that `ids` was non-empty. `fetch_by_metadata` checked only that `limit` was positive. `list_paginated` validated neither argument | all three validate the same ID/prefix shape and limit range every other vector operation already used |
 | 13 | `GrpcIndex.upsert_from_dataframe` partial failures | raised on the first failed batch, discarding the count of what had landed | returns an `UpsertResponse` carrying `upserted_count`, `failed_item_count`, `errors` and `failed_items`; `on_error="raise"` restores the raise, now with that partial response attached to the exception. See [gRPC `upsert_from_dataframe` reports partial failures](v10-grpc-partial-failures.md) |
 
 Rows 1, 3, and 4 change the bytes the SDK puts on the wire. Rows 2, 6, and 7
@@ -2054,11 +2058,13 @@ if response.finish_reason == "tool_calls":  # replacement
     ...
 ```
 
-New, additive fields: `ChatResponse` gains `context_snippet_count` and
-`content_filter_results`; `StreamMessageStart` gains `context_snippet_count`;
-`StreamMessageEnd` gains `finish_reason`; context-snippet references gain a
-`type` field (`text`, `json`, `markdown`, `pdf`, or `doc_x`) naming the kind
-of document a snippet came from.
+New, additive fields:
+
+- `ChatResponse` gains `context_snippet_count` and `content_filter_results`.
+- `StreamMessageStart` gains `context_snippet_count`.
+- `StreamMessageEnd` gains `finish_reason`.
+- Context-snippet references gain a `type` field (`text`, `json`, `markdown`,
+  `pdf`, or `doc_x`) naming the kind of document a snippet came from.
 
 (assistant-files)=
 ### File uploads and deletes are operations

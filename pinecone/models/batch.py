@@ -40,8 +40,8 @@ class BatchError(Struct, kw_only=True):
         disposition: How far this batch got before failing, which is what
             tells you whether a retry could double-write. ``"rejected"`` means
             the attempt reached the server and came back with an error, so the
-            write may have landed anyway; ``"unsent"`` means a deadline
-            expired before it was submitted; ``"abandoned"`` means the backend
+            write may have landed anyway. ``"unsent"`` means a deadline
+            expired before it was submitted. ``"abandoned"`` means the backend
             looked down and the rest of the operation was dropped without
             sending. Treat the set as open — match the values you care about
             and let the rest fall through, because new ones can appear in a

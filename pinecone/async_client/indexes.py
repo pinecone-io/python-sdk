@@ -102,12 +102,16 @@ class AsyncIndexes:
        when to reach for this client over the synchronous one.
 
     .. versionchanged:: 10.0
-       Graduated to the schema-based API. :meth:`create` takes
-       ``schema=``/``deployment=`` instead of ``spec=``/``dimension=``/
-       ``metric=``/``vector_type=``; :meth:`configure` nests pod scaling under
-       ``deployment=`` and dropped ``embed=``; :meth:`list` returns an
-       :class:`~pinecone.models.pagination.AsyncPaginator`; the index-scoped
-       backup methods graduated from the preview namespace.
+       Graduated to the schema-based API:
+
+       - :meth:`create` takes ``schema=``/``deployment=`` instead of
+         ``spec=``/``dimension=``/``metric=``/``vector_type=``.
+       - :meth:`configure` nests pod scaling under ``deployment=`` and
+         dropped ``embed=``.
+       - :meth:`list` returns an
+         :class:`~pinecone.models.pagination.AsyncPaginator`.
+       - The index-scoped backup methods graduated from the preview
+         namespace.
     """
 
     def __init__(self, http: AsyncHTTPClient, host_cache: dict[str, str] | None = None) -> None:
@@ -974,11 +978,15 @@ class AsyncIndexes:
                await pc.indexes.configure("my-index",
                                           deployment={"replicas": 4, "pod_type": "p1.x2"})
 
-           ``embed=`` is gone entirely, along with the convert-to-integrated
-           flow it drove; ``replicas=``/``pod_type=``/
-           ``serverless_read_capacity=`` remain as deprecated keyword-only
-           sugar for ``deployment=``/``read_capacity=``; and the method
-           returns the updated :class:`IndexModel` instead of ``None``.
+           Other changes:
+
+           - ``embed=`` is gone entirely, along with the convert-to-integrated
+             flow it drove.
+           - ``replicas=``/``pod_type=``/``serverless_read_capacity=`` remain
+             as deprecated keyword-only sugar for
+             ``deployment=``/``read_capacity=``.
+           - The method returns the updated :class:`IndexModel` instead of
+             ``None``.
 
         .. deprecated:: 10.0
            ``replicas=``, ``pod_type=``, and ``serverless_read_capacity=`` are

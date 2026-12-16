@@ -3,9 +3,13 @@
 {meth}`~pinecone.client.documents.Documents.search` ranks the documents in one namespace
 by the clauses in `score_by` and returns the `top_k` best. The examples continue the
 `article-search` index from [Declare a schema and upsert documents](schema-and-upsert.md):
-a `dense_vector` field `body_vector` and a `sparse_vector` field `body_sparse_vector`,
-computed from `body` by your embedding model; full-text `title` and `body` fields; and
-`category` and `year` metadata. Searches that have Pinecone embed
+
+- a `dense_vector` field `body_vector` and a `sparse_vector` field `body_sparse_vector`,
+  computed from `body` by your embedding model
+- full-text `title` and `body` fields
+- `category` and `year` metadata
+
+Searches that have Pinecone embed
 the query use `support-articles`, the same kind of index with Pinecone embedding `body`.
 
 ```python

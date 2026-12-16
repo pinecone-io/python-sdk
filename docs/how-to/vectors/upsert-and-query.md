@@ -226,9 +226,14 @@ Naming a field once with several operators, as in `{"year": {"$gte": 2020, "$lte
 Reach for {class}`~pinecone.utils.filter_builder.Field` when your code *assembles* a filter rather than
 writing one out: it gives one method per operator, so your editor checks the operator
 names instead of you typing them into a string, and `&` / `|` compose clauses built in
-different places. `==` and `!=` build `$eq` and `$ne`; `.gt()` / `.gte()` / `.lt()` /
-`.lte()` are numeric only; `.is_in()` / `.not_in()` take a list; `.exists()` takes
-nothing. Each returns a {class}`~pinecone.utils.filter_builder.Condition`, and
+different places:
+
+- `==` and `!=` build `$eq` and `$ne`.
+- `.gt()` / `.gte()` / `.lt()` / `.lte()` are numeric only.
+- `.is_in()` / `.not_in()` take a list.
+- `.exists()` takes nothing.
+
+Each returns a {class}`~pinecone.utils.filter_builder.Condition`, and
 `.to_dict()` produces the dict to pass as `filter`:
 
 ```python

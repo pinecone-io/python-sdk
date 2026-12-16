@@ -277,8 +277,8 @@ class RoleBindings:
             :exc:`~pinecone.errors.exceptions.PineconeTypeError`: If *principal_id*,
                 *principal_type*, *resource_type*, or *role* is not a ``str``.
             :exc:`~pinecone.errors.exceptions.PineconeValueError`:
-                If *principal_id* is empty; if *principal_type*, *resource_type*,
-                or *role* is blank; or if *resource_type* is ``"project"`` and
+                If *principal_id* is empty, if *principal_type*, *resource_type*,
+                or *role* is blank, or if *resource_type* is ``"project"`` and
                 *resource_id* is missing. Raised before any network call. A value
                 this SDK does not list is sent as given, and the server decides.
             :exc:`~pinecone.errors.exceptions.NotFoundError`:

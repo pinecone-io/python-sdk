@@ -4,10 +4,11 @@ This page explains what happens when you hand the SDK a large amount of data
 in one call, and what each knob controls. The batched calls are
 `documents.batch_upsert()` for a document index, and `upsert(vectors=...,
 batch_size=...)` or `upsert_from_dataframe()` for an index created with
-top-level `dimension=`/`metric=`. For transport and throughput tuning, see
-[Performance](performance.md); for per-request retry settings, see
-[Retries](retries.md); for DataFrame recipes, see
-[Reliable Large Ingests with upsert_from_dataframe](../how-to/vectors/upsert-from-dataframe.md).
+top-level `dimension=`/`metric=`. Related guides:
+
+- Transport and throughput tuning: [Performance](performance.md)
+- Per-request retry settings: [Retries](retries.md)
+- DataFrame recipes: [Reliable Large Ingests with upsert_from_dataframe](../how-to/vectors/upsert-from-dataframe.md)
 
 The REST sync, asyncio and gRPC clients share one bulk engine, so everything
 here applies to all three. Vectors and documents name things differently:
