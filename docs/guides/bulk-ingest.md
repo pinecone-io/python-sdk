@@ -24,17 +24,20 @@ here applies to all three. Vectors and documents name things differently:
 
 ## How a batched call runs
 
-The SDK splits your input into batches of `batch_size` items. A per-host
-admission gate decides how many batches may be in flight at once; this is
-where backpressure lives. Each admitted batch is one request with its own
-automatic retries. When every batch has settled, the call returns one result
-that counts what landed and lists what failed. Per-batch failures are
-reported, not raised.
+The SDK splits your input into batches of `batch_size` items, then:
+
+- A per-host admission gate decides how many batches may be in flight at
+  once. This is where backpressure lives.
+- Each admitted batch is one request with its own automatic retries.
+- When every batch has settled, the call returns one result that counts what
+  landed and lists what failed.
+
+Per-batch failures are reported, not raised.
 
 ## Why your ingest slows down sometimes
 
 The gate keeps a concurrency limit for each host that adapts to what the
-backend can absorb:
+server can absorb:
 
 - When the server signals overload (a rate-limit or other retryable error
   response, or a gRPC "slow down"), the limit drops sharply. If the server
@@ -42,7 +45,7 @@ backend can absorb:
   that interval passes.
 - When batches succeed steadily, the limit recovers one step at a time.
 
-A slowdown mid-ingest usually means the SDK heard the backend ask for room
+A slowdown mid-ingest usually means the SDK heard the server ask for room
 and gave it. The ingest finishes sooner than it would by hammering a server
 that is shedding load, and other clients of the same index stay healthy.
 
@@ -60,11 +63,13 @@ How many items go in one request. Defaults are in the table above.
 
 Bigger batches mean fewer but heavier requests, and a larger unit of failure.
 The ceiling is the server's request size limit, which a batch of large items
-reaches sooner than the item count suggests. A batch the server rejects for
-size is halved and each half resent, recursively, so an oversize batch still
-lands, at the cost of the rejected requests; only an item that is over the
-limit on its own fails. Lower it when your items are large to save those
-requests; raise it when they are tiny.
+reaches sooner than the item count suggests.
+
+A batch the server rejects for size is halved and each half resent,
+recursively. An oversize batch still lands, at the cost of the rejected
+requests; only an item that is over the limit on its own fails. Lower
+`batch_size` when your items are large to save those requests; raise it when
+they are tiny.
 
 ### `max_concurrency`
 
@@ -72,7 +77,7 @@ The most batches this call keeps in flight at once. Default 8 on every
 method and transport.
 
 This is a cap, not a target: the gate can hold effective concurrency below
-it while the backend pushes back. Raising it raises the best case, and also
+it while the server pushes back. Raising it raises the best case, and also
 the retry burst you commit to during an outage. See
 [Tuning max_concurrency](performance.md#tuning-max_concurrency).
 
@@ -87,8 +92,8 @@ work the server may already be applying. Everything unsent comes back as
 failed items you can retry.
 
 There is no default deadline because a slow but progressing ingest should be
-allowed to finish; a dead backend is caught by the stall detector (below),
-which watches progress rather than the clock. Set `total_timeout` when your
+allowed to finish. An unavailable server is caught by the stall detector
+(below), which watches progress rather than the clock. Set `total_timeout` when your
 job has a real external deadline, such as a cron slot, and size it
 generously.
 
@@ -100,12 +105,12 @@ multiples of `timeout`, plus backoff, before it is reported failed. Raise it
 for very large batches on slow networks; to bound the whole ingest, use
 `total_timeout`.
 
-## When the backend is actually down: the stall detector
+## When the server is actually down: the stall detector
 
 If the gate has dropped to its floor and several consecutive batches then
 fail outright (every retry exhausted, no successes), the SDK concludes the
-backend is unavailable and abandons the rest of the call instead of grinding
-through every remaining batch:
+server is unavailable. It then abandons the rest of the call instead of
+grinding through every remaining batch:
 
 - The result carries the unsent work in `failed_items`, and the abandonment
   errors say `backend appears unavailable`.
@@ -115,7 +120,7 @@ through every remaining batch:
 
 Treat it like any partial failure: inspect the result, wait or alert, and
 retry the failed items later (pattern below). The detector never trips on a
-backend that is slow but working.
+server that is slow but working.
 
 ## Partial failures: the reporting contract
 
@@ -150,7 +155,7 @@ call. The gate is shared by every bulk call to the same host in the process.
 
 | Field | Meaning | How to read it |
 |---|---|---|
-| `throttle_event_count` | Throttle signals (rate-limit or other retryable error responses, gRPC "slow down") the host's gate saw during the call | Includes throttles from concurrent calls to the same host. Nonzero means the backend pushed back, not that the call failed. |
+| `throttle_event_count` | Throttle signals (rate-limit or other retryable error responses, gRPC "slow down") the host's gate saw during the call | Includes throttles from concurrent calls to the same host. Nonzero means the server pushed back, not that the call failed. |
 | `peak_inflight` | Most batches this call had in flight at once | Never exceeds `max_concurrency`. Well below it means the gate or a small batch count held the call back. |
 | `final_limit` | The host gate's concurrency limit when the call finished, from 1 to 64; `None` if the call never used the gate | Compare with 64, not `max_concurrency`: the gate starts at 64 regardless. Lower means the gate backed off, possibly during an earlier call in the same process. |
 | `stalled` | `True` if the stall detector (above) fired and the rest of the call was abandoned | Abandoned batches are in `errors` with `disposition="abandoned"`. |
@@ -159,8 +164,8 @@ call. The gate is shared by every bulk call to the same host in the process.
 
 Upserts are idempotent by id: re-sending an item that already landed
 overwrites it with the same data, so retrying `failed_items` is safe.
-Retrying in an unbounded loop is not, because an unhealthy backend keeps it
-spinning forever. Bound the attempts, keep only the items whose batch is
+Retrying in an unbounded loop is not, because a server that stays unhealthy
+keeps it spinning forever. Bound the attempts, keep only the items whose batch is
 marked `retryable`, and back off between rounds:
 
 ```python
