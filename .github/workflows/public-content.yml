@@ -1,0 +1,30 @@
+name: Public content
+
+# This repository mirrors to the public SDK repository unchanged, so every
+# file here must be fit to publish. The scan fails on private repository
+# names, pull request and issue links, links into private workspaces, and
+# committer names. Bare private names come from the PUBLIC_SCAN_DENYLIST
+# repository variable, one extended regular expression per line.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  scan:
+    name: Public content
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pinecone-io/sdk-styleguide/actions/public-scan@7bb14789989f825608fc8b33a4317966c3cc21b2
+        with:
+          denylist: ${{ vars.PUBLIC_SCAN_DENYLIST }}

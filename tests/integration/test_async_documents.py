@@ -205,7 +205,7 @@ async def test_search_documents_dense(index: AsyncIndex, namespace: str) -> None
 async def test_include_fields_semantics_differ_between_search_and_fetch(
     index: AsyncIndex, namespace: str
 ) -> None:
-    """Pins the search/fetch asymmetry that pinecone-io/python-sdk-internal#544 hit.
+    """Pins the search/fetch asymmetry that issue #544 hit.
 
     The server resolves an empty field list per-operation rather than globally
     (``EmptySemantics`` in ``query-router``): search drops every field, fetch

@@ -901,6 +901,32 @@ def test_the_epoch_condition_reads_the_four_release_milestones() -> None:
     assert "issuecomment-5365004630" in cov.RELEASE_MILESTONES_DECISION
 
 
+@pytest.mark.parametrize(
+    "remote",
+    [
+        "git@github.com:example-org/example-repo.git",
+        "https://github.com/example-org/example-repo.git",
+        "https://github.com/example-org/example-repo",
+    ],
+)
+def test_issue_links_follow_the_origin_remote(monkeypatch: pytest.MonkeyPatch, remote: str) -> None:
+    def fake_run(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(args, 0, stdout=f"{remote}\n", stderr="")
+
+    monkeypatch.setattr(cov.subprocess, "run", fake_run)
+    assert cov._origin_issues_url() == "https://github.com/example-org/example-repo/issues"
+
+
+def test_issue_links_fall_back_when_origin_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_run(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        raise subprocess.CalledProcessError(2, args)
+
+    monkeypatch.setattr(cov.subprocess, "run", fake_run)
+    assert cov._origin_issues_url() == "issues"
+
+
 def test_the_epoch_condition_no_longer_reads_87s_capped_sub_issue_list() -> None:
     assert not hasattr(cov, "fetch_open_subissues")
 

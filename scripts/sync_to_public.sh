@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Mirror a branch from this repo to the public pinecone-io/python-sdk repo.
 #
-# This repo (python-sdk-internal) is the working copy used for day-to-day
+# This repo is the private working copy used for day-to-day
 # development, including work with AI agents, away from the prompt-injection
 # surface of a public-facing repo (issues/PR comments). This script pushes
 # a branch's tip here to the same-named branch on the public repo as a

@@ -2,7 +2,7 @@
 
 This directory holds **ephemeral working copies** used by long-running
 agentic workflows (e.g. an orchestrator driving a review across every row of
-[`internal/reviews/method-inventory.md`](../reviews/method-inventory.md)).
+a checklist under `internal/reviews/`).
 
 It is gitignored — nothing under here except this README is tracked.
 
@@ -12,13 +12,13 @@ Each run gets its own subdirectory, named for the session:
 
 ```
 internal/sessions/<session-id>/
-    method-inventory.md   # copy of internal/reviews/method-inventory.md,
-                           # checkboxes/notes updated in place as the run progresses
-    ...                    # any other run-scoped scratch state
+    <checklist>.md   # copy of a source file from internal/reviews/,
+                     # checkboxes/notes updated in place as the run progresses
+    ...              # any other run-scoped scratch state
 ```
 
-`<session-id>` should be descriptive and roughly sortable, e.g.
-`2026-08-26-method-inventory-review` or a timestamp-prefixed slug.
+`<session-id>` should be descriptive and roughly sortable, such as a
+date- or timestamp-prefixed slug.
 
 Rules of thumb:
 

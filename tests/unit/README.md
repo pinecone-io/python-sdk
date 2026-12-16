@@ -2,11 +2,10 @@
 
 The unit suite runs under `pytest-cov` in CI (`.github/workflows/on-push.yml`,
 `unit-tests` job) so "is this code covered?" has a visible answer without
-anyone running a command locally. This started from
-[#48](https://github.com/pinecone-io/python-sdk-internal/issues/48), which
-found that three real gaps (DataFrame tests skipped via `importorskip`,
-`cargo test` never linking, dead `tqdm` branches) had gone unnoticed for a
-while because nothing measured or preserved a coverage signal.
+anyone running a command locally. This started from issue #48, which found
+that three real gaps (DataFrame tests skipped via `importorskip`, `cargo test`
+never linking, dead `tqdm` branches) had gone unnoticed for a while because
+nothing measured or preserved a coverage signal.
 
 ## Running it locally
 

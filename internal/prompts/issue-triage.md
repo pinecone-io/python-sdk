@@ -1,6 +1,6 @@
 # Pre-release issue triage
 
-Reconcile the open issue backlog of `pinecone-io/python-sdk-internal` with the
+Reconcile the open issue backlog of this repository with the
 actual state of `main`, then produce an ordered work queue for the upcoming
 public release.
 

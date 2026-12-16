@@ -116,7 +116,25 @@ DEFAULT_EPOCH_ISSUE: int | None = None
 GRPC_SURFACE = "db_data_grpc"
 RESULTS_ENV = "PINECONE_CONFORMANCE_RESULTS"
 
-_ISSUE_URL = "https://github.com/pinecone-io/python-sdk-internal/issues"
+
+def _origin_issues_url() -> str:
+    """Issues URL of the checkout's ``origin`` remote, or ``issues`` if it can't be read."""
+    try:
+        remote = subprocess.run(
+            ["git", "remote", "get-url", "origin"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return "issues"
+    match = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$", remote)
+    return f"https://github.com/{match.group(1)}/issues" if match else "issues"
+
+
+_ISSUE_URL = _origin_issues_url()
 
 _FENCED_COST_USAGE = (
     "fenced from the 2026-10 release by decision: the SDK has never shipped cost-usage exports"

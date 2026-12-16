@@ -31,7 +31,7 @@ pytestmark = [
             "does not yet implement pinecone-io/pinecone-db#18066, so an index "
             "built through Indexes.create()'s dimension=/metric=/vector_type=/"
             "spec= keywords lands on the documents API there; see "
-            "python-sdk-internal#504."
+            "issue #504."
         ),
     ),
     pytest.mark.anyio,
