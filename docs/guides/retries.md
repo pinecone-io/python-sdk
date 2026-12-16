@@ -1,9 +1,10 @@
 # Retries and resilience
 
-The SDK retries failed requests automatically. Three mechanisms stack on top of each other: a
-per-request retry loop with decorrelated jitter, a per-host retry budget that suppresses retries
-during an outage, and an adaptive concurrency gate that throttles bulk operations down when a host
-pushes back.
+The SDK retries failed requests automatically. Three mechanisms stack on top of each other:
+
+- A per-request retry loop with decorrelated jitter.
+- A per-host retry budget that suppresses retries during an outage.
+- An adaptive concurrency gate that throttles bulk operations down when a host pushes back.
 
 Most of that runs on fixed policy. The one configurable piece, `RetryConfig`, reaches the control
 plane and gRPC but not data-plane REST. Read [Where Retry Configuration Applies](#where-retry-configuration-applies)
@@ -35,7 +36,7 @@ requests reach the network, and `max_retries=0` means exactly one.
 ### Writes are retried too
 
 The SDK retries every method, including POST, because most of Pinecone's data-plane writes
-are idempotent at the server: upsert overwrites by ID, and delete-by-ID and update-by-ID
+are idempotent at the server. Upsert overwrites by ID, and delete-by-ID and update-by-ID
 converge on the same state however many times they land.
 
 `start_import` is the exception. The server creates a new import job for every request it
@@ -107,13 +108,17 @@ pc = Pinecone(
 | `max_wait` | `float` | `60.0` | Maximum delay cap in seconds. Also caps how long a server's `Retry-After` can hold a request. |
 | `retryable_status_codes` | `frozenset[int]` | `{408, 429, 500, 502, 503, 504}` | HTTP status codes that trigger a retry. The SDK retries on these codes and raises on all others. |
 
-`RetryConfig` checks these when you build it. A `max_retries` that isn't an integer, a
-`backoff_factor` or `max_wait` that isn't a real number, a status code that isn't an
-integer, or a `bool` in any of them raises `PineconeTypeError`. A negative `max_retries`, a
-negative, NaN or infinite `backoff_factor` or `max_wait`, or a status code outside 100-599
-raises `PineconeValueError`. Other integer and real types, such as NumPy scalars, are
-accepted and stored as `int` and `float`. `retryable_status_codes` can be any collection of
-integers, and is kept as a `frozenset`.
+`RetryConfig` checks these when you build it, and raises:
+
+- `PineconeTypeError` for a `max_retries` that isn't an integer, a `backoff_factor` or
+  `max_wait` that isn't a real number, a status code that isn't an integer, or a `bool` in any
+  of them.
+- `PineconeValueError` for a negative `max_retries`, a negative, NaN or infinite
+  `backoff_factor` or `max_wait`, or a status code outside 100-599.
+
+Other integer and real types, such as NumPy scalars, are accepted and stored as `int` and
+`float`. `retryable_status_codes` can be any collection of integers, and is kept as a
+`frozenset`.
 
 Those four are the whole configurable surface. `RetryConfig` carries a fifth field,
 `on_throttle`, which is how the SDK wires its own adaptive-concurrency callback: the client
@@ -264,9 +269,11 @@ delay, the delays follow a random walk rather than a fixed exponential schedule.
 
 When a retryable response carries a `Retry-After` header the SDK follows it instead of drawing from
 the backoff window. The header is read as a number of seconds; the HTTP-date form is not parsed, and
-an unparseable or negative value falls back to decorrelated jitter. An accepted value is capped at
-`max_wait`, then a random smear of up to half its length is added, so a fleet told to come back in
-10 seconds arrives spread across 10 to 15 seconds rather than in one burst.
+an unparseable or negative value falls back to decorrelated jitter.
+
+An accepted value is capped at `max_wait`, then a random smear of up to half its length is
+added. A fleet told to come back in 10 seconds therefore arrives spread across 10 to 15 seconds
+rather than in one burst.
 
 The delay the SDK actually waited seeds the next window either way, so one `Retry-After` hint widens
 the subsequent backoff draws too.
@@ -277,9 +284,11 @@ the subsequent backoff draws too.
 
 Retrying harder is the wrong response to a host that fails every request, so each host has a
 retry budget. Retryable failures spend it and successful responses slowly refill it. While it
-is depleted, the SDK stops retrying that host. First attempts never consult the budget, so a
-struggling host still gets your traffic without the retry multiplier on top. Against a host
-that answers everything with a retryable error response, calls quickly drop from four attempts to one.
+is depleted, the SDK stops retrying that host.
+
+First attempts never consult the budget, so a struggling host still gets your traffic without
+the retry multiplier on top. Against a host that answers everything with a retryable error
+response, calls quickly drop from four attempts to one.
 
 The budget is keyed by hostname and shared process-wide, so two `Pinecone` clients pointed at
 one host share it. It resets in a forked child.
@@ -332,10 +341,11 @@ print(response.successful_item_count)
 
 If batches keep failing outright with the limit already at its floor, the gate marks the host
 stalled and refuses admission for a cool-down period. Waiting calls abandon their remaining
-batches instead of queueing against a dead host. Those batches arrive in `errors` with
-`disposition="abandoned"` and a message saying they were never sent, and
-`response.failed_items` is what to re-submit once the host recovers. When the cool-down ends,
-the gate probes again from the floor.
+batches instead of queueing against a dead host. When the cool-down ends, the gate probes again
+from the floor.
+
+Abandoned batches arrive in `errors` with `disposition="abandoned"` and a message saying they
+were never sent. `response.failed_items` is what to re-submit once the host recovers.
 
 ### Gate scope
 
@@ -380,8 +390,8 @@ Three gRPC behaviors have no REST counterpart:
   `max_retries=5` a batch that keeps failing on them can run to six attempts plus backoff.
 - **The first retry draws from a wider window.** gRPC seeds the jitter window at ten times
   `backoff_factor` rather than at `backoff_factor`, so the first draw with the defaults spans
-  roughly 0.1 to 3 seconds instead of 0.1 to 0.3. This spreads clients out after a backend
-  restart, which returns UNAVAILABLE to every client at once.
+  roughly 0.1 to 3 seconds instead of 0.1 to 0.3. This spreads clients out when a host
+  returns UNAVAILABLE to every client at once, as it does while restarting.
 - **A negative pushback means stop.** `grpc-retry-pushback-ms: -1` is the server refusing the
   retry, and the transport fails fast instead of backing off.
 
