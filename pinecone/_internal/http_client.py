@@ -477,7 +477,7 @@ def _log_curl(
 
 def _compute_backoff(config: RetryConfig, attempt: int, prev_delay: float | None) -> float:
     """Decorrelated jitter: uniform(base, prev*3), capped at max_wait."""
-    base_delay = config.backoff_factor
+    base_delay = min(config.backoff_factor, config.max_wait)
     if prev_delay is None:
         prev_delay = base_delay
     upper = min(config.max_wait, prev_delay * 3.0)
