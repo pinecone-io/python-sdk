@@ -30,8 +30,8 @@ def validate_schema_field_name(name: str) -> None:
     measures, so a name of multibyte characters fits far fewer of them than an
     ASCII name does. Which names are reserved (``_id``, ``_values``,
     ``_sparse_values``) or otherwise special (a leading ``$``) is the server's
-    call rather than the SDK's — a client-side copy of that list would drift
-    the moment the server's rules changed — so only length is checked here.
+    call rather than the SDK's, so only length is checked here. A client-side
+    copy of that list would drift the moment the server's rules changed.
 
     Raises:
         PineconeValueError: If the name is empty, too long, or holds a

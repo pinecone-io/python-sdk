@@ -41,11 +41,11 @@ class ScalingConfigManual(Struct, kw_only=True):
             read throughput. ``0`` is legal and stops the index serving reads
             entirely — a way to pause the cost of an index you are not
             querying without deleting it.
-        shards: **Deprecated.** Read
-            :attr:`ReadCapacityDedicatedConfig.shards` instead. API version
-            2026-10 moved the shard count out of ``manual``; the SDK copies
-            ``dedicated.shards`` here so code written against 2026-07 keeps
-            reading it. ``None`` when the server reports no shard count.
+        shards: **Deprecated:** read
+            :attr:`ReadCapacityDedicatedConfig.shards` instead. In 11.0.0 the
+            shard count moved out of ``manual``; the SDK copies
+            ``dedicated.shards`` here so code written for 10.x keeps reading
+            it. ``None`` when the server reports no shard count.
     """
 
     replicas: int

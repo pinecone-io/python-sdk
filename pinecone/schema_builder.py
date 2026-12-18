@@ -6,19 +6,24 @@ back a plain ``{"fields": {...}}`` dict rather than a model, so a key this SDK
 version does not yet model still reaches the server unchanged.
 
 The builder helps you structure a schema and discover what each field type
-takes; it is not a full validator. It catches a few mistakes locally, passes
-dict-valued options such as ``embed`` and ``sparse_embed`` through as given,
-and leaves the rest to the server, which is the source of truth: a schema it
-rejects makes the create call raise
+takes; it is not a full validator. It catches a few mistakes locally and
+passes dict-valued options such as ``embed`` and ``sparse_embed`` through as
+given. It leaves the rest to the server, which is the source of truth: a
+schema it rejects makes the create call raise
 :class:`~pinecone.errors.exceptions.ApiError` carrying the server's message.
 
 What belongs in a create schema is narrower than what an index stores. Declare
-the fields you search (a ``dense_vector`` field, a ``sparse_vector`` field,
-and ``string`` fields with full-text search enabled or with integrated
-embedding through ``embed`` / ``sparse_embed``); at least one is required.
+the fields you search; at least one is required:
+
+- A ``dense_vector`` field.
+- A ``sparse_vector`` field.
+- ``string`` fields with full-text search enabled or with integrated
+  embedding through ``embed`` / ``sparse_embed``.
+
 Everything else is metadata: put those values in the documents you upsert and
-they are indexed for filtering automatically, with no declaration at all. An
-index has one dense slot and one sparse slot: at most one field may be a
+they are indexed for filtering automatically, with no declaration at all.
+
+An index has one dense slot and one sparse slot. At most one field may be a
 ``dense_vector`` field or carry ``embed``, and at most one may be a
 ``sparse_vector`` field or carry ``sparse_embed``.
 
@@ -29,17 +34,22 @@ The builder still has methods for the metadata-only declarations
 :meth:`SchemaBuilder.add_string_field` with no search key). The server
 rejects all of them on create, and one rejected field fails the whole request.
 
-Two field types have no method at all. For integrated embedding, pass
-``embed`` or ``sparse_embed`` to :meth:`SchemaBuilder.add_string_field`; the
-``semantic_text`` field type, which is how a legacy integrated index (created
-via :meth:`~pinecone.client.indexes.Indexes.create_for_model`) reports its
-embedded field, is not accepted in a create schema.
-``integer`` is response-only: describe and list return it for indexes that
-pre-date numeric normalisation, but a create schema has no ``integer`` type.
-The builder refuses it wherever a raw ``type`` key could reach a field dict
-(:meth:`SchemaBuilder.add_custom_field` and the ``additional_options``
-parameters), so replaying a described schema into a create request fails
-locally with an explanation instead of with a bare server status code.
+Two field types have no method at all:
+
+- ``semantic_text`` is how a legacy integrated index (created via
+  :meth:`~pinecone.client.indexes.Indexes.create_for_model`) reports its
+  embedded field, and it is not accepted in a create schema. For integrated
+  embedding, pass ``embed`` or ``sparse_embed`` to
+  :meth:`SchemaBuilder.add_string_field`.
+- ``integer`` is response-only: describe and list return it for indexes that
+  pre-date numeric normalisation, but a create schema has no ``integer``
+  type.
+
+The builder refuses ``integer`` wherever a raw ``type`` key could reach a
+field dict (:meth:`SchemaBuilder.add_custom_field` and the
+``additional_options`` parameters). Replaying a described schema into a
+create request then fails locally with an explanation instead of with a bare
+server status code.
 
 .. seealso::
    :meth:`~pinecone.client.indexes.Indexes.create`: the method that consumes
@@ -167,8 +177,8 @@ def _validate_field_type(name: str, field: dict[str, Any]) -> None:
     from describe/list but rejects on create, mapped to the remediation clause
     for that type. Copying a described schema straight into a create request
     is the way these reach the builder, so the message names the field, says
-    the type is response-only, and states what to do instead — the server's
-    own rejection is a plain-text ``422`` with no such guidance.
+    the type is response-only, and states what to do instead. The server's
+    own rejection carries no such guidance.
     """
     from pinecone.errors.exceptions import PineconeValueError
 
@@ -250,15 +260,16 @@ class SchemaBuilder:
     Building the ``{"fields": {...}}`` dict by hand is equally valid and
     equally supported; the builder exists to lay out the field types and
     their options, not to decide what the server accepts. It checks field
-    name and description length, the dimension range and the required keys,
-    and refuses the
-    response-only ``integer`` type when a raw ``type`` key reaches a field
-    dict (:meth:`add_custom_field`, ``additional_options``). It does not check
-    which field combinations the server accepts, or the keys and values inside
-    an ``embed`` or ``sparse_embed`` dict: the metadata-only methods, a second
-    dense vector field, or ``embed={"modle": ...}`` are built as written, and
-    the create call raises :class:`~pinecone.errors.exceptions.ApiError` (a
-    ``400`` or ``422``) with the server's message.
+    name and description length, the dimension range and the required keys.
+    It also refuses the response-only ``integer`` type when a raw ``type`` key
+    reaches a field dict (:meth:`add_custom_field`, ``additional_options``).
+
+    It does not check which field combinations the server accepts, or the
+    keys and values inside an ``embed`` or ``sparse_embed`` dict. The
+    metadata-only methods, a second dense vector field, or
+    ``embed={"modle": ...}`` are built as written, and the create call raises
+    :class:`~pinecone.errors.exceptions.ApiError` (a ``400`` or ``422``) with
+    the server's message.
 
     Examples:
         >>> from pinecone.schema_builder import SchemaBuilder
@@ -843,12 +854,14 @@ class SchemaBuilder:
 
         Two jobs: copying a field definition out of a describe response into
         a new index's schema, and declaring a field type a newer API version
-        offers that this SDK does not model yet. The name is checked and the
-        definition's ``type`` is rejected if it is response-only; the rest of
-        the definition goes through untouched, so anything else wrong with it
-        surfaces as a server error on create rather than here. The one
-        exception is a ``metric`` in capitals, which is lowercased when the
-        create request is sent, not in the schema this builder returns.
+        offers that this SDK does not model yet.
+
+        The name is checked and the definition's ``type`` is rejected if it is
+        response-only. The rest of the definition goes through untouched, so
+        anything else wrong with it surfaces as a server error on create
+        rather than here. The one exception is a ``metric`` in capitals, which
+        is lowercased when the create request is sent, not in the schema this
+        builder returns.
 
         Args:
             name: Field name, e.g. ``"your_vector"``. Replaces any existing
@@ -879,9 +892,10 @@ class SchemaBuilder:
            ``{"type": "integer"}`` is refused here rather than on the wire.
            ``integer`` comes back from describe and list for indexes created
            before numeric values were normalised to float, but a create
-           schema has no ``integer`` type. When replaying a described schema
-           into a create request, drop those fields.
-           :meth:`add_float_field` is no help, because a ``float``
+           schema has no ``integer`` type.
+
+           When replaying a described schema into a create request, drop
+           those fields. :meth:`add_float_field` is no help, because a ``float``
            declaration is rejected on create too, and numeric metadata needs
            no declaration.
         """
@@ -892,18 +906,18 @@ class SchemaBuilder:
     def build(self) -> dict[str, dict[str, Any]]:
         """Return the completed schema dict.
 
-        The result is a deep copy of the builder's state, so writing into it
+        The result is a deep copy of the builder's state. Writing into it
         (adding a forward-compatible key the SDK does not yet model, for
         instance) leaves the builder and every other result of ``build()``
         untouched. One builder can be reused across several indexes even when
         each schema is edited after the fact.
 
         Nothing here checks that the schema is complete or that the server
-        will accept it. The server requires
-        at least one searched field (``dense_vector``, ``sparse_vector``, or
-        ``string`` with ``full_text_search``, ``embed`` or ``sparse_embed``),
-        and a schema without one is built and returned all the same, so that
-        partial schemas can be inspected; the create call is where it fails.
+        will accept it. The server requires at least one searched field:
+        ``dense_vector``, ``sparse_vector``, or ``string`` with
+        ``full_text_search``, ``embed`` or ``sparse_embed``. A schema without
+        one is built and returned all the same, so that partial schemas can be
+        inspected; the create call is where it fails.
 
         Returns:
             ``{"fields": {name: field_dict, ...}}`` ready to pass as the

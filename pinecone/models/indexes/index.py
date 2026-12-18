@@ -85,14 +85,14 @@ class ServerlessSpecInfo(StructDictMixin, Struct, kw_only=True):
         cloud: Cloud provider, from ``deployment.cloud``.
         region: Cloud region, from ``deployment.region``.
         read_capacity: The index's ``read_capacity`` as a plain dict with its
-            ``"mode"`` key, or ``None`` when the response omits it. 2026-07
-            carries this at the top level; read
+            ``"mode"`` key, or ``None`` when the response omits it. The index
+            response carries it at the top level; read
             :attr:`IndexModel.read_capacity` for the typed object.
         source_collection: The index's top-level ``source_collection``.
         schema: The index's typed :attr:`~IndexModel.schema` as a plain dict.
-            Note the shift: in 9.x this key held the *metadata-indexing*
-            schema and was ``None`` by default, whereas the 2026-07 schema
-            declares every field including the vector ones.
+            In 9.x this key held the *metadata-indexing* schema and was
+            ``None`` by default; in 10.0.0 and later it declares every field,
+            vector fields included.
 
     .. deprecated:: 10.0
        Read ``index.deployment``, ``index.read_capacity`` and
@@ -117,12 +117,13 @@ class PodSpecInfo(StructDictMixin, Struct, kw_only=True):
         pod_type: Pod type, from ``deployment.pod_type``.
         replicas: Replica count, from ``deployment.replicas``.
         shards: Shard count, from ``deployment.shards``.
-        pods: Total pod count, computed as ``replicas * shards``. 2026-07 has
-            no independent pods field; that product is the same identity the
-            create path enforces when translating a 9.x ``pods=``.
+        pods: Total pod count, computed as ``replicas * shards``. The index
+            response has no separate pod count; that product is the same
+            identity the create path enforces when translating a 9.x
+            ``pods=``.
         metadata_config: Always ``None``. Metadata fields are indexed
-            automatically at upsert, so 2026-07 neither accepts nor returns a
-            metadata-indexing configuration.
+            automatically at upsert, so there is no metadata-indexing
+            configuration to accept or return.
         source_collection: The index's top-level ``source_collection``.
 
     .. deprecated:: 10.0
@@ -322,20 +323,28 @@ class IndexModel(Struct, kw_only=True, dict=True):
        ``created_at`` stopped being plain attributes.
 
        The first five survive as deprecated properties computed from the
-       fields above: ``dimension``, ``metric`` and ``vector_type`` resolve
-       when the schema has exactly one vector field, :attr:`spec` rebuilds
-       the 9.x ``IndexSpec`` from :attr:`deployment`, :attr:`read_capacity`
-       and :attr:`schema`, and :attr:`embed` rebuilds the 9.x
-       ``ModelIndexEmbed`` from the schema's semantic text field. Every
-       spelling agrees: ``index.metric``, ``index["metric"]``,
-       ``"metric" in index`` and the ``"metric"`` key of :meth:`to_dict` all
-       answer from the same lookup. Where an accessor is ambiguous — two
-       dense fields, say, or a field of a type this SDK version does not know
-       that may be a dense vector — the attribute raises :exc:`AttributeError`, the
-       item access raises :exc:`KeyError` carrying that same explanation,
-       ``in`` is ``False``, and :meth:`to_dict` omits the key.
+       fields above:
 
-       ``created_at`` is genuinely gone, because the 2026-07 API does not
+       - ``dimension``, ``metric`` and ``vector_type`` resolve when the
+         schema has exactly one vector field.
+       - :attr:`spec` rebuilds the 9.x ``IndexSpec`` from
+         :attr:`deployment`, :attr:`read_capacity` and :attr:`schema`.
+       - :attr:`embed` rebuilds the 9.x ``ModelIndexEmbed`` from the
+         schema's semantic text field.
+
+       Every spelling agrees: ``index.metric``, ``index["metric"]``,
+       ``"metric" in index`` and the ``"metric"`` key of :meth:`to_dict` all
+       answer from the same lookup. An accessor can be ambiguous, as with two
+       dense fields, or a field of a type this SDK version does not know that
+       may be a dense vector. Then:
+
+       - The attribute raises :exc:`AttributeError`.
+       - The item access raises :exc:`KeyError` carrying that same
+         explanation.
+       - ``in`` is ``False``.
+       - :meth:`to_dict` omits the key.
+
+       ``IndexModel`` has no ``created_at`` because the server does not
        return a creation timestamp. Reading it raises :exc:`AttributeError`,
        and ``index["created_at"]`` a :exc:`KeyError`, saying so.
     """
@@ -602,7 +611,7 @@ class IndexModel(Struct, kw_only=True, dict=True):
         rather than cached.
 
         ``pod.metadata_config`` is always ``None``: metadata is indexed
-        automatically at upsert, so 2026-07 has no such configuration to
+        automatically at upsert, so there is no such configuration to
         report. ``pod.pods`` is computed as ``replicas * shards``, the same
         identity the create path enforces when translating a 9.x ``pods=``.
 
