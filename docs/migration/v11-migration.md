@@ -819,12 +819,18 @@ your rows are small. Nothing warns, and the rows upserted are the same.
 (v11-create-for-model-embed)=
 ### `create_for_model` sends every `embed` key
 
-`create_for_model` sends an `embed` dict as you wrote it. It leaves out `metric`,
-`dimension`, `read_parameters`, and `write_parameters` when they are `None`, and
-sends any other key even when its value is `None`. An `EmbedConfig` still sends
-only its own fields. `10.x` dropped keys it didn't list, such as `processing_location`, and falsy values, such as
-`"dimension": 0`, so the index was created with the model's defaults. The server
-now judges those values, and rejects the ones it doesn't accept.
+`create_for_model` sends an `embed` dict as you wrote it:
+
+- It leaves out `metric`, `dimension`, `read_parameters`, and `write_parameters`
+  when they are `None`.
+- It sends any other key, even when its value is `None`.
+
+An `EmbedConfig` still sends only its own fields.
+
+`10.x` dropped keys it didn't list, such as `processing_location`, and falsy
+values, such as `"dimension": 0`, so the index was created with the model's
+defaults. `11.0.0` sends those values, and a value Pinecone doesn't accept raises
+an error.
 
 **Before: `10.x`**
 
@@ -856,10 +862,11 @@ pc.indexes.create_for_model(
 ### `None` in gRPC metadata is rejected
 
 Over gRPC, `10.x` dropped a metadata key whose value is `None` from `upsert` and from
-`update(set_metadata=...)` and reported success. `11.0.0` sends the `None` you wrote,
-and the server rejects the request with the 400 `ApiError` REST already raised,
-whose message begins "Metadata value must be a string, number, boolean or list of
+`update(set_metadata=...)` and reported success. `11.0.0` sends the `None` you
+wrote. The request then fails with the 400 `ApiError` REST already raised, whose
+message begins "Metadata value must be a string, number, boolean or list of
 strings, got 'null'".
+
 Leave the key out instead of setting it to `None`. Arguments you leave unset, such as
 `metadata` or `set_metadata`, are not sent on either transport.
 
@@ -868,11 +875,14 @@ Leave the key out instead of setting it to `None`. Arguments you leave unset, su
 
 After `close()`, or after its `with` block ends, a client raises `PineconeError` on
 every call it would send over the connections it had open. This covers `Pinecone`,
-`AsyncPinecone`, and every index handle, REST and gRPC. `pc.inference` or
-`pc.assistants` used for the first time after `close()`, and an index opened from a
-closed client, get new connections, so create a new client instead. In `10.x` some
-calls on a closed client still went out, including every gRPC call, and others
-raised `RuntimeError`. The error is `PineconeError` itself, not
+`AsyncPinecone`, and every index handle, REST and gRPC.
+
+Two things get new connections after `close()`: `pc.inference` or `pc.assistants`
+used for the first time, and an index opened from a closed client. Create a new
+client instead.
+
+In `10.x` some calls on a closed client still went out, including every gRPC
+call, and others raised `RuntimeError`. The error is `PineconeError` itself, not
 `PineconeRuntimeError`, so it isn't a `RuntimeError` and `except RuntimeError` no
 longer catches it.
 
@@ -921,9 +931,11 @@ client raised `OverflowError`. A gRPC index can't run without a deadline, so
 
 The assistant `upload_file()` and `delete_file()` calls wait for their file operation
 and now return only when it reports `Completed`. They raise `PineconeError` when it
-reports `Failed`, as `10.x` did. `10.x` returned as soon as the status was anything
-other than `Processing` or `Failed`, so a status it didn't know ended the wait
-before the operation finished. The `timeout=` argument still bounds the wait and
+reports `Failed`, as `10.x` did.
+
+`10.x` returned as soon as the status was anything other than `Processing` or
+`Failed`, so a status it didn't know ended the wait before the operation
+finished. The `timeout=` argument still bounds the wait and
 raises `PineconeTimeoutError` when it runs out.
 
 (v11-grpc-settings)=
@@ -932,21 +944,28 @@ raises `PineconeTimeoutError` when it runs out.
 `pc.index(..., grpc=True)` now takes `additional_headers`, `proxy_headers`,
 `ssl_ca_certs`, `ssl_verify`, `connection_pool_maxsize`, and `timeout` from the
 `Pinecone` client, as `pc.index(...)` does. `10.x` ignored them and used the gRPC
-defaults. `proxy_url` already reached the gRPC channel in `10.x`, and now also
-reaches the REST-backed methods. `additional_headers` go out as gRPC metadata, and
-`ssl_ca_certs` replaces the system roots, as it does on REST. `ssl_verify=False` and
-`connection_pool_maxsize` reach only the REST-backed methods (`search`,
-`search_records`, `upsert_records`, and the import methods), because the gRPC channel always verifies
-certificates and uses one connection. `pc.index(..., grpc=True)` raises
-`PineconeValueError` when a header name in `additional_headers` can't be sent as
-gRPC metadata, or when `ssl_ca_certs` holds no certificate.
+defaults. Where each setting goes:
+
+- `additional_headers` go out as gRPC metadata.
+- `ssl_ca_certs` replaces the system roots, as it does on REST.
+- `ssl_verify=False` and `connection_pool_maxsize` reach only the REST-backed
+  methods (`search`, `search_records`, `upsert_records`, and the import methods),
+  because the gRPC channel always verifies certificates and uses one connection.
+- `proxy_url` already reached the gRPC channel in `10.x`, and now also reaches the
+  REST-backed methods.
+
+`pc.index(..., grpc=True)` raises `PineconeValueError` when a header name in
+`additional_headers` can't be sent as gRPC metadata, or when `ssl_ca_certs` holds
+no certificate.
 
 The timeout is the change most likely to show. A `timeout` you set on `Pinecone`
-now applies to each gRPC call. `10.x` gave every gRPC call 20 seconds, so a short
-control-plane timeout can now cut off a large gRPC upsert or query with
-`PineconeTimeoutError`. A per-call `timeout=` can't lengthen it: the channel keeps
-the client's deadline, and the shorter of the two applies. Leave `timeout` unset
-on the client you take a gRPC index from, and the index keeps 20 seconds.
+now applies to each gRPC call.
+
+`10.x` gave every gRPC call 20 seconds, so a short control-plane timeout can now
+cut off a large gRPC upsert or query with `PineconeTimeoutError`. A per-call
+`timeout=` can't lengthen it: the channel keeps the client's deadline, and the
+shorter of the two applies. Leave `timeout` unset on the client you take a gRPC
+index from, and the index keeps 20 seconds.
 
 **Before: `10.x`**
 
@@ -966,13 +985,16 @@ grpc_index = pc_data.index("article-search", grpc=True)
 grpc_index.query(vector=[0.012, -0.087, 0.153], top_k=10)  # 1536-dim vector
 ```
 
-Or set `Pinecone(timeout=...)` at least as long as your slowest gRPC call needs. A
-`RetryConfig` passed to `Pinecone`, or straight to `GrpcIndex(retry_config=...)`,
-also reaches a gRPC index's REST-backed methods now, so `max_retries` and
+Or set `Pinecone(timeout=...)` at least as long as your slowest gRPC call needs.
+
+A `RetryConfig` passed to `Pinecone`, or straight to `GrpcIndex(retry_config=...)`,
+also reaches a gRPC index's REST-backed methods now. Its `max_retries` and
 `retryable_status_codes` change how often `search`, `search_records`,
-`upsert_records`, and the import methods retry. Those methods retry connection
-errors and timeouts too (`start_import` only when the connection never opened), so
-`max_retries` multiplies their per-call timeout. See [`start_import` isn't
+`upsert_records`, and the import methods retry.
+
+Those methods retry connection errors and timeouts too (`start_import` only when
+the connection never opened), so `max_retries` multiplies their per-call timeout.
+See [`start_import` isn't
 retried](#v11-start-import-retry).
 
 (v11-http-host)=
@@ -981,7 +1003,7 @@ retried](#v11-start-import-retry).
 A `grpc_scheme` you set, by argument or by `PINECONE_GRPC_SCHEME`, now also applies
 to the REST-backed methods of a gRPC index, and `index.host` reports it. `10.x`
 dialled those methods over `https://`, so with `grpc_scheme="http"` against
-Pinecone Local or a plaintext gateway, `search`, `search_records`,
+Pinecone Local or a plaintext proxy, `search`, `search_records`,
 `upsert_records`, and the import methods failed with a TLS error
 (`PineconeConnectionError`).
 
@@ -1029,14 +1051,19 @@ left in place, so turn deletion protection off and call it again.
 (v11-last-page-token)=
 ### The last page of a list has a `None` token
 
-A server can end a listing with an empty `next` token, `""`, instead of leaving
-the token out. `11.0.0` reads `""` as `None`. `10.x` read it as another page, so
-every listing that met one requested the same page forever: `index.list()`,
-`list_imports()`, `list_namespaces()`, `documents.list()`, the assistant, file,
-and operation listings, the backup schedule listings, and the admin listings of
-users, service accounts, invites, and role bindings. Those calls now stop. On the
-last page, `pagination.next` of a `*_paginated` call or a backup listing, and
-`next` of an assistant `*_page` call, are `None`.
+A listing can end with an empty `next` token, `""`, instead of leaving the token
+out. `11.0.0` reads `""` as `None`.
+
+`10.x` read it as another page, so every listing that met one requested the same
+page forever. These listings now stop:
+
+- `index.list()`, `list_imports()`, `list_namespaces()`, and `documents.list()`
+- the assistant, file, and operation listings
+- the backup schedule listings
+- the admin listings of users, service accounts, invites, and role bindings
+
+On the last page, `pagination.next` of a `*_paginated` call or a backup listing,
+and `next` of an assistant `*_page` call, are `None`.
 
 A loop that pages by hand should stop on `pagination.next`, not on `pagination`:
 the last page can carry a `pagination` object whose `next` is `None`.
@@ -1059,9 +1086,10 @@ Nothing warns. A loop that hung on such a listing in `10.x` now finishes.
 
 When `limit` runs out exactly at the end of a page, a list paginator stops there.
 `10.x` fetched one more page first, so its `pagination_token` pointed past a page
-that was never read, and resuming from it skipped that page. `11.0.0` makes one
-fewer request, and resuming from `pagination_token` continues from the next unread
-item. Nothing warns. Only code that saves `pagination_token` and resumes from it
+that was never read, and resuming from it skipped that page.
+
+`11.0.0` makes one fewer request, and resuming from `pagination_token` continues
+from the next unread item. Nothing warns. Only code that saves `pagination_token` and resumes from it
 sees a difference.
 
 (v11-error-text)=
@@ -1092,8 +1120,8 @@ class, `status_code`, and the server's error code instead.
   and its message now adds that `pc.index(host=...)` still opens the index, with
   the host from the Pinecone console. See [Incompatible
   resources](incompatible-resources.md).
-- `str(exc)` of a data-plane REST error names the error code. `10.x` printed
-  `[400] message`; `11.0.0` prints `[400 INVALID_ARGUMENT] message`. Control-plane
+- `str(exc)` of a data-plane REST error names the error code: `11.0.0` prints
+  `[400 INVALID_ARGUMENT] message` where `10.x` printed `[400] message`. Control-plane
   errors already read like `[404 NOT_FOUND] message` in `10.x`. See
   [data-plane REST errors](v11-error-fields.md#data-plane-rest-errors-set-code-reason-and-details).
 - `str(exc)` of an `ApiError` adds the server's reason and details when it sends
@@ -1113,6 +1141,7 @@ so response models read a value they don't know as `None` instead of failing.
 A read capacity `mode` this SDK doesn't know reads as `read_capacity=None`, so
 describing or listing such an index works. `10.x` raised `ResponseParsingError`
 on describe, and `pc.indexes.list()` logged a message and left the index out.
+
 The same holds for a read capacity `status` without a `state`:
 `read_capacity.status.state` reads as `None`.
 `archive-search` below is an index whose read capacity mode this SDK doesn't know.
@@ -1181,6 +1210,7 @@ A read capacity change made while another is still being applied, including the
 provisioning right after create, fails with error code `ABORTED`. Under `2026-07`
 the same case was refused as forbidden, so it now raises `ConflictError` where
 `10.x` raised `ForbiddenError`. `configure` doesn't retry this `ConflictError`.
+
 `create` stops waiting once the index is ready, which can come before its dedicated
 read capacity is: `read_capacity.status.state` is still `"Migrating"` or
 `"Scaling"` until it is. The snippets switch `support-tickets` from autoscaling to
@@ -1294,10 +1324,13 @@ Over gRPC, `10.x` raised a bare `PineconeError`, with no status code or error co
 for `FAILED_PRECONDITION`, `ABORTED`, `OUT_OF_RANGE`, `UNIMPLEMENTED`, `DATA_LOSS`,
 and `CANCELLED`, and a plain `ApiError` for `RESOURCE_EXHAUSTED`. `11.0.0` raises the
 class REST raises for the same error, with `code` set to the status name;
-[the table](v11-error-fields.md) lists each one. A `CANCELLED` from the client's own
-timeout still raises `PineconeTimeoutError`. `UNAVAILABLE` and `DEADLINE_EXCEEDED`
-still raise `PineconeConnectionError` and `PineconeTimeoutError` over gRPC, where
-REST raises `ServiceError` (503, 504). Over REST, a data-plane
+[the table](v11-error-fields.md) lists each one.
+
+A `CANCELLED` from the client's own timeout still raises `PineconeTimeoutError`.
+`UNAVAILABLE` and `DEADLINE_EXCEEDED` still raise `PineconeConnectionError` and
+`PineconeTimeoutError` over gRPC, where REST raises `ServiceError` (503, 504).
+
+Over REST, a data-plane
 `FAILED_PRECONDITION` from an endpoint other than the documents API arrives as HTTP
 400 and raises `FailedPreconditionError` where `10.x` raised a plain `ApiError`. The
 documents API (`index.documents`) sends it as HTTP 412, which already raised
@@ -1306,8 +1339,10 @@ documents API (`index.documents`) sends it as HTTP 412, which already raised
 Every one of these classes is an `ApiError`, so `except PineconeError` and
 `except ApiError` still catch them. A handler that catches `ApiError` before
 `PineconeError`, and counts on these statuses skipping it, now takes the other
-branch. The gRPC channel retries `ABORTED` and `RESOURCE_EXHAUSTED` first, as in
-`10.x`, so these classes reach your code only once its retries run out. This uses
+branch.
+
+The gRPC channel retries `ABORTED` and `RESOURCE_EXHAUSTED` first, as in `10.x`,
+so these classes reach your code only once its retries run out. This uses
 the gRPC index from [A gRPC index takes the client's
 settings](#v11-grpc-settings), with a write that conflicts with another.
 
