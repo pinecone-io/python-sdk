@@ -396,10 +396,10 @@ class Projects:
             max_pods (int | None): New pod ceiling, under the same pod-access constraint
                 as :meth:`create`. Left unchanged if omitted.
             force_encryption_with_cmek (bool | None): New CMEK enforcement setting.
-                Enabling it needs the same entitlement as :meth:`create`, and it is a
-                one-way door: a project with CMEK on cannot have it turned off, while
-                passing ``False`` for a project that never had it on is a no-op. Left
-                unchanged if omitted.
+                Enabling it needs the same entitlement as :meth:`create`. It is a
+                one-way door: a project with CMEK on cannot have it turned off. Passing
+                ``False`` for a project that never had it on is a no-op. Left unchanged
+                if omitted.
 
         Returns:
             A :class:`ProjectModel` reflecting the stored state after the change.
@@ -531,16 +531,17 @@ class Projects:
     ) -> None:
         """Empty a project of every resource, then delete it permanently.
 
-        Destructive and unattended: it creates a temporary API key scoped to the project,
-        uses that key to delete every index, collection, assistant, and backup in it,
-        including ones this API version can't describe, deletes the temporary key, and
-        finally deletes the project. Nothing is recoverable afterwards. It also blocks for
-        as long as the deletions take, retrying failed cleanup passes up to *max_attempts*
-        times with *retry_delay* seconds between them.
+        Destructive and unattended: nothing is recoverable afterwards. It creates a
+        temporary API key scoped to the project and uses that key to delete every index,
+        collection, assistant, and backup in it, including ones this API version can't
+        describe. It then deletes the temporary key, and finally the project.
 
-        Creating that temporary key is the first thing it does, so a project whose API-key
-        quota is already full cannot be cleaned up at all: the error names the quota and
-        nothing has been deleted. Free a key slot and call again.
+        It blocks for as long as the deletions take. It retries failed cleanup passes up
+        to *max_attempts* times, with *retry_delay* seconds between them.
+
+        Creating that temporary key is the first thing it does. A project whose API-key
+        quota is already full therefore cannot be cleaned up at all: the error names the
+        quota, and nothing has been deleted. Free a key slot and call again.
 
         Cleanup is not atomic. It covers every resource kind that blocks a project delete,
         but anything created in the project while cleanup is running can still leave the
@@ -566,12 +567,12 @@ class Projects:
                 cannot be created, usually because of the project's API-key quota. Nothing is
                 deleted in this case, and the message says so and how to clear it. Also
                 raised if an index this API version can't describe has deletion protection
-                on. That fails fast: there is no retry and no wait, the temporary key is
-                still deleted, and the message names the index and the API version that can
-                turn protection off, or, when no public API version can describe the index
-                yet, says to contact Pinecone support. The pass stops at that index, so collections,
-                assistants and backups it had not reached yet remain, and the project is
-                not deleted.
+                on. That fails fast: there is no retry and no wait, and the temporary key
+                is still deleted. The message names the index and the API version that can
+                turn protection off. When no public API version can describe the index yet,
+                it says to contact Pinecone support instead. The pass stops at that index,
+                so collections, assistants and backups it had not reached yet remain, and
+                the project is not deleted.
             :exc:`~pinecone.errors.exceptions.FailedPreconditionError`: If the project is
                 still not empty when the final delete runs, because something was created
                 in it while cleanup ran or cleanup could not remove a resource. The error
@@ -669,8 +670,9 @@ class Projects:
 
         The project must already be empty. Indexes, collections, assistants, and backups
         all block the delete, and the error names the first kind still there. API keys
-        are *not* a blocker; they are deleted with the project. Use
-        :meth:`delete_with_cleanup` to clear the blockers first. Nothing here is
+        are *not* a blocker; they are deleted with the project.
+
+        Use :meth:`delete_with_cleanup` to clear the blockers first. Nothing here is
         recoverable.
 
         Args:

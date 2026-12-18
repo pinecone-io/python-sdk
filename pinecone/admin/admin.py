@@ -263,10 +263,12 @@ class Admin:
         ``client_secret`` come either from
         :meth:`admin.service_accounts.create()
         <pinecone.admin.service_accounts.ServiceAccounts.create>`, once you already hold
-        admin credentials, or from the Pinecone console under organization settings, which
-        is how the first pair is obtained: nothing can authenticate an :class:`Admin` until
-        one service account exists. Either way the ``client_secret`` is shown exactly once,
-        and :meth:`~pinecone.admin.service_accounts.ServiceAccounts.rotate_secret` is the
+        admin credentials, or from the Pinecone console under organization settings. The
+        console is how the first pair is obtained: nothing can authenticate an
+        :class:`Admin` until one service account exists.
+
+        Either way the ``client_secret`` is shown exactly once, and
+        :meth:`~pinecone.admin.service_accounts.ServiceAccounts.rotate_secret` is the
         only way to get another.
 
     .. note::

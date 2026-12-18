@@ -34,8 +34,7 @@ class OrganizationModel(StructDictMixin, Struct, kw_only=True):
             ``"developer"`` or ``"enterprise"``.
 
     The server reports ``plan``, ``payment_status`` and ``support_tier`` in
-    lowercase (``"standard"``, not ``"Standard"``), as it did under API
-    version 2026-07; earlier SDK docs showed them capitalized. The SDK passes
+    lowercase (``"standard"``, not ``"Standard"``). The SDK passes
     them through unchanged, so compare against the lowercase names, and
     expect values not listed here.
 

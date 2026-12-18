@@ -3,7 +3,9 @@
 Re-exports the control-plane enums, models, and specs that used to live
 here, matching what :mod:`pinecone.control` exports. Preserved to keep
 pre-rewrite callers working. New code should import them from the top-level
-:mod:`pinecone` namespace. ``DBControl``, ``DBControlAsyncio``,
+:mod:`pinecone` namespace.
+
+``DBControl``, ``DBControlAsyncio``,
 ``PodSpecDefinition``, ``ServerlessSpecDefinition``, ``ConfigureIndexEmbed``,
 and ``CreateIndexForModelEmbedTypedDict`` also used to live here and are not
 re-exported;

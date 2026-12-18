@@ -138,7 +138,7 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
     """Async control-plane operations for Pinecone assistants.
 
     A Pinecone assistant is a managed question-answering service grounded in
-    documents you upload to it: create the assistant, upload files, then chat
+    documents you upload to it. Create the assistant, upload files, then chat
     against them and get answers with citations back to the files that
     supported each claim.
 
@@ -1695,11 +1695,13 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
 
         .. note::
            On a streaming request the timeout applies to the gap between
-           chunks rather than the whole response, and the default is raised so
-           a model that thinks for a while isn't mistaken for a dead
-           connection. Pass *timeout* to change it. A stream that exceeds its
-           timeout raises :exc:`PineconeTimeoutError` partway through
-           iteration, after earlier chunks have already been yielded.
+           chunks rather than the whole response. The default is raised so a
+           model that thinks for a while isn't mistaken for a dead connection.
+           Pass *timeout* to change it.
+
+           A stream that exceeds its timeout raises :exc:`PineconeTimeoutError`
+           partway through iteration, after earlier chunks have already been
+           yielded.
         """
         if stream and json_response:
             raise PineconeValueError("json_response cannot be used with stream=True")
@@ -1900,11 +1902,13 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
 
         .. note::
            On a streaming request the timeout applies to the gap between
-           chunks rather than the whole response, and the default is raised so
-           a model that pauses for longer while reasoning isn't mistaken for a
-           dead connection. Pass *timeout* to widen it further. A stream that
-           exceeds its timeout raises :exc:`PineconeTimeoutError` partway
-           through iteration, after earlier chunks have already been yielded.
+           chunks rather than the whole response. The default is raised so a
+           model that pauses for longer while reasoning isn't mistaken for a
+           dead connection. Pass *timeout* to widen it further.
+
+           A stream that exceeds its timeout raises :exc:`PineconeTimeoutError`
+           partway through iteration, after earlier chunks have already been
+           yielded.
         """
         parsed: list[Message] = [
             m if isinstance(m, Message) else Message.from_dict(m) for m in messages

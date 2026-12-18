@@ -8,13 +8,15 @@ there is no cron expression or caller-chosen timezone. The SDK always sends
 ``"time-based"`` as the schedule type, so :meth:`create` takes no ``type``
 argument.
 
-Each of the two listings comes in two shapes. :meth:`BackupSchedules.list` and
-:meth:`BackupSchedules.history` return one page plus its pagination token,
-matching :meth:`~pinecone.client.backups.Backups.list`.
-:meth:`BackupSchedules.iter_schedules` and
-:meth:`BackupSchedules.iter_history` return a
-:class:`~pinecone.models.pagination.Paginator` that walks every page, matching
-:meth:`~pinecone.client.indexes.Indexes.list_backups`.
+Each of the two listings comes in two shapes:
+
+- :meth:`BackupSchedules.list` and :meth:`BackupSchedules.history` return one
+  page plus its pagination token, matching
+  :meth:`~pinecone.client.backups.Backups.list`.
+- :meth:`BackupSchedules.iter_schedules` and :meth:`BackupSchedules.iter_history`
+  return a :class:`~pinecone.models.pagination.Paginator` that walks every page,
+  matching :meth:`~pinecone.client.indexes.Indexes.list_backups`.
+
 Prefer the iterators unless you are driving the token yourself; see
 `Pagination <https://sdk.pinecone.io/python/guides/pagination.html>`__.
 """

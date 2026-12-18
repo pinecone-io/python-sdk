@@ -34,8 +34,9 @@ class RoleBindings:
     A role binding grants one ``role`` to one principal (a user, service
     account, API key, or pending invite) at one scope, either the organization
     or a single project. Nothing else confers permissions, so this namespace is
-    where a principal's access is read and changed. The other admin namespaces
-    carry no role bindings in their models; :meth:`list` with
+    where a principal's access is read and changed.
+
+    The other admin namespaces carry no role bindings in their models; :meth:`list` with
     ``principal_type`` and ``principal_id`` is how to read a principal's
     access. Reach it as ``admin.role_bindings``; do not construct it directly.
 
@@ -285,10 +286,10 @@ class RoleBindings:
                 If the principal or the resource does not exist in the caller's
                 organization, including a user who is not yet a member.
             :exc:`~pinecone.errors.exceptions.ConflictError`:
-                If an identical binding already exists (the grant is already in
-                force, so this is usually safe to treat as success), or the
-                principal is an invite that has already been accepted, in which
-                case bind the role to the resulting user.
+                If an identical binding already exists, or the principal is an
+                invite that has already been accepted. An identical binding means
+                the grant is already in force, so this is usually safe to treat as
+                success. For an accepted invite, bind the role to the resulting user.
             :exc:`~pinecone.errors.exceptions.ForbiddenError`:
                 If the caller may not create bindings at that scope, would be
                 granting a permission it does not itself hold, or the
@@ -329,14 +330,16 @@ class RoleBindings:
             ... )
 
         .. note::
-            The server decides whether a grant is allowed. A project-scoped
-            binding must name a project role, an ``api_key`` principal accepts
-            only the roles a key can hold (see
-            :class:`~pinecone.models.admin.api_key.APIKeyRole`), some roles
-            depend on the organization's plan, and the caller cannot grant a
-            permission it does not itself hold. Each rejection names the role
-            and the scope, and a plan rejection names the plan, so read the
-            message rather than checking the rules in advance.
+            The server decides whether a grant is allowed:
+
+            - A project-scoped binding must name a project role.
+            - An ``api_key`` principal accepts only the roles a key can hold (see
+              :class:`~pinecone.models.admin.api_key.APIKeyRole`).
+            - Some roles depend on the organization's plan.
+            - The caller cannot grant a permission it does not itself hold.
+
+            Each rejection names the role and the scope, and a plan rejection names
+            the plan. Read the message rather than checking the rules in advance.
 
         .. seealso::
            - :meth:`delete`: the second half of a role change, which must run
@@ -425,11 +428,11 @@ class RoleBindings:
                 repeat of a successful delete.
             :exc:`~pinecone.errors.exceptions.ConflictError`:
                 If deleting the binding would leave the organization without an
-                owner, remove a user's last organization role while they hold
-                other bindings, or remove a pending invite's last organization
-                role; or if the organization's users are managed by an identity
-                provider. Grant the replacement binding first, or make the change
-                in the identity provider.
+                owner, or remove a user's last organization role while they hold
+                other bindings. Also raised if it would remove a pending invite's
+                last organization role, or if the organization's users are managed
+                by an identity provider. Grant the replacement binding first, or
+                make the change in the identity provider.
 
         Examples:
             >>> from pinecone import Admin

@@ -35,15 +35,19 @@ in for a full 1536-dimensional embedding::
         score_by=[DenseVectorQuery(field="your_vector", values=[0.012, -0.087, 0.153])],
     )
 
-How the index was created decides which data-plane interface it answers on. An
-index declaring a ``schema`` of your own field names stores documents, read and
-written through ``index.documents``. The vector methods :meth:`Index.upsert` and
-:meth:`Index.query` serve indexes created with top-level ``dimension`` and
-``metric``, and the server rejects them on a schema-based index. A legacy
-integrated index, built by ``pc.indexes.create_for_model()``, requires the legacy
-Records API: it embeds text server-side, so you search it with text rather than
-with a vector (for a new index, give a document index a field with integrated
-embedding instead)::
+How the index was created decides which data-plane interface it answers on:
+
+- An index declaring a ``schema`` of your own field names stores documents, read
+  and written through ``index.documents``.
+- The vector methods :meth:`Index.upsert` and :meth:`Index.query` serve indexes
+  created with top-level ``dimension`` and ``metric``. The server rejects them on
+  a schema-based index.
+- A legacy integrated index, built by ``pc.indexes.create_for_model()``, requires
+  the legacy Records API. It embeds text server-side, so you search it with text
+  rather than with a vector.
+
+For a new index, give a document index a field with integrated embedding instead.
+A legacy integrated index is searched with text::
 
     index = pc.index("semantic-search")
     results = index.search(

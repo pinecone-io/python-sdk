@@ -119,10 +119,11 @@ class AsyncRestoreJobs:
         .. warning::
            The restore-job listing is not exhaustive. Pages can overlap,
            pagination can end while jobs remain, and jobs whose target index
-           has been deleted are left out. De-duplicate by ``restore_job_id``,
-           and never conclude a job does not exist because the listing omits
-           it. To track a specific restore, keep its ``restore_job_id`` and
-           call :meth:`describe`.
+           has been deleted are left out.
+
+           De-duplicate by ``restore_job_id``, and never conclude a job does not
+           exist because the listing omits it. To track a specific restore, keep
+           its ``restore_job_id`` and call :meth:`describe`.
         """
         params: dict[str, Any] = restore_job_list_params(
             limit=limit, pagination_token=pagination_token

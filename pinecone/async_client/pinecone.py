@@ -74,9 +74,10 @@ class AsyncPinecone:
     `Sync vs async clients <https://sdk.pinecone.io/python/guides/sync-vs-async.html>`__
     compares the two. The one shape difference is
     :meth:`index`: here it is a coroutine you await, so the one describe request a
-    cache-missing name costs does not block the event loop, and it takes no
-    ``grpc=`` argument, the gRPC transport being sync-only. Any call can raise the
-    connection, timeout, and API errors catalogued in
+    cache-missing name costs does not block the event loop. It also takes no
+    ``grpc=`` argument, because the gRPC transport is sync-only.
+
+    Any call can raise the connection, timeout, and API errors catalogued in
     `Error handling <https://sdk.pinecone.io/python/guides/error-handling.html>`__,
     and every ``Raises:`` section below names only
     what is specific to that method.

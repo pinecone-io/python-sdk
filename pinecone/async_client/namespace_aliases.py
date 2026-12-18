@@ -32,7 +32,9 @@ class AsyncNamespaceAliases:
     An alias is a second name for a namespace. Reads that use it are served from the
     namespace it points at, its target, so your code keeps one name while you move the
     alias between namespaces with :meth:`update`. Writes that name an alias are
-    rejected. Accessed via
+    rejected.
+
+    Accessed via
     :attr:`~pinecone.async_client.async_index.AsyncIndex.namespace_aliases`; not
     constructed directly. Every method is keyword-only.
 
@@ -116,8 +118,9 @@ class AsyncNamespaceAliases:
         .. seealso::
            - :meth:`update`: move an existing alias to another
              namespace.
-           - :meth:`~pinecone.async_client.async_index.AsyncIndex.create_namespace`:
-             create the namespace an alias points at.
+           - :meth:`index.namespaces.create()
+             <pinecone.async_client.namespaces.AsyncNamespaces.create>`: create the
+             namespace an alias points at.
         """
         require_non_empty("name", name)
         require_str("target_namespace", target_namespace)
@@ -266,7 +269,8 @@ class AsyncNamespaceAliases:
                 await idx.namespace_aliases.delete(name="movies-staging")
 
         .. seealso::
-           :meth:`~pinecone.async_client.async_index.AsyncIndex.delete_namespace`:
+           :meth:`index.namespaces.delete()
+           <pinecone.async_client.namespaces.AsyncNamespaces.delete>`:
            delete a namespace and its data. A namespace that an alias points at cannot
            be deleted until the alias is repointed or deleted.
         """

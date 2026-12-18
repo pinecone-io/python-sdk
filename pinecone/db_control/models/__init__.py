@@ -2,8 +2,10 @@
 
 Re-exports the control-plane models and specs that used to live here.
 Preserved to keep pre-rewrite callers working. New code should import them
-from the top-level :mod:`pinecone` namespace. ``PodSpecDefinition`` and
-``ServerlessSpecDefinition`` also used to live here; ``index.spec.pod`` and
+from the top-level :mod:`pinecone` namespace.
+
+``PodSpecDefinition`` and ``ServerlessSpecDefinition`` also used to live here;
+``index.spec.pod`` and
 ``index.spec.serverless`` now hold a :class:`~pinecone.PodSpecInfo` and a
 :class:`~pinecone.ServerlessSpecInfo` in their place.
 

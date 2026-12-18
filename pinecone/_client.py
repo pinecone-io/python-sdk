@@ -612,9 +612,9 @@ class Pinecone:
                 IP address, ``localhost``, or ``*.localhost``.
             grpc (bool): Return a :class:`~pinecone.grpc.GrpcIndex` that carries
                 data-plane operations over gRPC rather than HTTP. The scheme it
-                dials comes from the ``grpc_scheme`` given to :class:`Pinecone`,
-                and it takes this client's headers, proxy, TLS and pool settings
-                as the HTTP index does; ``ssl_verify=False`` and
+                dials comes from the ``grpc_scheme`` given to :class:`Pinecone`.
+                It takes this client's headers, proxy, TLS and pool settings as
+                the HTTP index does. ``ssl_verify=False`` and
                 ``connection_pool_maxsize`` reach only its REST-backed methods,
                 having no gRPC equivalent. It takes ``timeout`` only if you set
                 one, and otherwise keeps the gRPC default of 20 seconds.

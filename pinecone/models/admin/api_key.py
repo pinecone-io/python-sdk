@@ -159,9 +159,9 @@ class APIKeyModel(StructDictMixin, Struct, kw_only=True):
 class APIKeyWithSecret(StructDictMixin, Struct, kw_only=True):
     """Response model for an API key together with its secret value.
 
-    Returned only by :meth:`ApiKeys.create() <pinecone.admin.api_keys.ApiKeys.create>`, and the
-    secret it carries is obtainable exactly once: no later request returns it,
-    and there is no rotation for API keys, so a lost secret means creating a
+    Returned only by :meth:`ApiKeys.create() <pinecone.admin.api_keys.ApiKeys.create>`.
+    The secret it carries is obtainable exactly once: no later request returns it.
+    There is no rotation for API keys, so a lost secret means creating a
     replacement key and deleting the old one.
 
     Attributes:
@@ -275,7 +275,7 @@ class APIKeyList:
 
         Returns:
             list[str | None]: API key names in the same order as the list.
-                Elements are ``None`` for keys whose backend display label is unset.
+                Elements are ``None`` for keys that have no name.
 
         Examples:
             >>> from pinecone import Admin

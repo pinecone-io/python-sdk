@@ -385,13 +385,15 @@ class ContextResponse(StructDictMixin, Struct, kw_only=True):
     when you want to run your own model over the assistant's retrieval, or to
     see what an assistant would have been given.
 
-    ``snippets`` holds :data:`ContextSnippet`, which is two classes. A
-    :class:`TextSnippet` has a string ``content``. A
-    :class:`MultimodalSnippet` has a list of blocks instead — each a
-    :class:`ContextTextBlock` (``block.text``) or a
-    :class:`ContextImageBlock` (``block.caption``, plus ``block.image_data``
-    when the request set ``include_binary_content=True``). Branch with
-    ``isinstance``, not on a ``type`` attribute: the snippet and block classes
+    ``snippets`` holds :data:`ContextSnippet`, which is two classes:
+
+    - A :class:`TextSnippet` has a string ``content``.
+    - A :class:`MultimodalSnippet` has a list of blocks instead — each a
+      :class:`ContextTextBlock` (``block.text``) or a
+      :class:`ContextImageBlock` (``block.caption``, plus ``block.image_data``
+      when the request set ``include_binary_content=True``).
+
+    Branch with ``isinstance``, not on a ``type`` attribute: the snippet and block classes
     do not re-expose their wire tag, so ``snippet.type`` raises
     :exc:`AttributeError`. Both snippet classes carry ``score`` and
     ``snippet.reference.file.name``.
