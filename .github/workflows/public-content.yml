@@ -25,6 +25,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: pinecone-io/sdk-styleguide/actions/public-scan@7bb14789989f825608fc8b33a4317966c3cc21b2
+      - uses: pinecone-io/sdk-styleguide/actions/public-scan@3f0d028ceb484732b36cc8a38eedbc187e3ea492
         with:
           denylist: ${{ vars.PUBLIC_SCAN_DENYLIST }}

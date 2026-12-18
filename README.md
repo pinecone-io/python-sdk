@@ -6,7 +6,7 @@ Requires Python 3.10+.
 
 Upgrading from 9.x? `create` and `configure` moved from `spec=`/`dimension=` to `schema=`/`deployment=`; see the [v10 migration guide](https://sdk.pinecone.io/python/migration/v10-migration.html) for the field-by-field mapping.
 
-Upgrading from 10.x? See the [v11 migration guide](https://sdk.pinecone.io/python/migration/v11-migration.html) for what changes with API version 2026-10.
+Upgrading from 10.x? See the [v11 migration guide](https://sdk.pinecone.io/python/migration/v11-migration.html) for what changes in 11.0.0.
 
 ## Installation
 
@@ -135,7 +135,7 @@ The unit suite must leave the working tree clean: `git status` is expected to re
 no changes after a bare `uv run pytest tests/unit`. Use `tmp_path` /
 `tmp_path_factory` if a test genuinely needs a file on disk.
 
-Integration suites that hit a real backend are opt-in because they cost money;
+Integration suites that call the live Pinecone API are opt-in because they cost money;
 each module documents its own gate. Before any release that touches retry logic, HTTP
 transport, the AIMD adaptive-concurrency limiter, or the batch-upsert path, run
 `tests/integration/test_retry_smoke.py` with `PINECONE_API_KEY` and

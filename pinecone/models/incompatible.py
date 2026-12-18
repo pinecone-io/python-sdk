@@ -14,6 +14,8 @@ Every class here carries the same three fields after its identifier:
   form the ``X-Pinecone-Api-Version`` header uses. Every later generally
   available version can describe it too. ``None`` when no generally available
   version can yet.
+  `API versions by SDK release <https://sdk.pinecone.io/python/reference/api-versions.html>`__
+  lists the SDK release that sends each API version.
 - ``preview_api_version`` (``str | None``): the earliest early-access API
   version that can describe it, such as ``"2027-07.alpha"``, or ``None``. It
   is set independently of ``minimum_api_version``; when both are ``None``, no

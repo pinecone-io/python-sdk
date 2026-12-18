@@ -61,7 +61,7 @@ A batch rejected for a deterministic reason, such as a 400, fails the same way
 on every attempt, which is why the loop filters on `err.retryable`.
 `err.disposition` says how each batch failed (for example `"rejected"`,
 `"unsent"` or `"abandoned"`; treat the set as open). `"abandoned"` means the SDK
-concluded the backend was unavailable and stopped sending, so wait before
+concluded the index was unavailable and stopped sending, so wait before
 retrying.
 
 The SDK already retries and backs off within a single call; the cap across

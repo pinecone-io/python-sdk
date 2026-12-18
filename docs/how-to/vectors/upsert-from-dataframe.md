@@ -141,7 +141,7 @@ or a pipeline stage. On expiry:
 straight back in.
 
 There is no default deadline, because a slow but progressing ingest is healthy. The SDK's
-stall detector gives up early when the backend stops responding, but it does not cover
+stall detector gives up early when the index stops responding, but it does not cover
 every outage, so `total_timeout` is the only guaranteed wall-clock bound.
 
 ## Recipe: the nightly job
@@ -242,7 +242,7 @@ Each error's `disposition` says how far its batch got:
 - `"rejected"`: the request reached the server and came back with an error, so the
   write may have landed anyway.
 - `"unsent"`: `total_timeout` expired before the batch was sent.
-- `"abandoned"`: the stall detector judged the backend unavailable and dropped the
+- `"abandoned"`: the stall detector judged the index unavailable and dropped the
   remaining batches without sending them. Treat it like any other partial failure and
   retry later.
 

@@ -237,6 +237,7 @@ pinecone/utils/normalize_host.html
 pinecone/utils/user_agent.html
 pinecone/utils/version.html
 reference/admin.html
+reference/api-versions.html
 reference/async-index.html
 reference/async-pinecone.html
 reference/exceptions.html

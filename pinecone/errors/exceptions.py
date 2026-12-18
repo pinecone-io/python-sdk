@@ -624,6 +624,11 @@ class FailedPreconditionError(ApiError):
     transports, such as deleting a namespace an alias still points at
     (``reason`` ``NAMESPACE_TARGETED_BY_ALIAS``). Its ``status_code`` is 412 over
     gRPC and from the documents API, and 400 from the other REST endpoints.
+
+    A resource that the SDK's API version can't describe also raises it, with
+    ``reason`` ``RESOURCE_INCOMPATIBLE_WITH_API_VERSION``. To find the SDK release
+    that can, look up ``typed_details.minimum_api_version`` in
+    `API versions by SDK release <https://sdk.pinecone.io/python/reference/api-versions.html>`__.
     """
 
     def __init__(

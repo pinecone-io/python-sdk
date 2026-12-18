@@ -108,7 +108,7 @@ pc.indexes.create(
 `node_type` is `"b1"` or `"t1"`, `shards` sets how many shards to provision, and
 `manual` sets the `replicas` per shard. Setting `replicas` to `0` disables the index,
 which cuts cost while a workload is paused without dropping the data. Code written for
-API version 2026-07 put `shards` inside `manual`; that still works, with a
+pinecone 10.x or earlier put `shards` inside `manual`; that still works, with a
 `DeprecationWarning`, and the SDK sends it as `dedicated.shards`. When both are given,
 `dedicated.shards` wins.
 

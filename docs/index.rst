@@ -100,3 +100,4 @@ a method.
    reference/schema-builder
    reference/models
    reference/exceptions
+   reference/api-versions
