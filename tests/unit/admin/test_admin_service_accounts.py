@@ -16,12 +16,12 @@ exercised against mocks only.
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Iterator
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 from hypothesis import given, settings
@@ -41,6 +41,7 @@ from pinecone.errors.exceptions import (
 from pinecone.models.admin.role_binding import ResourceType, RoleBindingInput, RoleName
 from pinecone.models.admin.service_account import ServiceAccountModel, ServiceAccountWithSecret
 from pinecone.models.pagination import Paginator
+from tests.unit.json_reference import reference_dumps
 
 BASE_URL = "https://api.test.pinecone.io"
 
@@ -314,7 +315,7 @@ def test_create_service_account(service_accounts: ServiceAccounts) -> None:
     assert result.service_account.id == ACCOUNT_ID
     assert result.service_account.client_id == CLIENT_ID
     assert result.client_secret == SECRET
-    assert orjson.loads(route.calls.last.request.content) == {"name": "ci-prod"}
+    assert json.loads(route.calls.last.request.content) == {"name": "ci-prod"}
 
 
 @respx.mock
@@ -334,7 +335,7 @@ def test_create_omits_role_bindings_when_not_given(service_accounts: ServiceAcco
 
     service_accounts.create(name="ci-prod")
 
-    assert "role_bindings" not in orjson.loads(route.calls.last.request.content)
+    assert "role_bindings" not in json.loads(route.calls.last.request.content)
 
 
 @respx.mock
@@ -345,7 +346,7 @@ def test_create_sends_explicit_empty_role_bindings(service_accounts: ServiceAcco
 
     service_accounts.create(name="ci-prod", role_bindings=[])
 
-    assert orjson.loads(route.calls.last.request.content)["role_bindings"] == []
+    assert json.loads(route.calls.last.request.content)["role_bindings"] == []
 
 
 @respx.mock
@@ -365,7 +366,7 @@ def test_create_sends_project_scoped_binding(service_accounts: ServiceAccounts) 
         ],
     )
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["role_bindings"] == [
         {"resource_type": "project", "role": "DataPlaneEditor", "resource_id": PROJECT_ID}
     ]
@@ -381,7 +382,7 @@ def test_create_omits_resource_id_for_organization_scope(
 
     service_accounts.create(name="ci-prod", role_bindings=[ORG_BINDING])
 
-    binding = orjson.loads(route.calls.last.request.content)["role_bindings"][0]
+    binding = json.loads(route.calls.last.request.content)["role_bindings"][0]
     assert "resource_id" not in binding
 
 
@@ -399,7 +400,7 @@ def test_create_accepts_mixed_models_and_dicts(service_accounts: ServiceAccounts
         ],
     )
 
-    bindings = orjson.loads(route.calls.last.request.content)["role_bindings"]
+    bindings = json.loads(route.calls.last.request.content)["role_bindings"]
     assert [b["resource_type"] for b in bindings] == ["organization", "project"]
 
 
@@ -436,7 +437,7 @@ def test_create_forwards_unvalidated_long_name_to_server(
     with pytest.raises(ApiError):
         service_accounts.create(name="x" * 500)
 
-    assert orjson.loads(route.calls.last.request.content)["name"] == "x" * 500
+    assert json.loads(route.calls.last.request.content)["name"] == "x" * 500
 
 
 @respx.mock
@@ -558,7 +559,7 @@ def test_update_service_account(service_accounts: ServiceAccounts) -> None:
     result = service_accounts.update(service_account_id=ACCOUNT_ID, name="renamed")
 
     assert result.name == "renamed"
-    assert orjson.loads(route.calls.last.request.content) == {"name": "renamed"}
+    assert json.loads(route.calls.last.request.content) == {"name": "renamed"}
 
 
 @respx.mock
@@ -810,7 +811,7 @@ def test_name_survives_json_body_encoding_unmodified(
         )
         property_service_accounts.create(name=name)
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
 
     assert body["name"] == name
 
@@ -834,8 +835,10 @@ def test_rotate_secret_parsing_never_conflates_old_and_new(
 
     adapter = AdminAdapter()
 
-    before = adapter.to_service_account_with_secret(orjson.dumps(_with_secret(secret=old_secret)))
-    after = adapter.to_service_account_with_secret(orjson.dumps(_with_secret(secret=new_secret)))
+    before = adapter.to_service_account_with_secret(
+        reference_dumps(_with_secret(secret=old_secret))
+    )
+    after = adapter.to_service_account_with_secret(reference_dumps(_with_secret(secret=new_secret)))
 
     assert before.client_secret == old_secret
     assert after.client_secret == new_secret

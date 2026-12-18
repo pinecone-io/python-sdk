@@ -20,8 +20,9 @@ from typing import Any, TypeVar
 
 import jsonschema
 import msgspec
-import orjson
 import pytest
+
+from tests.unit.json_reference import reference_dumps
 
 EXPECTED_API_VERSION = "2026-10"  # api-version-literal: ok - names the manifest file
 API_VERSION_HEADER = "x-pinecone-api-version"
@@ -520,14 +521,14 @@ def _assert_open(
     decode = decode_response_lax if lax else decode_response
 
     def decoded(value: Any) -> Any:
-        return orjson.loads(msgspec.json.encode(decode(orjson.dumps(value), model_cls)))
+        return json.loads(msgspec.json.encode(decode(reference_dumps(value), model_cls)))
 
     mutated = with_unknown_fields(payload, model_cls)
     if decoded(mutated) != decoded(payload):
         raise ConformanceError(f"{op_id}: unknown fields changed what {model_cls.__name__} reads")
     for path in closed_positions(payload, model_cls):
         try:
-            decode(orjson.dumps(with_unknown_value(mutated, path)), model_cls)
+            decode(reference_dumps(with_unknown_value(mutated, path)), model_cls)
         except ResponseParsingError as exc:
             where = ".".join(map(str, path))
             raise ConformanceError(

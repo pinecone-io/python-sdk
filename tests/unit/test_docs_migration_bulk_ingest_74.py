@@ -18,6 +18,7 @@ column describes a released version whose code is not importable here (the
 
 from __future__ import annotations
 
+import json
 import re
 import threading
 from collections.abc import Iterator
@@ -25,7 +26,6 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -81,7 +81,7 @@ def _index() -> Index:
 
 
 def _ok(request: httpx.Request) -> httpx.Response:
-    count = len(orjson.loads(request.content)["vectors"])
+    count = len(json.loads(request.content)["vectors"])
     return httpx.Response(200, json={"upsertedCount": count})
 
 

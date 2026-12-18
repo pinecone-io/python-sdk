@@ -25,12 +25,12 @@ offending field, since issue #187 — is pinned in
 from __future__ import annotations
 
 import copy
+import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
 import httpx
-import orjson
 import respx
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -70,7 +70,7 @@ def test_embed_string_inputs_serialize_as_text_objects(inputs: list[str]) -> Non
         )
         inference.embed("multilingual-e5-large", inputs)
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
 
     assert body == {
         "model": "multilingual-e5-large",
@@ -95,7 +95,7 @@ def test_embed_mapping_inputs_are_passed_through_without_mutation(
         )
         inference.embed("multilingual-e5-large", inputs, parameters=parameters)
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
 
     assert body["inputs"] == before
     assert body["parameters"] == parameters_before
@@ -122,7 +122,7 @@ def test_rerank_documents_survive_serialization_unmutated(
             top_n=len(documents),
         )
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
 
     assert body == {
         "model": "bge-reranker-v2-m3",
@@ -144,6 +144,6 @@ def test_rerank_top_n_may_exceed_the_document_count(documents: list[dict[str, An
         )
         inference.rerank("bge-reranker-v2-m3", "query", documents, top_n=len(documents) + 10)
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
 
     assert body["top_n"] == len(documents) + 10

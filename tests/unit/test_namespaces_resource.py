@@ -12,13 +12,13 @@ emits no warning.
 from __future__ import annotations
 
 import inspect
+import json
 import warnings
 from collections.abc import Callable, Iterator
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -174,7 +174,7 @@ class TestSyncResource:
         )
         assert isinstance(result, NamespaceDescription)
         assert result.name == "movies-en"
-        assert orjson.loads(route.calls.last.request.content) == {
+        assert json.loads(route.calls.last.request.content) == {
             "name": "movies-en",
             "schema": {"fields": {"genre": {"filterable": True}}},
         }
@@ -242,7 +242,7 @@ class TestAsyncResource:
             name="movies-en", schema={"fields": {"genre": {"filterable": True}}}
         )
         assert result.name == "movies-en"
-        assert orjson.loads(route.calls.last.request.content)["schema"] == {
+        assert json.loads(route.calls.last.request.content)["schema"] == {
             "fields": {"genre": {"filterable": True}}
         }
 

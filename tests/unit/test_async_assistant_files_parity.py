@@ -28,13 +28,13 @@ from __future__ import annotations
 
 import inspect
 import io
+import json
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from typing import Any
 from unittest.mock import patch
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -354,7 +354,7 @@ async def test_metadata_travels_in_the_multipart_body_on_both_transports(
         fields = _multipart_fields(call.request)
         assert fields is not None
         assert set(fields) == {"file", "metadata"}
-        assert orjson.loads(fields["metadata"]) == {"tags": ["report"]}
+        assert json.loads(fields["metadata"]) == {"tags": ["report"]}
         assert "metadata" not in call.request.url.params
         assert call.request.url.params["multimodal"] == "true"
 

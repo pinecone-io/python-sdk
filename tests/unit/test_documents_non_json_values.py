@@ -19,13 +19,13 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import decimal
+import json
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from typing import Any
 
 import httpx
 import msgspec
-import orjson
 import pytest
 import respx
 
@@ -151,7 +151,7 @@ def _upsert_wire_value(index: Index, value: Any) -> Any:
             return_value=httpx.Response(200, json={"upserted_count": 1})
         )
         index.documents.upsert(namespace=NS, documents=[{"_id": "u", "x": value}])
-        return orjson.loads(route.calls.last.request.content)["documents"][0]["x"]
+        return json.loads(route.calls.last.request.content)["documents"][0]["x"]
 
 
 @pytest.mark.parametrize("op", list(SYNC_OPS))
@@ -199,7 +199,35 @@ def test_encodes_value_as_upsert_does(index: Index, op: str, value: Any) -> None
     with respx.mock:
         route = _mock_all()
         call(index, value)
-        assert extract(orjson.loads(route.calls.last.request.content)) == expected
+        assert extract(json.loads(route.calls.last.request.content)) == expected
+
+
+_UTC = datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.timezone.utc)
+_UTC_ON_THE_WIRE = "2026-01-02T03:04:05+00:00"
+
+
+def test_upsert_sends_a_utc_datetime_with_a_numeric_offset(index: Index) -> None:
+    assert _upsert_wire_value(index, _UTC) == _UTC_ON_THE_WIRE
+
+
+@pytest.mark.parametrize("op", list(SYNC_OPS))
+def test_body_and_filter_send_a_utc_datetime_with_a_numeric_offset(index: Index, op: str) -> None:
+    call, _, extract = SYNC_OPS[op]
+    with respx.mock:
+        route = _mock_all()
+        call(index, _UTC)
+        assert extract(json.loads(route.calls.last.request.content)) == _UTC_ON_THE_WIRE
+
+
+@pytest.mark.parametrize("op", list(ASYNC_OPS))
+async def test_async_body_and_filter_send_a_utc_datetime_with_a_numeric_offset(
+    async_index: AsyncIndex, op: str
+) -> None:
+    _, _, extract = SYNC_OPS[op]
+    with respx.mock:
+        route = _mock_all()
+        await ASYNC_OPS[op](async_index, _UTC)
+        assert extract(json.loads(route.calls.last.request.content)) == _UTC_ON_THE_WIRE
 
 
 @pytest.mark.parametrize("op", list(ASYNC_OPS))
@@ -212,7 +240,7 @@ async def test_async_encodes_value_as_upsert_does(
     with respx.mock:
         route = _mock_all()
         await ASYNC_OPS[op](async_index, value)
-        assert extract(orjson.loads(route.calls.last.request.content)) == expected
+        assert extract(json.loads(route.calls.last.request.content)) == expected
 
 
 @respx.mock
@@ -334,7 +362,7 @@ ASYNC_FILTER_OPS: dict[str, AsyncCall] = {
 def test_set_in_a_filter_is_sent_as_a_list(index: Index, op: str, value: Any) -> None:
     route = _mock_all()
     SYNC_FILTER_OPS[op](index, {"genre": {"$in": type(value)(["drama"])}})
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["filter"] == {"genre": {"$in": ["drama"]}}
 
 
@@ -346,7 +374,7 @@ async def test_async_set_in_a_filter_is_sent_as_a_list(
 ) -> None:
     route = _mock_all()
     await ASYNC_FILTER_OPS[op](async_index, {"genre": {"$in": type(value)(["drama"])}})
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["filter"] == {"genre": {"$in": ["drama"]}}
 
 
@@ -497,7 +525,7 @@ def test_update_sends_sparse_struct_as_upsert_does(index: Index) -> None:
             namespace=NS, filter={"genre": {"$eq": "x"}}, set_fields={"sparse": _SPARSE}
         )
         index.documents.update(namespace=NS, documents=[{"_id": "d", "sparse": _SPARSE}])
-        set_body, doc_body = (orjson.loads(c.request.content) for c in route.calls)
+        set_body, doc_body = (json.loads(c.request.content) for c in route.calls)
     assert set_body["set_fields"]["sparse"] == expected
     assert doc_body["documents"][0]["sparse"] == expected
 

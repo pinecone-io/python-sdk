@@ -1,6 +1,6 @@
 """NaN and ±inf in a JSON request body are rejected before sending (issue #855).
 
-orjson encodes a non-finite float as ``null``. The server reads that as "no
+The JSON encoder writes a non-finite float as ``null``. The server reads that as "no
 value", so a NaN metadata field vanished from the stored document while the
 upsert reported success. Every JSON body now goes through one check that
 raises ``PineconeValueError`` naming the path, and no request is sent.

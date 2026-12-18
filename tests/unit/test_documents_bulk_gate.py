@@ -17,12 +17,12 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import json
 import threading
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -64,7 +64,7 @@ def _docs(n: int) -> list[dict[str, Any]]:
 
 
 def _ok(request: httpx.Request) -> httpx.Response:
-    count = len(orjson.loads(request.content)["documents"])
+    count = len(json.loads(request.content)["documents"])
     return httpx.Response(202, json={"upserted_count": count})
 
 

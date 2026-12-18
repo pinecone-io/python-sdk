@@ -5,7 +5,6 @@ from __future__ import annotations
 import enum
 from typing import Any
 
-import orjson
 import pytest
 from msgspec import Struct
 
@@ -16,6 +15,7 @@ from pinecone._internal.adapters._decode import (
 )
 from pinecone._internal.adapters._open import drop_unknown_values
 from pinecone.errors.exceptions import ResponseParsingError
+from tests.unit.json_reference import reference_dumps
 
 
 class Cat(Struct, tag="cat", tag_field="kind", kw_only=True):
@@ -97,7 +97,7 @@ def test_a_required_unknown_value_drops_its_enclosing_list_item() -> None:
 
 
 def test_lax_decoding_still_coerces_after_dropping_unknown_values() -> None:
-    data = orjson.dumps(
+    data = reference_dumps(
         {"name": "a", "pet": {"kind": "ferret"}, "pets": [{"kind": "cat", "lives": "3"}]}
     )
 
@@ -119,11 +119,11 @@ def test_unknown_keys_are_ignored_at_every_level() -> None:
 
 def test_the_input_is_not_mutated() -> None:
     data: dict[str, Any] = {"name": "a", "pets": [{"kind": "x"}], "pet": {"kind": "y"}}
-    before = orjson.dumps(data)
+    before = reference_dumps(data)
 
     convert_response(data, Owner)
 
-    assert orjson.dumps(data) == before
+    assert reference_dumps(data) == before
 
 
 def test_a_value_missing_its_tag_is_not_treated_as_unknown() -> None:

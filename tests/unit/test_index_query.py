@@ -72,9 +72,9 @@ class TestQueryWithVector:
         idx.query(top_k=5, vector=[1.0, 2.0])
 
         request = route.calls.last.request
-        import orjson
+        import json
 
-        body = orjson.loads(request.content)
+        body = json.loads(request.content)
         assert body["topK"] == 5
         assert body["vector"] == [1.0, 2.0]
         assert body["includeValues"] is False
@@ -109,9 +109,9 @@ class TestQueryWithId:
         idx = _make_index()
         idx.query(top_k=3, id="existing-vec")
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["id"] == "existing-vec"
         assert "vector" not in body
 
@@ -133,9 +133,9 @@ class TestQueryNamespace:
         idx = _make_index()
         idx.query(top_k=1, vector=[0.1])
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert "namespace" not in body
 
     @respx.mock
@@ -146,9 +146,9 @@ class TestQueryNamespace:
         idx = _make_index()
         idx.query(top_k=1, vector=[0.1], namespace="prod")
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["namespace"] == "prod"
 
     @respx.mock
@@ -178,9 +178,9 @@ class TestQueryIncludeFlags:
         idx = _make_index()
         idx.query(top_k=1, vector=[0.1], include_values=True)
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["includeValues"] is True
 
     @respx.mock
@@ -191,9 +191,9 @@ class TestQueryIncludeFlags:
         idx = _make_index()
         idx.query(top_k=1, vector=[0.1], include_metadata=True)
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["includeMetadata"] is True
 
 
@@ -214,9 +214,9 @@ class TestQueryFilter:
         my_filter = {"genre": {"$eq": "action"}}
         idx.query(top_k=5, vector=[0.1], filter=my_filter)
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["filter"] == {"genre": {"$eq": "action"}}
 
 
@@ -277,9 +277,9 @@ class TestQuerySparseVector:
         sparse = {"indices": [0, 3], "values": [0.5, 0.8]}
         idx.query(top_k=5, vector=[0.1], sparse_vector=sparse)
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["sparseVector"] == {"indices": [0, 3], "values": [0.5, 0.8]}
 
     @respx.mock
@@ -293,9 +293,9 @@ class TestQuerySparseVector:
         sparse = SparseValues(indices=[0, 1], values=[0.5, 0.5])
         idx.query(top_k=5, vector=[0.1], sparse_vector=sparse)
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["sparseVector"] == {"indices": [0, 1], "values": [0.5, 0.5]}
 
 
@@ -315,9 +315,9 @@ class TestQueryDrnParams:
         idx = _make_index()
         idx.query(top_k=10, vector=[0.1], scan_factor=2.0)
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["scanFactor"] == 2.0
 
     @respx.mock
@@ -328,9 +328,9 @@ class TestQueryDrnParams:
         idx = _make_index()
         idx.query(top_k=10, vector=[0.1], max_candidates=5000)
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["maxCandidates"] == 5000
 
     @respx.mock
@@ -341,9 +341,9 @@ class TestQueryDrnParams:
         idx = _make_index()
         idx.query(top_k=10, vector=[0.1])
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert "scanFactor" not in body
         assert "maxCandidates" not in body
 
@@ -355,8 +355,8 @@ class TestQueryDrnParams:
         idx = _make_index()
         idx.query(top_k=10, vector=[0.1], scan_factor=1.5, max_candidates=3000)
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["scanFactor"] == 1.5
         assert body["maxCandidates"] == 3000

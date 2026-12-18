@@ -7,13 +7,13 @@ DeprecationWarning, and ``dedicated.shards`` wins when both are given.
 
 from __future__ import annotations
 
+import json
 import re
 import warnings
 from collections.abc import AsyncGenerator
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -62,7 +62,7 @@ async def async_indexes() -> AsyncGenerator[AsyncIndexes]:
 
 
 def _body(route: respx.Route) -> dict[str, Any]:
-    body: dict[str, Any] = orjson.loads(route.calls.last.request.content)
+    body: dict[str, Any] = json.loads(route.calls.last.request.content)
     return body
 
 

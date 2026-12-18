@@ -2,9 +2,9 @@
 
 Three invariants, checked over the input space rather than a handful of examples:
 
-*Every encodable body still encodes.* The typed-error wrapper added around
-``orjson.dumps`` must be invisible on the success path — same bytes, no new
-rejections. The int64 boundary values themselves are part of that space.
+*Every encodable body still encodes.* The typed-error wrapper around the JSON
+encoder must be invisible on the success path — the values a standard-library
+reference writes, and no new rejections. The int64 boundary values themselves are part of that space.
 
 *Every out-of-range integer is reported as a Pinecone error.* Both signs, at any
 depth, whether it sits in a dict value, a list element, or vector metadata. The
@@ -21,15 +21,16 @@ ambiguous, which is a limitation of the notation, not of the encoder.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
-import orjson
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from pinecone._internal.http_client import _JSON_INT_MAX, _JSON_INT_MIN, _encode_json
 from pinecone.errors.exceptions import PineconeError, PineconeTypeError
+from tests.unit.json_reference import reference_dumps
 
 _SAFE_KEYS = st.text(alphabet="abcdefghijklmnopqrstuvwxyz_", min_size=1, max_size=8)
 _IN_RANGE = st.integers(min_value=_JSON_INT_MIN, max_value=_JSON_INT_MAX)
@@ -105,12 +106,12 @@ def _resolve(body: Any, path: str) -> Any:
 @given(_ENCODABLE)
 @settings(max_examples=200, deadline=None)
 def test_encodable_bodies_are_unchanged(body: Any) -> None:
-    assert _encode_json(body) == orjson.dumps(body)
+    assert json.loads(_encode_json(body)) == json.loads(reference_dumps(body))
 
 
 @given(st.sampled_from([_JSON_INT_MIN, _JSON_INT_MIN + 1, _JSON_INT_MAX - 1, _JSON_INT_MAX]))
 def test_int64_boundary_values_encode(value: int) -> None:
-    assert orjson.loads(_encode_json({"n": value}))["n"] == value
+    assert json.loads(_encode_json({"n": value}))["n"] == value
 
 
 @given(_OUT_OF_RANGE)

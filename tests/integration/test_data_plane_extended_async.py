@@ -1336,7 +1336,7 @@ async def test_unicode_metadata_round_trip_rest_async(
     works correctly end-to-end (REST async).
 
     Depth escalation: boundary value — all existing metadata tests use ASCII-only values;
-    unicode serialization through orjson has never been verified in integration tests.
+    unicode serialization of request bodies has never been verified in integration tests.
     """
     ns = f"ns-{uuid.uuid4().hex[:8]}"
     idx = await async_client.index(name=shared_index_dim2)

@@ -32,13 +32,13 @@ Paths carry the ``/assistant`` prefix the SDK really sends, which the spec's
 from __future__ import annotations
 
 import io
+import json
 import re
 from collections.abc import Iterator
 from typing import Any
 from unittest.mock import patch
 
 import httpx
-import orjson
 import pytest
 import respx
 from hypothesis import HealthCheck, given, settings
@@ -208,7 +208,7 @@ def test_upload_file(claim: Any, assistants: Assistants, respx_mock: respx.MockR
     fields = multipart_fields(request)
     assert set(fields) == {"file", "metadata"}
     assert fields["file"] == b"%PDF-1.7 pinecone"
-    assert orjson.loads(fields["metadata"]) == {"tags": ["report", "Q4"]}
+    assert json.loads(fields["metadata"]) == {"tags": ["report", "Q4"]}
     assert "metadata" not in request.url.params
     assert request.url.params["multimodal"] == "true"
 
@@ -246,7 +246,7 @@ def test_upsert_file(claim: Any, assistants: Assistants, respx_mock: respx.MockR
     request = route.calls.last.request
     fields = multipart_fields(request)
     assert set(fields) == {"file", "metadata"}
-    assert orjson.loads(fields["metadata"]) == {"published": "2025-10-01"}
+    assert json.loads(fields["metadata"]) == {"published": "2025-10-01"}
     assert "metadata" not in request.url.params
 
     claim.assert_request(request)
@@ -325,7 +325,7 @@ def test_list_files(claim: Any, assistants: Assistants, respx_mock: respx.MockRo
 
     request = route.calls.last.request
     assert request.url.params["limit"] == "10"
-    assert orjson.loads(request.url.params["filter"]) == {"tags": {"$in": ["report"]}}
+    assert json.loads(request.url.params["filter"]) == {"tags": {"$in": ["report"]}}
     claim.assert_request(request)
     claim.assert_api_version(request)
     claim.assert_roundtrip(ListFilesResponse, FILE_LIST, optional_absent=["pagination"])
@@ -487,7 +487,7 @@ def test_a_16kb_metadata_document_still_travels_in_the_multipart_body(
     )
 
     request = route.calls.last.request
-    assert orjson.loads(multipart_fields(request)["metadata"]) == metadata
+    assert json.loads(multipart_fields(request)["metadata"]) == metadata
     assert "metadata" not in request.url.params
 
 
@@ -548,7 +548,7 @@ def test_metadata_round_trips_through_the_multipart_field(
 
     fields = multipart_fields(request)
     assert set(fields) == {"file", "metadata"}
-    assert orjson.loads(fields["metadata"]) == metadata
+    assert json.loads(fields["metadata"]) == metadata
     assert "metadata" not in request.url.params
 
 

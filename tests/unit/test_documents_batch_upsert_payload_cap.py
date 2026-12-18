@@ -11,11 +11,11 @@ do not depend on how the SDK picks its split points.
 from __future__ import annotations
 
 import inspect
+import json
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -24,6 +24,7 @@ from pinecone.async_client.async_index import AsyncIndex
 from pinecone.async_client.documents import AsyncDocuments
 from pinecone.client.documents import Documents
 from pinecone.index import Index
+from tests.unit.json_reference import reference_dumps
 
 HOST = "documents-cap-idx.svc.us-east-1-aws.pinecone.io"
 NS = "articles-en"
@@ -68,11 +69,11 @@ class _CappedServer:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.request_sizes.append(len(request.content))
         if len(request.content) > CAP_BYTES:
-            self.rejected.append([d["_id"] for d in orjson.loads(request.content)["documents"]])
+            self.rejected.append([d["_id"] for d in json.loads(request.content)["documents"]])
             return httpx.Response(
                 413, json={"error": {"code": "PAYLOAD_TOO_LARGE", "message": "Payload Too Large"}}
             )
-        docs = orjson.loads(request.content)["documents"]
+        docs = json.loads(request.content)["documents"]
         self.received.extend(d["_id"] for d in docs)
         return httpx.Response(202, json={"upserted_count": len(docs)})
 
@@ -94,7 +95,7 @@ class _EmbeddingServer:
         self.rejected: list[list[str]] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
-        docs = orjson.loads(request.content)["documents"]
+        docs = json.loads(request.content)["documents"]
         if len(request.content) + len(docs) * DERIVED_BYTES_PER_DOC > CAP_BYTES:
             self.rejected.append([d["_id"] for d in docs])
             return httpx.Response(
@@ -112,14 +113,14 @@ def _text_docs(n: int) -> list[dict[str, Any]]:
 
 
 def test_fixture_text_documents_exceed_the_cap_only_with_derived_vectors() -> None:
-    body = len(orjson.dumps({"documents": _text_docs(50)}))
+    body = len(reference_dumps({"documents": _text_docs(50)}))
     assert body <= CAP_BYTES < body + 50 * DERIVED_BYTES_PER_DOC
 
 
 def test_fixture_documents_really_exceed_the_cap() -> None:
     """Guards the premise: if the fixture shrank, every test below would pass
     without exercising a split."""
-    assert len(orjson.dumps({"documents": _docs(1000)})) > 5 * CAP_BYTES
+    assert len(reference_dumps({"documents": _docs(1000)})) > 5 * CAP_BYTES
 
 
 class TestSyncPayloadCap:

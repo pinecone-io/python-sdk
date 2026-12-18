@@ -28,7 +28,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 OPTIONAL = ("pandas", "numpy", "tqdm", "multiprocessing", "pinecone._grpc")
-TRANSPORT = ("httpx", "orjson", "anyio", "h2", "pinecone._internal.http_client")
+TRANSPORT = ("httpx", "anyio", "h2", "pinecone._internal.http_client")
 CLIENTS = ("pinecone.async_client", "pinecone.admin", "pinecone.grpc")
 RESOURCES = ("pinecone.client",)
 
@@ -50,7 +50,7 @@ BUDGETS = (
     Budget("from pinecone import DenseVectorQuery", (*OPTIONAL, *TRANSPORT, *CLIENTS, *RESOURCES)),
     Budget(
         "from pinecone import Pinecone",
-        (*OPTIONAL, *CLIENTS, *RESOURCES, "orjson", "anyio", "h2", "pinecone.index"),
+        (*OPTIONAL, *CLIENTS, *RESOURCES, "anyio", "h2", "pinecone.index"),
     ),
     Budget(
         'from pinecone import Pinecone; Pinecone(api_key="x")',

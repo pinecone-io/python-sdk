@@ -17,6 +17,7 @@ from pinecone.errors.exceptions import (
     RateLimitError,
     ServiceError,
 )
+from tests.unit.json_reference import reference_dumps
 
 
 def _make_response(
@@ -28,9 +29,7 @@ def _make_response(
 ) -> httpx.Response:
     content = body
     if content is None and json is not None:
-        import orjson
-
-        content = orjson.dumps(json)
+        content = reference_dumps(json)
         base_headers = {"content-type": "application/json"}
     else:
         base_headers = {}

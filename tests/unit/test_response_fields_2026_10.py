@@ -9,10 +9,10 @@ usage totals, and the request side of ``modality=`` and ``deployment=``.
 from __future__ import annotations
 
 import copy
+import json
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -35,6 +35,7 @@ from pinecone.models.vectors.query_aggregator import QueryResultsAggregator
 from pinecone.models.vectors.responses import QueryResponse
 from pinecone.models.vectors.usage import Usage
 from tests.factories import make_model_info
+from tests.unit.json_reference import reference_dumps
 
 CONTROL_URL = "https://api.pinecone.io"
 INFERENCE_URL = "https://api.test.pinecone.io"
@@ -43,7 +44,7 @@ _ABSENT: Any = object()
 
 
 def _json(payload: dict[str, Any]) -> bytes:
-    return orjson.dumps(payload)
+    return reference_dumps(payload)
 
 
 def _response(payload: dict[str, Any]) -> httpx.Response:
@@ -201,7 +202,7 @@ def test_restore_sends_deployment(deployment: dict[str, Any]) -> None:
         name="restored", backup_id="bk-1", deployment=deployment, timeout=-1
     )
 
-    assert orjson.loads(route.calls.last.request.content) == {
+    assert json.loads(route.calls.last.request.content) == {
         "name": "restored",
         "deployment": caller_copy,
     }
@@ -221,7 +222,7 @@ async def test_async_restore_sends_the_same_body(deployment: dict[str, Any]) -> 
             name="restored", backup_id="bk-1", deployment=deployment, timeout=-1
         )
 
-    assert orjson.loads(route.calls.last.request.content) == {
+    assert json.loads(route.calls.last.request.content) == {
         "name": "restored",
         "deployment": deployment,
     }
@@ -243,7 +244,7 @@ def test_restore_sends_deployment_alongside_the_other_optionals() -> None:
         timeout=-1,
     )
 
-    assert orjson.loads(route.calls.last.request.content) == {
+    assert json.loads(route.calls.last.request.content) == {
         "name": "restored",
         "tags": {"env": "prod"},
         "deletion_protection": "enabled",
@@ -262,7 +263,7 @@ def test_restore_without_deployment_leaves_it_off_the_wire() -> None:
         name="restored", backup_id="bk-1", timeout=-1
     )
 
-    assert "deployment" not in orjson.loads(route.calls.last.request.content)
+    assert "deployment" not in json.loads(route.calls.last.request.content)
 
 
 def test_search_records_decodes_namespace() -> None:

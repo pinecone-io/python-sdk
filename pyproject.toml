@@ -40,7 +40,6 @@ dependencies = [
     # 0.22 is the first msgspec release with cp315 wheels; a lower cap makes
     # `pip install pinecone` on Python 3.15 build msgspec from source.
     "msgspec>=0.19,<0.23",
-    "orjson>=3.11,<4",
     # Imported at module scope by pinecone/async_client/assistants.py for async
     # file IO. httpx happens to require it too, but every module the package
     # imports eagerly is declared here rather than left to a transitive accident
@@ -176,6 +175,8 @@ banned-module-level-imports = ["pandas", "numpy", "pinecone._grpc", "tqdm", "mul
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "requests".msg = "Use httpx instead of requests"
 "pydantic".msg = "Use msgspec instead of pydantic"
+"json".msg = "Use pinecone._internal.json_codec (dumps/loads, JSONDecodeError) instead of the standard json module"
+"orjson".msg = "Use pinecone._internal.json_codec instead of orjson; orjson is a dev-only test oracle"
 
 [tool.ruff.lint.isort]
 required-imports = ["from __future__ import annotations"]
@@ -203,14 +204,19 @@ required-imports = ["from __future__ import annotations"]
     "PERF401",  # list-comprehension perf doesn't matter in tests
     "ASYNC240", # os.path in async functions — fine in tests; not real async I/O
     "TID253",   # module-level import budget is for the library, not its tests
+    "TID251",   # tests use the standard json module and orjson as independent references
 ]
 "docs/**" = ["E501"]
 "scripts/**" = [
     "T201",   # print() is fine in CLI utilities
     "S603",   # subprocess.run with hardcoded args is trusted in our scripts
     "S607",   # invoking `cargo` / `git` by partial path is intentional
+    "TID251", # scripts are not the SDK and may read and write JSON with the standard library
 ]
 "pinecone/_internal/http_client.py" = ["S311"]
+# JSONDecodeError subclasses json.JSONDecodeError, so callers catching the standard
+# class keep catching the SDK's.
+"pinecone/_internal/json_codec.py" = ["TID251"]
 "pinecone/grpc/future.py" = ["S110", "SIM105"]
 
 [tool.pytest.ini_options]
@@ -269,6 +275,10 @@ dev = [
     "mypy>=1.20.0",
     "ruff>=0.15.9",
     "hypothesis>=6.0",
+    # Test-only oracle: tests/unit/_internal/test_json_codec_vs_orjson.py checks
+    # the SDK's msgspec codec against it. Never a runtime dependency or extra:
+    # orjson has advisories with no fixed release (PYSEC-2026-4403..4406).
+    "orjson>=3.11,<4",
     # scripts/api_coverage.py parses the 2026-07 OAS specs to derive the
     # conformance denominator (epoch #87 gate).
     "pyyaml>=6.0",

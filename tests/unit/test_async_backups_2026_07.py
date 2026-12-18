@@ -19,11 +19,11 @@ exactly what these pin.
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncGenerator
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 from typing_extensions import assert_type
@@ -462,7 +462,7 @@ class TestAsyncCreateIndexFromBackup:
                 timeout=-1,
             )
 
-        assert orjson.loads(route.calls.last.request.content) == {
+        assert json.loads(route.calls.last.request.content) == {
             "name": "restored",
             "deletion_protection": "enabled",
             "tags": {"env": "prod"},

@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from unittest.mock import patch
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -81,9 +81,8 @@ def test_embed_single_string_input(inference: Inference) -> None:
     assert isinstance(result, EmbeddingsList)
     # Verify the bare string was normalized to a list of dicts
     request = route.calls[0].request
-    import orjson
 
-    body = orjson.loads(request.content)
+    body = json.loads(request.content)
     assert body["inputs"] == [{"text": "hello"}]
 
 
@@ -96,9 +95,8 @@ def test_embed_dict_inputs(inference: Inference) -> None:
     result = inference.embed("multilingual-e5-large", [{"text": "hello"}])
 
     assert isinstance(result, EmbeddingsList)
-    import orjson
 
-    body = orjson.loads(route.calls[0].request.content)
+    body = json.loads(route.calls[0].request.content)
     assert body["inputs"] == [{"text": "hello"}]
 
 
@@ -124,9 +122,7 @@ def test_embed_forwards_parameters_to_request_body(inference: Inference) -> None
         parameters={"input_type": "passage", "truncate": "END"},
     )
 
-    import orjson
-
-    body = orjson.loads(route.calls[0].request.content)
+    body = json.loads(route.calls[0].request.content)
     assert body["parameters"] == {"input_type": "passage", "truncate": "END"}
 
 
@@ -139,7 +135,7 @@ def test_embed_accepts_embed_model_enum(inference: Inference) -> None:
     result = inference.embed(EmbedModel.Multilingual_E5_Large, ["hello"])
 
     assert isinstance(result, EmbeddingsList)
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["model"] == "multilingual-e5-large"
 
 
@@ -183,9 +179,7 @@ def test_rerank_wraps_bare_string_documents_as_text_dicts(inference: Inference) 
         documents=["doc1", "doc2"],
     )
 
-    import orjson
-
-    body = orjson.loads(route.calls[0].request.content)
+    body = json.loads(route.calls[0].request.content)
     assert body["documents"] == [{"text": "doc1"}, {"text": "doc2"}]
 
 
@@ -201,9 +195,7 @@ def test_rerank_defaults_rank_fields_to_text_when_omitted(inference: Inference) 
         documents=["doc1"],
     )
 
-    import orjson
-
-    body = orjson.loads(route.calls[0].request.content)
+    body = json.loads(route.calls[0].request.content)
     assert body["rank_fields"] == ["text"]
 
 
@@ -312,7 +304,7 @@ def test_rerank_accepts_rerank_model_enum(inference: Inference) -> None:
     )
 
     assert isinstance(result, RerankResult)
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["model"] == "bge-reranker-v2-m3"
 
 
@@ -624,7 +616,7 @@ def test_embed_serializes_2026_07_embed_model_ids(
 
     result = inference.embed(member, ["hello"])
 
-    body = orjson.loads(route.calls[0].request.content)
+    body = json.loads(route.calls[0].request.content)
     assert body["model"] == wire_value
     assert result.model == wire_value
     assert route.calls.last.request.headers[API_VERSION_HEADER] == INFERENCE_API_VERSION
@@ -731,7 +723,7 @@ def test_embed_unknown_parameters_key_surfaces_plain_text_422(inference: Inferen
     assert excinfo.value.status_code == 422
     assert excinfo.value.message == plain_text
     assert excinfo.value.error_code is None
-    body = orjson.loads(route.calls[0].request.content)
+    body = json.loads(route.calls[0].request.content)
     assert body["parameters"] == {"not_a_real_param": 1}
 
 
@@ -861,7 +853,7 @@ def test_embed_sends_the_model_id_for_every_embed_model_member(
     result = inference.embed(member, ["hello"])
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {
+    assert json.loads(request.content) == {
         "model": member.value,
         "inputs": [{"text": "hello"}],
     }
@@ -882,7 +874,7 @@ def test_rerank_sends_the_model_id_for_every_rerank_model_member(
     result = inference.rerank(model=member, query="q", documents=["doc"])
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {
+    assert json.loads(request.content) == {
         "model": member.value,
         "query": "q",
         "documents": [{"text": "doc"}],
@@ -903,7 +895,7 @@ def test_embed_still_sends_a_plain_model_string_unchanged(inference: Inference) 
 
     inference.embed("future-embed-model-v9", ["hello"])
 
-    assert orjson.loads(route.calls.last.request.content)["model"] == "future-embed-model-v9"
+    assert json.loads(route.calls.last.request.content)["model"] == "future-embed-model-v9"
 
 
 @respx.mock
@@ -914,7 +906,7 @@ def test_rerank_still_sends_a_plain_model_string_unchanged(inference: Inference)
 
     inference.rerank(model="future-rerank-model-v9", query="q", documents=["doc"])
 
-    assert orjson.loads(route.calls.last.request.content)["model"] == "future-rerank-model-v9"
+    assert json.loads(route.calls.last.request.content)["model"] == "future-rerank-model-v9"
 
 
 @respx.mock
@@ -935,7 +927,7 @@ def test_the_mangled_model_id_this_release_stopped_sending_still_404s(
     with pytest.raises(NotFoundError) as excinfo:
         inference.embed(old_wire_value, ["hello"])
 
-    assert orjson.loads(route.calls.last.request.content)["model"] == old_wire_value
+    assert json.loads(route.calls.last.request.content)["model"] == old_wire_value
     assert excinfo.value.message == message
 
 

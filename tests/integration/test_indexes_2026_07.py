@@ -14,12 +14,12 @@ tests/integration/test_indexes.py belongs to #174.
 from __future__ import annotations
 
 import contextlib
+import json
 import uuid
 from collections.abc import Generator
 from typing import Any
 
 import msgspec
-import orjson
 import pytest
 
 from pinecone import Pinecone
@@ -191,7 +191,7 @@ def test_create_and_describe_embed_and_sparse_embed_fields(
     assert body.full_text_search is None
 
     assert msgspec.convert(described.schema.to_dict(), type=IndexSchema) == described.schema
-    resent = orjson.loads(
+    resent = json.loads(
         IndexesAdapter.to_create_request(
             CreateIndexRequest(name=index_name, schema=described.schema)
         )

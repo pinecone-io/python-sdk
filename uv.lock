@@ -2058,7 +2058,6 @@ dependencies = [
     { name = "anyio" },
     { name = "httpx", extra = ["http2"] },
     { name = "msgspec" },
-    { name = "orjson" },
 ]
 
 [package.optional-dependencies]
@@ -2090,6 +2089,7 @@ dev = [
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
     { name = "numpy", version = "2.5.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "orjson" },
     { name = "pandas", version = "2.3.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "pandas", version = "3.0.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "pytest" },
@@ -2116,7 +2116,6 @@ requires-dist = [
     { name = "httpx", extras = ["http2"], specifier = ">=0.27,<1.0" },
     { name = "msgspec", specifier = ">=0.19,<0.23" },
     { name = "myst-parser", marker = "extra == 'docs'", specifier = ">=4.0" },
-    { name = "orjson", specifier = ">=3.11,<4" },
     { name = "sphinx", marker = "extra == 'docs'", specifier = ">=8.0" },
     { name = "sphinx-copybutton", marker = "extra == 'docs'" },
     { name = "sphinx-reredirects", marker = "extra == 'docs'", specifier = ">=0.1.6" },
@@ -2135,6 +2134,7 @@ dev = [
     { name = "jsonschema", specifier = ">=4.21" },
     { name = "mypy", specifier = ">=1.20.0" },
     { name = "numpy", specifier = ">=1.26" },
+    { name = "orjson", specifier = ">=3.11,<4" },
     { name = "pandas", specifier = ">=2.0" },
     { name = "pytest", specifier = ">=9.0.3" },
     { name = "pytest-anyio", specifier = ">=0.0.0" },

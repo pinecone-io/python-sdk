@@ -9,12 +9,12 @@ async, plus the one SDK-side translation that touches ``auto``: a 2026-07
 
 from __future__ import annotations
 
+import json
 import warnings
 from collections.abc import AsyncGenerator
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -36,6 +36,7 @@ from pinecone.client.indexes import Indexes
 from pinecone.errors.exceptions import ForbiddenError
 from pinecone.models.indexes.read_capacity import ReadCapacityDedicatedResponse
 from tests.factories import make_index_response
+from tests.unit.json_reference import reference_dumps
 
 BASE_URL = "https://api.test.pinecone.io"
 SHARDS_MOVED = r"\['dedicated'\]\['shards'\]"
@@ -91,7 +92,7 @@ async def async_indexes() -> AsyncGenerator[AsyncIndexes]:
 
 
 def _body(route: respx.Route) -> dict[str, Any]:
-    body: dict[str, Any] = orjson.loads(route.calls.last.request.content)
+    body: dict[str, Any] = json.loads(route.calls.last.request.content)
     return body
 
 
@@ -370,13 +371,13 @@ def test_auto_bounds_ignore_keys_this_sdk_does_not_know() -> None:
         "auto": {"min_replicas": 1, "max_replicas": 3, "target_utilization": 0.7},
     }
 
-    model = IndexesAdapter.to_index_model(orjson.dumps(_index(described)))
+    model = IndexesAdapter.to_index_model(reference_dumps(_index(described)))
 
     _assert_auto(model.read_capacity)
 
 
 def test_legacy_spec_view_carries_auto_bounds_as_a_dict() -> None:
-    model = IndexesAdapter.to_index_model(orjson.dumps(_index()))
+    model = IndexesAdapter.to_index_model(reference_dumps(_index()))
 
     serverless = model.spec.serverless
     assert serverless is not None

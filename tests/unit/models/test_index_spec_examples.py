@@ -11,10 +11,10 @@ from __future__ import annotations
 from typing import Any
 
 import msgspec
-import orjson
 
 from pinecone.models.indexes.index import IndexModel
 from pinecone.models.indexes.list import IndexList
+from tests.unit.json_reference import reference_dumps
 
 LIST_INDEXES_MULTIPLE = {
     "indexes": [
@@ -128,13 +128,13 @@ def _assert_subset(expected: Any, actual: Any, path: str) -> None:
 
 
 def test_describe_index_serverless_dense_example_roundtrip() -> None:
-    model = msgspec.json.decode(orjson.dumps(DESCRIBE_SERVERLESS_DENSE), type=IndexModel)
+    model = msgspec.json.decode(reference_dumps(DESCRIBE_SERVERLESS_DENSE), type=IndexModel)
     assert model.name == "movie-recommendations"
     _assert_reencodes_known_fields(DESCRIBE_SERVERLESS_DENSE, model)
 
 
 def test_describe_index_serverless_fts_example_roundtrip() -> None:
-    model = msgspec.json.decode(orjson.dumps(DESCRIBE_SERVERLESS_FTS), type=IndexModel)
+    model = msgspec.json.decode(reference_dumps(DESCRIBE_SERVERLESS_FTS), type=IndexModel)
     assert model.name == "article-search"
     title = model.schema.fields["title"]
     assert title.full_text_search is not None  # type: ignore[union-attr]
@@ -142,7 +142,7 @@ def test_describe_index_serverless_fts_example_roundtrip() -> None:
 
 
 def test_create_index_for_model_created_example_roundtrip() -> None:
-    model = msgspec.json.decode(orjson.dumps(CREATE_FOR_MODEL_CREATED), type=IndexModel)
+    model = msgspec.json.decode(reference_dumps(CREATE_FOR_MODEL_CREATED), type=IndexModel)
     assert model.name == "multilingual-e5-large-index"
     content = model.schema.fields["content"]
     assert content.model == "multilingual-e5-large"  # type: ignore[union-attr]
@@ -153,7 +153,7 @@ def test_create_index_for_model_created_example_roundtrip() -> None:
 def test_list_indexes_example_roundtrip() -> None:
     from pinecone._internal.adapters.indexes_adapter import IndexesAdapter
 
-    result = IndexesAdapter.to_index_list(orjson.dumps(LIST_INDEXES_MULTIPLE))
+    result = IndexesAdapter.to_index_list(reference_dumps(LIST_INDEXES_MULTIPLE))
     assert isinstance(result, IndexList)
     assert result.names() == ["movie-recommendations"]
     _assert_reencodes_known_fields(LIST_INDEXES_MULTIPLE["indexes"][0], result[0])

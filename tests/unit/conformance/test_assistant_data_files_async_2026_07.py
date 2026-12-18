@@ -18,12 +18,12 @@ restated, so the two transports cannot drift apart in the fixtures.
 from __future__ import annotations
 
 import io
+import json
 from collections.abc import AsyncGenerator
 from typing import Any
 from unittest.mock import patch
 
 import httpx
-import orjson
 import pytest
 import respx
 from typing_extensions import assert_type
@@ -105,7 +105,7 @@ async def test_async_upload_file(
     fields = multipart_fields(request)
     assert set(fields) == {"file", "metadata"}
     assert fields["file"] == b"%PDF-1.7 pinecone"
-    assert orjson.loads(fields["metadata"]) == {"tags": ["report", "Q4"]}
+    assert json.loads(fields["metadata"]) == {"tags": ["report", "Q4"]}
     assert "metadata" not in request.url.params
     assert request.url.params["multimodal"] == "true"
 
@@ -145,7 +145,7 @@ async def test_async_upsert_file(
     request = route.calls.last.request
     fields = multipart_fields(request)
     assert set(fields) == {"file", "metadata"}
-    assert orjson.loads(fields["metadata"]) == {"published": "2025-10-01"}
+    assert json.loads(fields["metadata"]) == {"published": "2025-10-01"}
     assert "metadata" not in request.url.params
 
     claim.assert_request(request)
@@ -232,7 +232,7 @@ async def test_async_list_files(
 
     request = route.calls.last.request
     assert request.url.params["limit"] == "10"
-    assert orjson.loads(request.url.params["filter"]) == {"tags": {"$in": ["report"]}}
+    assert json.loads(request.url.params["filter"]) == {"tags": {"$in": ["report"]}}
     claim.assert_request(request)
     claim.assert_api_version(request)
     claim.assert_roundtrip(ListFilesResponse, FILE_LIST, optional_absent=["pagination"])

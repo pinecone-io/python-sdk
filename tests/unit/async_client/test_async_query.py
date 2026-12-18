@@ -33,9 +33,9 @@ async def test_async_query_sparse_only_accepted() -> None:
 
     await idx.query(top_k=5, sparse_vector={"indices": [1], "values": [0.5]})
 
-    import orjson
+    import json
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["sparseVector"] == {"indices": [1], "values": [0.5]}
 
 

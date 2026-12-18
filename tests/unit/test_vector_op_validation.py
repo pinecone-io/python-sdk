@@ -72,11 +72,11 @@ enforced the spec's ``maximum: 10000`` (``:2153-2162``).
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterator
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 from hypothesis import given
@@ -227,7 +227,7 @@ def test_query_top_k_range_table(
 
     if accepted:
         index.query(top_k=top_k, vector=VECTOR)
-        assert orjson.loads(route.calls.last.request.content)["topK"] == top_k
+        assert json.loads(route.calls.last.request.content)["topK"] == top_k
     else:
         with pytest.raises(ValidationError):
             index.query(top_k=top_k, vector=VECTOR)
@@ -244,7 +244,7 @@ def test_query_sends_exactly_the_selectors_it_was_given(
     )
     index.query(top_k=3, vector=VECTOR, sparse_vector=SPARSE)
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["vector"] == VECTOR
     assert body["sparseVector"] == SPARSE
     assert "id" not in body
@@ -681,7 +681,7 @@ def test_update_accepts_legal_id_with_values(index: Index) -> None:
     route = respx.post(f"{BASE_URL}/vectors/update").mock(return_value=httpx.Response(200, json={}))
     index.update(id="vec-1", values=VECTOR, sparse_values=SPARSE)
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["id"] == "vec-1"
     assert body["values"] == VECTOR
 
@@ -694,7 +694,7 @@ def test_update_by_filter_accepts_set_metadata_and_dry_run(index: Index) -> None
     )
     result = index.update(filter=FILTER, set_metadata={"year": 2020}, dry_run=True)
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["filter"] == FILTER
     assert body["setMetadata"] == {"year": 2020}
     assert body["dryRun"] is True
@@ -709,7 +709,7 @@ def test_delete_accepts_each_mode_alone(index: Index) -> None:
     index.delete(delete_all=True)
     index.delete(filter=FILTER)
 
-    bodies = [orjson.loads(call.request.content) for call in route.calls]
+    bodies = [json.loads(call.request.content) for call in route.calls]
     assert bodies[0]["ids"] == ["vec-1"]
     assert bodies[1]["deleteAll"] is True
     assert bodies[2]["filter"] == FILTER
@@ -747,7 +747,7 @@ def test_fetch_by_metadata_limit_bounds_are_inclusive(index: Index, limit: int) 
     )
     index.fetch_by_metadata(filter=FILTER, limit=limit)
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["limit"] == limit
 
 
@@ -783,7 +783,7 @@ def test_describe_index_stats_forwards_a_non_empty_filter(index: Index) -> None:
     )
     index.describe_index_stats(filter=FILTER)
 
-    assert orjson.loads(route.calls.last.request.content)["filter"] == FILTER
+    assert json.loads(route.calls.last.request.content)["filter"] == FILTER
 
 
 @respx.mock

@@ -13,11 +13,11 @@ contract.
 from __future__ import annotations
 
 import inspect
+import json
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 from typing_extensions import assert_type
@@ -211,7 +211,7 @@ def _snapshot(request: httpx.Request) -> tuple[str, str, dict[str, str], Any, st
         request.method,
         request.url.raw_path.decode().split("?")[0],
         dict(request.url.params),
-        orjson.loads(request.content) if request.content else None,
+        json.loads(request.content) if request.content else None,
         request.headers[API_VERSION_HEADER],
     )
 

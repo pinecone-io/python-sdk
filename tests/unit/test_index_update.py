@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -44,7 +44,7 @@ class TestUpdateById:
         result = idx.update(id="vec1", values=[0.1, 0.2])
 
         assert isinstance(result, UpdateResponse)
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["id"] == "vec1"
         assert body["values"] == [0.1, 0.2]
         assert body["namespace"] == ""
@@ -57,7 +57,7 @@ class TestUpdateById:
         idx = _make_index()
         idx.update(id="vec1", set_metadata={"genre": "comedy"})
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["setMetadata"] == {"genre": "comedy"}
 
     @respx.mock
@@ -69,7 +69,7 @@ class TestUpdateById:
         sparse = {"indices": [0, 3], "values": [0.1, 0.2]}
         idx.update(id="vec1", sparse_values=sparse)
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["sparseValues"] == {"indices": [0, 3], "values": [0.1, 0.2]}
 
     @respx.mock
@@ -83,7 +83,7 @@ class TestUpdateById:
         sparse = SparseValues(indices=[0, 1], values=[0.5, 0.5])
         idx.update(id="vec1", sparse_values=sparse)
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["sparseValues"] == {"indices": [0, 1], "values": [0.5, 0.5]}
 
     @respx.mock
@@ -94,7 +94,7 @@ class TestUpdateById:
         idx = _make_index()
         idx.update(id="vec1", values=[0.1], namespace="my-ns")
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["namespace"] == "my-ns"
 
     @respx.mock
@@ -105,7 +105,7 @@ class TestUpdateById:
         idx = _make_index()
         idx.update(id="vec1", values=[0.1])
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["namespace"] == ""
 
 
@@ -128,7 +128,7 @@ class TestUpdateByFilter:
             set_metadata={"year": 2020},
         )
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["filter"] == {"genre": {"$eq": "drama"}}
         assert body["setMetadata"] == {"year": 2020}
         assert "id" not in body
@@ -145,7 +145,7 @@ class TestUpdateByFilter:
             dry_run=True,
         )
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["dryRun"] is True
         assert result.matched_records == 42
 
@@ -176,5 +176,5 @@ class TestUpdateValidation:
         idx = _make_index()
         idx.update(id="vec1", values=[0.1])
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert "dryRun" not in body

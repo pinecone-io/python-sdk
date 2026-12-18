@@ -9,10 +9,10 @@ round-trip.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import httpx
-import orjson
 import respx
 
 from pinecone.admin.admin import _OAUTH_AUDIENCE, _OAUTH_URL, Admin
@@ -37,7 +37,7 @@ def test_get_token(claim: Any, respx_mock: respx.MockRouter) -> None:
         admin.close()
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {
+    assert json.loads(request.content) == {
         "client_id": "conformance-id",
         "client_secret": "conformance-secret",
         "grant_type": "client_credentials",

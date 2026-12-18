@@ -4260,12 +4260,11 @@ def test_chat_completion_choice_message_optional_fields() -> None:
 
 def test_chat_completion_stream_chunk_usage() -> None:
     """ChatCompletionStreamChunk captures usage when present in an SSE data line."""
-    import orjson
 
     from pinecone.models.assistant.chat import ChatUsage
     from pinecone.models.assistant.streaming import ChatCompletionStreamChunk
 
-    raw = orjson.loads(
+    raw = json.loads(
         b'{"id": "cmpl-end", "choices": [], "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}}'
     )
     chunk = msgspec.convert(raw, ChatCompletionStreamChunk)
@@ -4279,11 +4278,10 @@ def test_chat_completion_stream_chunk_usage() -> None:
 
 def test_chat_completion_stream_chunk_usage_absent() -> None:
     """ChatCompletionStreamChunk.usage is None when the SSE data line omits the field."""
-    import orjson
 
     from pinecone.models.assistant.streaming import ChatCompletionStreamChunk
 
-    raw = orjson.loads(
+    raw = json.loads(
         b'{"id": "cmpl-mid", "choices": [{"index": 0, "delta": {"content": "Hello"}, "finish_reason": null}]}'
     )
     chunk = msgspec.convert(raw, ChatCompletionStreamChunk)
@@ -4529,3 +4527,57 @@ def test_list_operations_page_surfaces_the_backend_limit_ceiling(
 
     assert exc_info.value.message == "Limit cannot exceed 100"
     assert route.calls.last.request.url.params["limit"] == "101"
+
+
+@respx.mock
+def test_list_files_page_sends_the_filter_as_compact_json(assistants: Assistants) -> None:
+    respx.get(f"{BASE_URL}/assistant/assistants/test-assistant").mock(
+        return_value=httpx.Response(200, json=make_assistant_response()),
+    )
+    route = respx.get(f"{DATA_PLANE_URL}/files/test-assistant").mock(
+        return_value=httpx.Response(200, json={"files": []}),
+    )
+    file_filter = {"genre": {"$in": ["drame", "Ü"]}, "year": {"$gte": 2020.5}}
+
+    assistants.list_files_page(assistant_name="test-assistant", filter=file_filter)
+
+    sent = route.calls.last.request.url.params["filter"]
+    assert sent == '{"genre":{"$in":["drame","Ü"]},"year":{"$gte":2020.5}}'
+    assert json.loads(sent) == file_filter
+
+
+@respx.mock
+def test_list_files_page_refuses_a_nan_in_the_filter(assistants: Assistants) -> None:
+    respx.get(f"{BASE_URL}/assistant/assistants/test-assistant").mock(
+        return_value=httpx.Response(200, json=make_assistant_response()),
+    )
+    route = respx.get(f"{DATA_PLANE_URL}/files/test-assistant")
+
+    with pytest.raises(PineconeValueError, match="not finite") as excinfo:
+        assistants.list_files_page(
+            assistant_name="test-assistant", filter={"score": {"$gt": float("nan")}}
+        )
+
+    assert excinfo.value.path == "filter.score.$gt"
+    assert route.call_count == 0
+
+
+@respx.mock
+def test_upload_file_refuses_a_decimal_in_the_metadata(assistants: Assistants) -> None:
+    import decimal
+
+    respx.get(f"{BASE_URL}/assistant/assistants/test-assistant").mock(
+        return_value=httpx.Response(200, json=make_assistant_response()),
+    )
+    route = respx.post(f"{DATA_PLANE_URL}/files/test-assistant")
+
+    with pytest.raises(PineconeTypeError) as excinfo:
+        assistants.upload_file(
+            assistant_name="test-assistant",
+            file_stream=io.BytesIO(b"data"),
+            file_name="report.pdf",
+            metadata={"price": decimal.Decimal("9.99")},
+        )
+
+    assert excinfo.value.path == "metadata.price"
+    assert route.call_count == 0

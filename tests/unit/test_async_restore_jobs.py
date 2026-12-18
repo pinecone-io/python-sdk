@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncGenerator
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -220,9 +220,8 @@ async def test_async_create_index_from_backup_with_tags_and_protection(pc: Async
     )
 
     request = route.calls[0].request
-    import orjson
 
-    body = orjson.loads(request.content)
+    body = json.loads(request.content)
     assert body["name"] == "my-restored"
     assert body["deletion_protection"] == "enabled"
     assert body["tags"] == {"env": "prod"}
@@ -364,7 +363,7 @@ async def test_async_create_index_from_backup_emits_the_spec_dedicated_example(
         timeout=-1,
     )
 
-    assert orjson.loads(route.calls.last.request.content) == {
+    assert json.loads(route.calls.last.request.content) == {
         "name": "restored-drn-index",
         "read_capacity": DEDICATED_READ_CAPACITY,
     }
@@ -386,7 +385,7 @@ async def test_async_create_index_from_backup_sends_legacy_manual_shards_as_dedi
             timeout=-1,
         )
 
-    assert orjson.loads(route.calls.last.request.content) == {
+    assert json.loads(route.calls.last.request.content) == {
         "name": "restored-drn-index",
         "read_capacity": DEDICATED_READ_CAPACITY,
     }
@@ -403,7 +402,7 @@ async def test_async_create_index_from_backup_omits_read_capacity_when_not_passe
 
     await pc.create_index_from_backup(name="restored-index", backup_id="bk-ondemand", timeout=-1)
 
-    assert orjson.loads(route.calls.last.request.content) == {"name": "restored-index"}
+    assert json.loads(route.calls.last.request.content) == {"name": "restored-index"}
 
 
 @respx.mock
@@ -416,7 +415,7 @@ async def test_async_create_index_from_backup_body_carries_no_null_keys(
 
     await pc.create_index_from_backup(name="restored-index", backup_id="bk-nulls", timeout=-1)
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert set(body) == {"name"}
     assert None not in body.values()
 
@@ -447,7 +446,7 @@ async def test_async_create_index_from_backup_all_optionals_together(pc: AsyncPi
         timeout=-1,
     )
 
-    assert orjson.loads(route.calls.last.request.content) == {
+    assert json.loads(route.calls.last.request.content) == {
         "name": "restored-index",
         "tags": {"env": "prod"},
         "deletion_protection": "enabled",

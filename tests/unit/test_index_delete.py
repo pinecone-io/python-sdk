@@ -37,9 +37,9 @@ class TestDeleteByIds:
 
         assert result is None
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["ids"] == ["vec1", "vec2"]
         assert body["namespace"] == ""
         assert "deleteAll" not in body
@@ -64,9 +64,9 @@ class TestDeleteAll:
 
         assert result is None
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["deleteAll"] is True
         assert body["namespace"] == ""
         assert "ids" not in body
@@ -92,9 +92,9 @@ class TestDeleteByFilter:
 
         assert result is None
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["filter"] == {"genre": {"$eq": "action"}}
         assert body["namespace"] == ""
         assert "ids" not in body
@@ -117,9 +117,9 @@ class TestDeleteNamespace:
         idx = _make_index()
         idx.delete(ids=["vec1"])
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["namespace"] == ""
 
     @respx.mock
@@ -130,9 +130,9 @@ class TestDeleteNamespace:
         idx = _make_index()
         idx.delete(ids=["vec1"], namespace="prod")
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["namespace"] == "prod"
 
 

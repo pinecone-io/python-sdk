@@ -222,6 +222,20 @@ class TestMetadataValueTyping:
             "got '{\"color\":\"red\"}' for field 'price'"
         )
 
+    def test_a_non_finite_number_renders_as_python_writes_it(self) -> None:
+        with pytest.raises(PineconeTypeError) as excinfo:
+            VectorFactory.build(
+                {"id": "v1", "values": [0.1], "metadata": {"price": [float("nan")]}}
+            )
+
+        assert "got '[nan]' for field 'price'" in str(excinfo.value)
+
+    def test_a_lone_surrogate_still_renders(self) -> None:
+        with pytest.raises(PineconeTypeError) as excinfo:
+            VectorFactory.build({"id": "v1", "values": [0.1], "metadata": {"price": [1, "\ud800"]}})
+
+        assert "for field 'price'" in str(excinfo.value)
+
     def test_a_list_of_numbers_renders_the_way_the_server_renders_it(self) -> None:
         """``[10]`` prints as ``[10.0]`` — compiler.rs:1761 @ ``f6fd0a40``."""
         with pytest.raises(PineconeTypeError) as excinfo:

@@ -94,9 +94,9 @@ class TestAdminEnvVarFallback:
 
         # Verify the explicit credentials were sent, not the env vars
         request = route.calls.last.request
-        import orjson
+        import json
 
-        body = orjson.loads(request.content)
+        body = json.loads(request.content)
         assert body["client_id"] == "explicit-id"
         assert body["client_secret"] == "explicit-secret"
 
@@ -115,9 +115,9 @@ class TestAdminTokenFetch:
         # Verify the OAuth request was made with correct body
         assert route.called
         request = route.calls.last.request
-        import orjson
+        import json
 
-        body = orjson.loads(request.content)
+        body = json.loads(request.content)
         assert body["client_id"] == "test-id"
         assert body["client_secret"] == "test-secret"
         assert body["grant_type"] == "client_credentials"
@@ -679,9 +679,9 @@ class TestAdminUrlOverrides:
             oauth_url="http://localhost:5080/oauth/token",
         )
 
-        import orjson
+        import json
 
-        body = orjson.loads(oauth.calls.last.request.content)
+        body = json.loads(oauth.calls.last.request.content)
         assert body["audience"] == "https://api.pinecone.io/"
         assert body["grant_type"] == "client_credentials"
         admin.close()

@@ -14,11 +14,11 @@ the async method itself emits, and that is the thing under test.
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncGenerator
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -78,7 +78,7 @@ async def test_async_upsert_documents(
     )
     result = await async_index.documents.upsert(namespace=NAMESPACE, documents=DOCUMENTS_INPUT)
     assert result.upserted_count == 2
-    assert orjson.loads(route.calls.last.request.content) == {"documents": DOCUMENTS_INPUT}
+    assert json.loads(route.calls.last.request.content) == {"documents": DOCUMENTS_INPUT}
     _conforms(claim, route, UpsertDocumentsResponse, DOC_UPSERT, [])
 
 
@@ -97,7 +97,7 @@ async def test_async_search_documents(
     )
     assert result.matches[0]._id == "doc-1"
     assert result.matches[0].title == "Introduction to Machine Learning"
-    assert orjson.loads(route.calls.last.request.content) == {
+    assert json.loads(route.calls.last.request.content) == {
         "score_by": [{"type": "text", "query": "What is machine learning?", "fields": ["content"]}],
         "top_k": 10,
         "include_fields": ["title", "content"],
@@ -117,9 +117,7 @@ async def test_async_fetch_documents(
     )
     assert result.documents["doc-1"]._id == "doc-1"
     assert result.pagination is not None and result.pagination.next == "page-2"
-    assert orjson.loads(route.calls.last.request.content) == {
-        "filter": {"category": {"$eq": "news"}}
-    }
+    assert json.loads(route.calls.last.request.content) == {"filter": {"category": {"$eq": "news"}}}
     _conforms(claim, route, _FetchDocumentsEnvelope, DOC_FETCH, ["pagination"])
 
 
@@ -134,9 +132,7 @@ async def test_async_delete_documents(
         namespace=NAMESPACE, filter={"category": {"$eq": "news"}}
     )
     assert result.matched_records == 42
-    assert orjson.loads(route.calls.last.request.content) == {
-        "filter": {"category": {"$eq": "news"}}
-    }
+    assert json.loads(route.calls.last.request.content) == {"filter": {"category": {"$eq": "news"}}}
     _conforms(claim, route, DeleteDocumentsResponse, DOC_DELETE, ["matched_records"])
 
 
@@ -149,7 +145,7 @@ async def test_async_update_documents(
     )
     result = await async_index.documents.update(namespace=NAMESPACE, documents=DOC_UPDATE_INPUT)
     assert result.matched_records == 42
-    assert orjson.loads(route.calls.last.request.content) == {"documents": DOC_UPDATE_INPUT}
+    assert json.loads(route.calls.last.request.content) == {"documents": DOC_UPDATE_INPUT}
     _conforms(claim, route, UpdateDocumentsResponse, DOC_UPDATE, ["matched_records"])
 
 
@@ -164,5 +160,5 @@ async def test_async_list_documents(
     page = await anext(paginator.pages())
     assert [record.id for record in page.items] == ["doc-1", "doc-2"]
     assert page.pagination_token == "page-2"
-    assert orjson.loads(route.calls.last.request.content) == {"prefix": "doc-", "limit": 20}
+    assert json.loads(route.calls.last.request.content) == {"prefix": "doc-", "limit": 20}
     _conforms(claim, route, _ListDocumentsEnvelope, DOC_LIST, ["pagination"])

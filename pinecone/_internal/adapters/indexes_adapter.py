@@ -6,12 +6,12 @@ import logging
 from typing import Any
 
 import msgspec
-import orjson
 
 from pinecone._internal.adapters._decode import convert_response, decode_response
 from pinecone._internal.adapters._incompatible import pop_incompatible
 from pinecone._internal.incompatible_warning import warn_incompatible
 from pinecone._internal.indexes_helpers import lowercase_schema_metrics
+from pinecone._internal.json_codec import JSONDecodeError, dumps, loads
 from pinecone.errors.exceptions import ResponseParsingError
 from pinecone.models.incompatible import IncompatibleIndex
 from pinecone.models.indexes.index import IndexModel
@@ -91,7 +91,7 @@ def _encode_index_request(
     schema_body = body.get("schema")
     if isinstance(schema_body, dict):
         lowercase_schema_metrics(schema_body.get("fields"))
-    return orjson.dumps(_drop_none(body))
+    return dumps(_drop_none(body))
 
 
 class IndexesAdapter:
@@ -122,8 +122,8 @@ class IndexesAdapter:
         except (msgspec.ValidationError, msgspec.DecodeError):
             pass
         try:
-            obj = orjson.loads(data)
-        except orjson.JSONDecodeError:
+            obj = loads(data)
+        except JSONDecodeError:
             return decode_response(data, IndexModel)
         model = convert_response(_tag_untyped_schema_fields(obj), IndexModel)
         skipped = _skipped_dense_field(obj, model)

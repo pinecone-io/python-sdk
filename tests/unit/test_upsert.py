@@ -63,9 +63,9 @@ class TestUpsertWithVectorObjects:
             ],
         )
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["vectors"] == [{"id": "v1", "values": [1.0, 2.0]}]
         assert "namespace" not in body
 
@@ -85,9 +85,9 @@ class TestUpsertWithVectorObjects:
             ],
         )
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         vec = body["vectors"][0]
         assert vec["sparseValues"] == {"indices": [0, 3], "values": [0.5, 0.8]}
 
@@ -103,9 +103,9 @@ class TestUpsertWithVectorObjects:
             ],
         )
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         vec = body["vectors"][0]
         assert vec["metadata"] == {"genre": "action"}
 
@@ -126,9 +126,9 @@ class TestUpsertWithTuples:
         idx = _make_index()
         idx.upsert(vectors=[("v1", [0.1, 0.2])])
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["vectors"] == [{"id": "v1", "values": [0.1, 0.2]}]
 
     @respx.mock
@@ -139,9 +139,9 @@ class TestUpsertWithTuples:
         idx = _make_index()
         idx.upsert(vectors=[("v1", [0.1, 0.2], {"color": "red"})])
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         vec = body["vectors"][0]
         assert vec["id"] == "v1"
         assert vec["values"] == [0.1, 0.2]
@@ -164,9 +164,9 @@ class TestUpsertWithDicts:
         idx = _make_index()
         idx.upsert(vectors=[{"id": "v1", "values": [0.1, 0.2]}])
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["vectors"] == [{"id": "v1", "values": [0.1, 0.2]}]
 
     @respx.mock
@@ -185,9 +185,9 @@ class TestUpsertWithDicts:
             ],
         )
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         vec = body["vectors"][0]
         assert vec["sparseValues"] == {"indices": [0, 5], "values": [1.0, 2.0]}
 
@@ -208,9 +208,9 @@ class TestUpsertNamespace:
         idx = _make_index()
         idx.upsert(vectors=[("v1", [0.1])], namespace="my-ns")
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["namespace"] == "my-ns"
 
     @respx.mock
@@ -222,9 +222,9 @@ class TestUpsertNamespace:
         idx = _make_index()
         idx.upsert(vectors=[("v1", [0.1])])
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert "namespace" not in body
 
 

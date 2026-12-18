@@ -19,13 +19,13 @@ end against the same kind of fake.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections import Counter
 from collections.abc import Iterator
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import httpx
-import orjson
 import pytest
 import respx
 from hypothesis import HealthCheck, given, settings
@@ -38,6 +38,7 @@ from pinecone.async_client.async_index import AsyncIndex
 from pinecone.errors.exceptions import ApiError
 from pinecone.grpc import GrpcIndex
 from pinecone.index import Index
+from tests.unit.json_reference import reference_dumps
 
 HOST = "size-prop-idx.svc.us-east-1-aws.pinecone.io"
 UPSERT_URL = f"https://{HOST}/vectors/upsert"
@@ -202,7 +203,7 @@ class _ByteCappedServer:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests += 1
-        vectors = orjson.loads(request.content)["vectors"]
+        vectors = json.loads(request.content)["vectors"]
         if len(request.content) > self.cap:
             if len(vectors) == 1:
                 self.rejected_alone.add(vectors[0]["id"])
@@ -225,7 +226,7 @@ class _ByteCappedChannel:
 
     def upsert(self, vectors: list[dict[str, Any]], namespace: Any, **_: Any) -> dict[str, Any]:
         self.requests += 1
-        if len(orjson.dumps(vectors)) > self.cap:
+        if len(reference_dumps(vectors)) > self.cap:
             if len(vectors) == 1:
                 self.rejected_alone.add(vectors[0]["id"])
             raise _size_error()

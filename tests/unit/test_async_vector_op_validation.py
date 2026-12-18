@@ -23,11 +23,11 @@ this index supports filtered stats.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 from hypothesis import given
@@ -196,7 +196,7 @@ async def test_query_top_k_range_table(
 
     if accepted:
         await index.query(top_k=top_k, vector=VECTOR)
-        assert orjson.loads(route.calls.last.request.content)["topK"] == top_k
+        assert json.loads(route.calls.last.request.content)["topK"] == top_k
     else:
         with pytest.raises(ValidationError):
             await index.query(top_k=top_k, vector=VECTOR)
@@ -212,7 +212,7 @@ async def test_query_sends_exactly_the_selectors_it_was_given(
     )
     await index.query(top_k=3, vector=VECTOR, sparse_vector=SPARSE)
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["vector"] == VECTOR
     assert body["sparseVector"] == SPARSE
     assert "id" not in body
@@ -271,7 +271,7 @@ async def test_update_accepts_legal_id_with_values(
     )
     await index.update(id="vec-1", values=VECTOR, sparse_values=SPARSE)
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["id"] == "vec-1"
     assert body["values"] == VECTOR
 
@@ -285,7 +285,7 @@ async def test_update_by_filter_accepts_set_metadata_and_dry_run(
     )
     result = await index.update(filter=FILTER, set_metadata={"year": 2020}, dry_run=True)
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["filter"] == FILTER
     assert body["setMetadata"] == {"year": 2020}
     assert body["dryRun"] is True
@@ -303,7 +303,7 @@ async def test_delete_accepts_each_mode_alone(
     await index.delete(delete_all=True)
     await index.delete(filter=FILTER)
 
-    bodies = [orjson.loads(call.request.content) for call in route.calls]
+    bodies = [json.loads(call.request.content) for call in route.calls]
     assert bodies[0]["ids"] == ["vec-1"]
     assert bodies[1]["deleteAll"] is True
     assert bodies[2]["filter"] == FILTER
@@ -348,7 +348,7 @@ async def test_fetch_by_metadata_limit_bounds_are_inclusive(
     )
     await index.fetch_by_metadata(filter=FILTER, limit=limit)
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["limit"] == limit
 
 
@@ -396,7 +396,7 @@ async def test_describe_index_stats_forwards_a_non_empty_filter(
     )
     await index.describe_index_stats(filter=FILTER)
 
-    assert orjson.loads(route.calls.last.request.content)["filter"] == FILTER
+    assert json.loads(route.calls.last.request.content)["filter"] == FILTER
 
 
 async def test_describe_index_stats_surfaces_the_server_rejection_text(

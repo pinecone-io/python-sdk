@@ -9,8 +9,9 @@ UpsertDocumentsResponse :2918).
 
 from __future__ import annotations
 
+import json
+
 import msgspec
-import orjson
 
 from pinecone.models.documents.document import Document
 from pinecone.models.documents.responses import (
@@ -25,6 +26,7 @@ from pinecone.models.documents.responses import (
     UpsertDocumentsResponse,
 )
 from pinecone.models.response_info import ResponseInfo
+from tests.unit.json_reference import reference_dumps
 
 
 def _info() -> ResponseInfo:
@@ -103,18 +105,18 @@ def test_search_response_usage_absent_is_none() -> None:
 
 
 def test_search_response_unknown_match_fields_survive_round_trip() -> None:
-    payload = orjson.dumps(
+    payload = reference_dumps(
         {
             "matches": [{"_id": "doc-1", "_score": 0.8, "title": "Rome", "future": {"x": 1}}],
             "namespace": "ns",
             "usage": {"read_units": 1},
         }
     )
-    response = SearchDocumentsResponse.from_dict(orjson.loads(payload))
+    response = SearchDocumentsResponse.from_dict(json.loads(payload))
     match = response.matches[0]
     assert match.title == "Rome"
     assert match.get("future") == {"x": 1}
-    assert orjson.loads(orjson.dumps(response.to_dict())) == orjson.loads(payload)
+    assert json.loads(reference_dumps(response.to_dict())) == json.loads(payload)
 
 
 def test_search_response_carries_response_info() -> None:
@@ -197,7 +199,7 @@ def test_listed_document_record_uses_underscore_id_on_the_wire() -> None:
 
 
 def test_list_response_decode_round_trip() -> None:
-    payload = orjson.dumps(
+    payload = reference_dumps(
         {
             "documents": [{"_id": "doc-1"}, {"_id": "doc-2"}],
             "pagination": {"next": "token-1"},
@@ -214,7 +216,7 @@ def test_list_response_decode_round_trip() -> None:
 
 
 def test_list_response_pagination_absent_is_none() -> None:
-    payload = orjson.dumps(
+    payload = reference_dumps(
         {"documents": [{"_id": "doc-1"}], "namespace": "ns", "usage": {"read_units": 1}}
     )
     response = msgspec.json.decode(payload, type=ListDocumentsResponse)

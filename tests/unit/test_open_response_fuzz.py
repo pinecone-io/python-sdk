@@ -11,18 +11,19 @@ conformance suite get the same two mutations in ``assert_roundtrip``.
 from __future__ import annotations
 
 import importlib
+import json
 import pkgutil
 from collections.abc import Iterator
 from typing import Any, get_args, get_origin
 
 import msgspec
-import orjson
 import pytest
 
 import pinecone
 from pinecone._internal.adapters._decode import decode_response
 from pinecone._internal.adapters.inference_adapter import InferenceAdapter
 from pinecone.models.inference.embed import EmbeddingsList
+from tests.unit.json_reference import reference_dumps
 from tests.unit.open_fuzz import (
     UNKNOWN_KEY,
     NotJSONError,
@@ -112,9 +113,9 @@ def _payload(model: type[msgspec.Struct]) -> Any:
 
 def _decode(payload: Any, model: type[msgspec.Struct]) -> Any:
     decode = ADAPTER_DECODED.get(model)
-    data = orjson.dumps(payload)
+    data = reference_dumps(payload)
     result = decode(data) if decode is not None else decode_response(data, model)
-    return orjson.loads(msgspec.json.encode(result))
+    return json.loads(msgspec.json.encode(result))
 
 
 def test_the_walk_finds_the_response_models() -> None:
@@ -134,7 +135,7 @@ def test_unknown_fields_change_nothing(name: str) -> None:
     model = RESPONSE_MODELS[name]
     payload = _payload(model)
     mutated = with_unknown_fields(payload, model)
-    assert orjson.dumps(mutated).count(UNKNOWN_KEY.encode()) >= 1
+    assert reference_dumps(mutated).count(UNKNOWN_KEY.encode()) >= 1
 
     assert _decode(mutated, model) == _decode(payload, model)
 

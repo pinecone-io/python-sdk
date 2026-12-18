@@ -19,11 +19,11 @@ fixtures.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 from hypothesis import given
@@ -94,7 +94,7 @@ async def test_async_chat_assistant(
     assert result.citations[0].references[0].file.name == FILE["name"]
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {
+    assert json.loads(request.content) == {
         "messages": [{"role": "user", "content": "What is Pinecone?"}],
         "model": "gpt-5",
         "stream": False,
@@ -125,7 +125,7 @@ async def test_async_chat_completion_assistant(
     assert result.choices[0].finish_reason == "tool_calls"
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {
+    assert json.loads(request.content) == {
         "messages": [{"role": "user", "content": "What is Pinecone?"}],
         "model": "claude-sonnet-4-5",
         "stream": False,
@@ -151,7 +151,7 @@ async def test_async_context_assistant(
     assert result.usage.total_tokens == 480
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {"query": "What is Pinecone?", "top_k": 20}
+    assert json.loads(request.content) == {"query": "What is Pinecone?", "top_k": 20}
     claim.assert_request(request)
     claim.assert_api_version(request)
     claim.assert_roundtrip(ContextResponse, CONTEXT, optional_absent=["id"])
@@ -181,7 +181,7 @@ async def test_async_chat_streaming_transcript(
         "assistant_data:chat_assistant", f"/chat/{ASSISTANT_NAME}"
     )
     assert request.headers["x-pinecone-api-version"] == ASSISTANT_API_VERSION
-    assert orjson.loads(request.content)["stream"] is True
+    assert json.loads(request.content)["stream"] is True
 
 
 async def test_async_chat_stream_text_helper_yields_only_content(
@@ -237,7 +237,7 @@ async def test_async_chat_completions_streaming_transcript(
         f"/chat/{ASSISTANT_NAME}/chat/completions",
     )
     assert request.headers["x-pinecone-api-version"] == ASSISTANT_API_VERSION
-    assert orjson.loads(request.content)["stream"] is True
+    assert json.loads(request.content)["stream"] is True
 
 
 async def test_async_context_request_carries_the_api_version(

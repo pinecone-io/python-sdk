@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import orjson
 import pytest
 
 from pinecone._internal.adapters.indexes_adapter import IndexesAdapter
@@ -24,13 +23,14 @@ from pinecone.models.indexes.schema import (
     StringListField,
 )
 from tests.factories import make_index_response
+from tests.unit.json_reference import reference_dumps
 
 
 def test_describe_decodes_legacy_untyped_field() -> None:
     data = make_index_response()
     data["schema"] = {"fields": {"old_meta": {"filterable": True}}}
 
-    model = IndexesAdapter.to_index_model(orjson.dumps(data))
+    model = IndexesAdapter.to_index_model(reference_dumps(data))
 
     field = model.schema.fields["old_meta"]
     assert isinstance(field, LegacyMetadataField)
@@ -49,7 +49,7 @@ def test_describe_decodes_metadata_field_types() -> None:
         }
     }
 
-    model = IndexesAdapter.to_index_model(orjson.dumps(data))
+    model = IndexesAdapter.to_index_model(reference_dumps(data))
 
     assert isinstance(model.schema.fields["count"], IntegerField)
     assert isinstance(model.schema.fields["year"], FloatField)
@@ -63,7 +63,7 @@ def test_describe_reads_unknown_deployment_type_as_none() -> None:
         deployment={"deployment_type": "quantum", "cloud": {"nested": 1}, "region": "us-east-1"}
     )
 
-    model = IndexesAdapter.to_index_model(orjson.dumps(data))
+    model = IndexesAdapter.to_index_model(reference_dumps(data))
 
     assert model.deployment is None
     assert model.spec.serverless is None
@@ -73,7 +73,7 @@ def test_describe_reads_unknown_deployment_type_as_none() -> None:
 def test_describe_reads_unknown_read_capacity_mode_as_none() -> None:
     data = make_index_response(read_capacity={"mode": "Turbo", "status": {"state": "Ready"}})
 
-    model = IndexesAdapter.to_index_model(orjson.dumps(data))
+    model = IndexesAdapter.to_index_model(reference_dumps(data))
 
     assert model.name == data["name"]
     assert model.read_capacity is None
@@ -85,7 +85,7 @@ def test_list_keeps_an_index_with_an_unknown_read_capacity_mode() -> None:
     unknown["read_capacity"] = {"mode": "Turbo", "turbo": {}, "status": {"state": "Ready"}}
     plain = make_index_response(name="plain-index")
 
-    result = IndexesAdapter.to_index_list(orjson.dumps({"indexes": [unknown, plain]}))
+    result = IndexesAdapter.to_index_list(reference_dumps({"indexes": [unknown, plain]}))
 
     assert result.names() == ["turbo-index", "plain-index"]
     assert result[0].read_capacity is None
@@ -99,7 +99,7 @@ def _dedicated(dedicated: dict[str, Any]) -> IndexModel:
             "status": {"state": "Ready", "current_shards": 2, "current_replicas": 1},
         }
     )
-    return IndexesAdapter.to_index_model(orjson.dumps(data))
+    return IndexesAdapter.to_index_model(reference_dumps(data))
 
 
 def test_describe_decodes_a_2026_10_manual_dedicated_index() -> None:
@@ -175,7 +175,7 @@ def test_describe_skips_schema_fields_of_unknown_type() -> None:
         }
     }
 
-    model = IndexesAdapter.to_index_model(orjson.dumps(data))
+    model = IndexesAdapter.to_index_model(reference_dumps(data))
 
     assert set(model.schema.fields) == {"e", "old"}
     assert isinstance(model.schema.fields["e"], DenseVectorField)
@@ -191,7 +191,7 @@ def test_list_mixes_legacy_and_typed_indexes() -> None:
     legacy = make_index_response(name="legacy-index")
     legacy["schema"] = {"fields": {"old": {"filterable": True}}}
 
-    result = IndexesAdapter.to_index_list(orjson.dumps({"indexes": [typed, legacy]}))
+    result = IndexesAdapter.to_index_list(reference_dumps({"indexes": [typed, legacy]}))
 
     assert result.names() == ["typed-index", "legacy-index"]
 
@@ -204,7 +204,7 @@ def test_list_keeps_indexes_with_unknown_variants() -> None:
     newer["deployment"] = {"deployment_type": "quantum"}
     newer["schema"]["fields"]["where"] = {"type": "geo_point"}
 
-    result = IndexesAdapter.to_index_list(orjson.dumps({"indexes": [good, newer]}))
+    result = IndexesAdapter.to_index_list(reference_dumps({"indexes": [good, newer]}))
 
     assert result.names() == ["good-index", "newer-index"]
     assert result[1].deployment is None
@@ -216,6 +216,6 @@ def test_list_skips_only_an_undecodable_index() -> None:
     bad = make_index_response(name="bad-index")
     bad["status"] = "not-an-object"
 
-    result = IndexesAdapter.to_index_list(orjson.dumps({"indexes": [good, bad]}))
+    result = IndexesAdapter.to_index_list(reference_dumps({"indexes": [good, bad]}))
 
     assert result.names() == ["good-index"]

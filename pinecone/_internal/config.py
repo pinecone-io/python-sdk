@@ -248,10 +248,10 @@ def _parse_additional_headers(raw: str) -> dict[str, str]:
     # Cached so a malformed value warns once per process rather than on every
     # config built from the env. The value carries header secrets, so it is
     # never logged.
-    import json
+    from pinecone._internal.json_codec import loads
 
     try:
-        parsed = json.loads(raw)
+        parsed = loads(raw)
     except Exception as exc:
         logger.warning(
             "Failed to parse PINECONE_ADDITIONAL_HEADERS env var as JSON (%s), ignoring it",

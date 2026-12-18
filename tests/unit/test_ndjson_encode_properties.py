@@ -4,9 +4,9 @@
 ``_encode_json`` body there is no enclosing document to give a rejected value a
 path. Three invariants, checked over the input space:
 
-*Every encodable record list still produces the same bytes.* The typed-error
+*Every encodable record list still produces the same values.* The typed-error
 wrapper must be invisible on the success path — one line per record, in order,
-byte-identical to a plain per-record ``orjson.dumps``.
+each reading back to what a reference built on the standard library writes.
 
 *Every unencodable value is reported as a Pinecone error.* Out-of-range
 integers, non-string keys, and types JSON has no representation for, at any
@@ -21,15 +21,16 @@ so the dotted path notation stays resolvable.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
-import orjson
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from pinecone._internal.http_client import _JSON_INT_MAX, _JSON_INT_MIN, _encode_ndjson
 from pinecone.errors.exceptions import PineconeError, PineconeTypeError, PineconeValueError
+from tests.unit.json_reference import reference_dumps
 
 _SAFE_KEYS = st.text(alphabet="abcdefghijklmnopqrstuvwxyz_", min_size=1, max_size=8)
 _IN_RANGE = st.integers(min_value=_JSON_INT_MIN, max_value=_JSON_INT_MAX)
@@ -114,7 +115,11 @@ def _resolve(records: list[dict[str, Any]], path: str) -> Any:
 @given(_RECORDS)
 @settings(max_examples=200, deadline=None)
 def test_encodable_records_are_one_line_each(records: list[dict[str, Any]]) -> None:
-    assert _encode_ndjson(records) == b"".join(orjson.dumps(r) + b"\n" for r in records)
+    lines = _encode_ndjson(records).split(b"\n")
+    assert lines[-1] == b""
+    assert [json.loads(line) for line in lines[:-1]] == [
+        json.loads(reference_dumps(r)) for r in records
+    ]
 
 
 @given(_RECORDS)
@@ -122,7 +127,7 @@ def test_encodable_records_are_one_line_each(records: list[dict[str, Any]]) -> N
 def test_every_line_round_trips_to_its_record(records: list[dict[str, Any]]) -> None:
     lines = _encode_ndjson(records).split(b"\n")
     assert lines[-1] == b""
-    assert [orjson.loads(line) for line in lines[:-1]] == records
+    assert [json.loads(line) for line in lines[:-1]] == records
 
 
 @given(st.text(alphabet='\n\r\\"{}', min_size=1, max_size=6))
@@ -207,7 +212,7 @@ def test_empty_record_list_encodes_to_an_empty_body() -> None:
     assert _encode_ndjson([]) == b""
 
 
-def test_original_orjson_error_is_chained() -> None:
+def test_original_encoder_error_is_chained() -> None:
     with pytest.raises(PineconeTypeError) as excinfo:
         _encode_ndjson([{"_id": "a", "n": 2**64}])
     assert isinstance(excinfo.value.__cause__, TypeError)

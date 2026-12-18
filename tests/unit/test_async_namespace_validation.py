@@ -26,10 +26,10 @@ false`` message), ``pc-settings/src/settings.rs:261-262`` (512 / 100 limits).
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 
 import httpx
-import orjson
 import pytest
 import respx
 from hypothesis import given
@@ -225,7 +225,7 @@ async def test_schema_with_all_fields_filterable_is_sent(
         schema={"fields": {"genre": {"filterable": True}, "year": {"filterable": True}}},
     )
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["schema"] == {
         "fields": {"genre": {"filterable": True}, "year": {"filterable": True}}
     }

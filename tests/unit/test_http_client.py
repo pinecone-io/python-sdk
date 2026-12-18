@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import random
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -43,6 +43,7 @@ from pinecone.errors.exceptions import (
     ServiceError,
     UnauthorizedError,
 )
+from tests.unit.json_reference import reference_dumps
 
 # ---------------------------------------------------------------------------
 # _build_headers
@@ -348,18 +349,18 @@ class TestEncodeJson:
         result = _encode_json({"key": "value"})
         assert isinstance(result, bytes)
 
-    def test_output_matches_orjson(self) -> None:
+    def test_output_matches_the_reference_encoder(self) -> None:
         data = {"vectors": [{"id": "v1", "values": [0.1, 0.2]}]}
-        assert _encode_json(data) == orjson.dumps(data)
+        assert _encode_json(data) == reference_dumps(data)
 
     def test_handles_nested_structures(self) -> None:
         data = {"a": [1, 2, {"b": True, "c": None}]}
-        parsed = orjson.loads(_encode_json(data))
+        parsed = json.loads(_encode_json(data))
         assert parsed == data
 
 
 class TestEncodeJsonNonFinite:
-    """Issue #855: orjson writes NaN/inf as ``null``; the encoder must refuse."""
+    """Issue #855: the JSON encoder writes NaN/inf as ``null``; `_encode_json` must refuse."""
 
     @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
     def test_non_finite_float_raises_value_error_naming_the_path(self, value: float) -> None:
@@ -385,7 +386,7 @@ class TestEncodeJsonNonFinite:
 
     def test_explicit_nulls_and_finite_floats_still_encode(self) -> None:
         body = {"a": None, "b": [None, 1.5, -0.0], "c": {"d": None, "null": "null"}}
-        assert _encode_json(body) == orjson.dumps(body)
+        assert _encode_json(body) == reference_dumps(body)
 
     def test_null_free_body_is_not_walked(self) -> None:
         with patch("pinecone._internal.http_client._locate_non_finite") as locate:
@@ -394,7 +395,7 @@ class TestEncodeJsonNonFinite:
 
 
 class TestEncodeJsonErrors:
-    """Issue #187: an unencodable body must name the field, not leak orjson."""
+    """Issue #187: an unencodable body must name the field, not leak the encoder error."""
 
     def test_out_of_range_int_raises_pinecone_error_naming_the_path(self) -> None:
         body = {"documents": [{"text": "hi", "count": 2**64}]}
@@ -419,7 +420,7 @@ class TestEncodeJsonErrors:
         with pytest.raises(PineconeError):
             _encode_json({"n": 2**64})
 
-    def test_original_orjson_error_is_chained(self) -> None:
+    def test_original_encoder_error_is_chained(self) -> None:
         with pytest.raises(PineconeTypeError) as excinfo:
             _encode_json({"n": 2**64})
         assert isinstance(excinfo.value.__cause__, TypeError)
@@ -521,7 +522,7 @@ class TestPrepareJsonKwargs:
         kwargs: dict[str, object] = {"json": {"name": "idx"}}
         result = _prepare_json_kwargs(kwargs)
         assert "json" not in result
-        assert result["content"] == orjson.dumps({"name": "idx"})
+        assert result["content"] == reference_dumps({"name": "idx"})
         assert result["headers"]["Content-Type"] == "application/json"
 
     def test_preserves_existing_headers(self) -> None:
@@ -540,14 +541,14 @@ class TestPrepareJsonKwargs:
 
 
 # ---------------------------------------------------------------------------
-# Sync orjson serialization — verify request body is orjson-encoded
+# Sync serialization — verify the request body goes through _encode_json
 # ---------------------------------------------------------------------------
 
 
-class TestHTTPClientOrjsonPost:
+class TestHTTPClientEncodedPost:
     @respx.mock
-    def test_post_sends_orjson_encoded_body(self) -> None:
-        """POST with json= should send orjson-serialized bytes, not stdlib json."""
+    def test_post_sends_compact_json_body(self) -> None:
+        """POST with json= sends compact bytes from _encode_json, not httpx's stdlib json."""
         route = respx.post(f"{BASE_URL}/vectors/upsert").mock(
             return_value=httpx.Response(200, json={"upsertedCount": 1})
         )
@@ -556,13 +557,13 @@ class TestHTTPClientOrjsonPost:
         client.post("/vectors/upsert", json=payload)
 
         request = route.calls[0].request
-        assert request.content == orjson.dumps(payload)
+        assert request.content == reference_dumps(payload)
         assert request.headers["content-type"] == "application/json"
 
 
-class TestHTTPClientOrjsonPut:
+class TestHTTPClientEncodedPut:
     @respx.mock
-    def test_put_sends_orjson_encoded_body(self) -> None:
+    def test_put_sends_compact_json_body(self) -> None:
         route = respx.put(f"{BASE_URL}/things/1").mock(
             return_value=httpx.Response(200, json={"ok": True})
         )
@@ -571,12 +572,12 @@ class TestHTTPClientOrjsonPut:
         client.put("/things/1", json=payload)
 
         request = route.calls[0].request
-        assert request.content == orjson.dumps(payload)
+        assert request.content == reference_dumps(payload)
 
 
-class TestHTTPClientOrjsonPatch:
+class TestHTTPClientEncodedPatch:
     @respx.mock
-    def test_patch_sends_orjson_encoded_body(self) -> None:
+    def test_patch_sends_compact_json_body(self) -> None:
         route = respx.patch(f"{BASE_URL}/indexes/idx").mock(
             return_value=httpx.Response(200, json={"name": "idx"})
         )
@@ -585,18 +586,18 @@ class TestHTTPClientOrjsonPatch:
         client.patch("/indexes/idx", json=payload)
 
         request = route.calls[0].request
-        assert request.content == orjson.dumps(payload)
+        assert request.content == reference_dumps(payload)
 
 
 # ---------------------------------------------------------------------------
-# Async orjson serialization — verify request body is orjson-encoded
+# Async serialization — verify the request body goes through _encode_json
 # ---------------------------------------------------------------------------
 
 
-class TestAsyncHTTPClientOrjsonPost:
+class TestAsyncHTTPClientEncodedPost:
     @respx.mock
     @pytest.mark.asyncio
-    async def test_post_sends_orjson_encoded_body(self) -> None:
+    async def test_post_sends_compact_json_body(self) -> None:
         route = respx.post(f"{BASE_URL}/vectors/upsert").mock(
             return_value=httpx.Response(200, json={"upsertedCount": 1})
         )
@@ -608,14 +609,14 @@ class TestAsyncHTTPClientOrjsonPost:
             await client.close()
 
         request = route.calls[0].request
-        assert request.content == orjson.dumps(payload)
+        assert request.content == reference_dumps(payload)
         assert request.headers["content-type"] == "application/json"
 
 
-class TestAsyncHTTPClientOrjsonPatch:
+class TestAsyncHTTPClientEncodedPatch:
     @respx.mock
     @pytest.mark.asyncio
-    async def test_patch_sends_orjson_encoded_body(self) -> None:
+    async def test_patch_sends_compact_json_body(self) -> None:
         route = respx.patch(f"{BASE_URL}/indexes/idx").mock(
             return_value=httpx.Response(200, json={"name": "idx"})
         )
@@ -626,7 +627,7 @@ class TestAsyncHTTPClientOrjsonPatch:
             await client.close()
 
         request = route.calls[0].request
-        assert request.content == orjson.dumps({"replicas": 2})
+        assert request.content == reference_dumps({"replicas": 2})
 
 
 # ---------------------------------------------------------------------------

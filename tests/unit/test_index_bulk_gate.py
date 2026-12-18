@@ -5,11 +5,11 @@ through."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -36,7 +36,7 @@ def _vectors(n: int) -> list[dict[str, Any]]:
 
 
 def _ok(req: httpx.Request) -> httpx.Response:
-    count = len(orjson.loads(req.content)["vectors"])
+    count = len(json.loads(req.content)["vectors"])
     return httpx.Response(200, json={"upsertedCount": count})
 
 

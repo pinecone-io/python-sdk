@@ -19,12 +19,12 @@ The guide makes four claims this file holds to:
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -81,7 +81,7 @@ def _wire_model(argument: str) -> str:
         pc.inference.rerank(model=model, query="q", documents=["doc"])
     else:
         pc.inference.embed(model=model, inputs=["hello"])
-    return str(orjson.loads(route.calls.last.request.content)["model"])
+    return str(json.loads(route.calls.last.request.content)["model"])
 
 
 @pytest.mark.parametrize(("argument", "before", "now"), ROWS, ids=[r[0] for r in ROWS])
@@ -129,7 +129,7 @@ def test_the_plain_string_example_reaches_the_wire_unchanged() -> None:
 
     exec(source, {**NAMESPACE, "pc": Pinecone(api_key="key", host=BASE_URL)})  # noqa: S102
 
-    sent = orjson.loads(route.calls.last.request.content)["model"]
+    sent = json.loads(route.calls.last.request.content)["model"]
     assert f'"{sent}"' in source
 
 
@@ -148,7 +148,7 @@ def test_the_mangled_string_example_raises_the_error_the_guide_prints() -> None:
         exec(source, {**NAMESPACE, "pc": Pinecone(api_key="key", host=BASE_URL)})  # noqa: S102
 
     assert excinfo.value.message == message
-    assert orjson.loads(route.calls.last.request.content)["model"] in message
+    assert json.loads(route.calls.last.request.content)["model"] in message
 
 
 def test_the_guide_names_the_log_string_a_reader_would_grep_for() -> None:

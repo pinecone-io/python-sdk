@@ -16,12 +16,12 @@ there. Every test that reads live data writes first and asserts
 
 from __future__ import annotations
 
+import json
 import uuid
 from concurrent.futures import as_completed
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -2130,7 +2130,7 @@ def test_search_with_dense_vector() -> None:
     idx = Index(host=_SEARCH_HOST, api_key="test-key")
     response = idx.search(namespace="vec-ns", top_k=3, vector=[0.1, 0.2, 0.3])
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["query"]["vector"] == {"values": [0.1, 0.2, 0.3]}, (
         f"Expected vector as object with 'values' key; got {body['query']['vector']!r}"
     )
@@ -2160,7 +2160,7 @@ def test_search_with_sparse_vector() -> None:
         vector={"sparse_indices": [10, 20], "sparse_values": [0.5, 0.3]},
     )
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["query"]["vector"] == {"sparse_indices": [10, 20], "sparse_values": [0.5, 0.3]}
     assert isinstance(response.result.hits, list)
     assert response.usage.read_units >= 0
@@ -2183,7 +2183,7 @@ def test_search_with_hybrid_vector() -> None:
         },
     )
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["query"]["vector"] == {
         "values": [0.1, 0.2, 0.3],
         "sparse_indices": [10, 20],
@@ -2213,7 +2213,7 @@ async def test_async_search_with_sparse_vector() -> None:
         vector={"sparse_indices": [10, 20], "sparse_values": [0.5, 0.3]},
     )
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["query"]["vector"] == {"sparse_indices": [10, 20], "sparse_values": [0.5, 0.3]}
     assert isinstance(response.result.hits, list)
     assert response.usage.read_units >= 0
@@ -2292,7 +2292,7 @@ def test_start_import_error_mode_default() -> None:
     assert isinstance(result, StartImportResponse)
     assert result.id == "import-default"
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["uri"] == "s3://my-bucket/vectors/"
     assert "errorMode" not in body
 
@@ -2306,7 +2306,7 @@ def test_start_import_error_mode_abort_in_body() -> None:
     idx = Index(host=_IMPORTS_HOST, api_key="test-key")
     idx.start_import(uri="s3://my-bucket/vectors/", error_mode="abort")
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["errorMode"] == {"onError": "abort"}
 
 
@@ -2319,5 +2319,5 @@ def test_start_import_error_mode_continue_in_body() -> None:
     idx = Index(host=_IMPORTS_HOST, api_key="test-key")
     idx.start_import(uri="s3://my-bucket/vectors/", error_mode="continue")
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["errorMode"] == {"onError": "continue"}

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator, Iterator
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -47,7 +47,7 @@ def test_sync_upsert_of_a_match_sends_no_score(sync_index: Index) -> None:
         namespace=NS,
         documents=[DocumentRecord(_MATCH.to_dict()), {**_MATCH.to_dict(), "_id": "b"}],
     )
-    assert orjson.loads(route.calls.last.request.content)["documents"] == _SENT
+    assert json.loads(route.calls.last.request.content)["documents"] == _SENT
 
 
 @respx.mock
@@ -59,4 +59,4 @@ async def test_async_upsert_of_a_match_sends_no_score(async_index: AsyncIndex) -
         namespace=NS,
         documents=[DocumentRecord(_MATCH.to_dict()), {**_MATCH.to_dict(), "_id": "b"}],
     )
-    assert orjson.loads(route.calls.last.request.content)["documents"] == _SENT
+    assert json.loads(route.calls.last.request.content)["documents"] == _SENT

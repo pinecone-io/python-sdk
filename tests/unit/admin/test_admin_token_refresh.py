@@ -11,11 +11,11 @@ nothing here sleeps.
 
 from __future__ import annotations
 
+import json
 import threading
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -393,7 +393,7 @@ class TestRefreshRepeatsTheOriginalExchange:
             assert oauth.call_count == 2
             assert _bearers(orgs) == ["Bearer token-2"]
 
-            body = orjson.loads(oauth.calls.last.request.content)
+            body = json.loads(oauth.calls.last.request.content)
             assert body["client_id"] == "sim-id"
             assert body["client_secret"] == "sim-secret"
             assert body["grant_type"] == "client_credentials"

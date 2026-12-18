@@ -2055,9 +2055,9 @@ def test_unicode_metadata_round_trip_rest(client: Pinecone, shared_index_dim2: s
     works correctly end-to-end (REST sync).
 
     Depth escalation: boundary value — all existing metadata tests use ASCII-only values;
-    unicode serialization through orjson has never been verified in integration tests.
+    unicode serialization of request bodies has never been verified in integration tests.
 
-    Related: unified-wf-0001 (orjson UTF-8 serialization of request bodies);
+    Related: unified-wf-0001 (UTF-8 serialization of request bodies);
              unified-filter-0006 (filter field values support strings).
     """
     ns = f"ns-{uuid.uuid4().hex[:8]}"

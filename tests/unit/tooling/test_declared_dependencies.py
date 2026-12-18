@@ -138,7 +138,7 @@ def module_to_distributions() -> dict[str, set[str]]:
 
     ``importlib.metadata.packages_distributions()`` alone is not enough: on
     Python 3.10 it consults only ``top_level.txt``, which modern wheels
-    (``httpx``, ``orjson``, ``typing_extensions``) do not ship, so it returns
+    (``httpx``, ``typing_extensions``) do not ship, so it returns
     nothing for them and a declared dependency reads as undeclared. Inferring
     from the file list — what 3.12+ does internally — resolves them on every
     supported version. Both sources are unioned rather than one chosen, since
@@ -165,7 +165,7 @@ def test_scanner_sees_the_real_imports() -> None:
     we know are there.
     """
     by_root = _scan_package()
-    assert {"httpx", "msgspec", "orjson"} <= set(by_root)
+    assert {"httpx", "msgspec", "anyio"} <= set(by_root)
     assert len(list(PACKAGE_DIR.rglob("*.py"))) > 100
 
 
@@ -213,7 +213,7 @@ def test_distribution_lookup_resolves_the_declared_dependencies() -> None:
     """
     mapping = module_to_distributions()
     declared = declared_runtime_dependencies()
-    for module in ("httpx", "msgspec", "orjson", "anyio"):
+    for module in ("httpx", "msgspec", "anyio"):
         assert mapping.get(module), module
         assert mapping[module] & declared, (module, mapping[module], declared)
 

@@ -10,7 +10,7 @@ string:
 * An enum member and its ``.value`` string produce identical output, down to
   the error raised when the call is invalid.
 * The object form of a spec and its dict equivalent translate identically.
-* Every output survives the orjson encoder the HTTP layer uses, unchanged,
+* Every output survives the JSON encoder the HTTP layer uses, unchanged,
   and carries no ``str``-subclass enum member that would go on the wire
   mangled elsewhere.
 * ``deployment`` never carries read capacity or ``pods``: read capacity is
@@ -21,13 +21,14 @@ string:
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
-import orjson
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from pinecone._internal.json_codec import dumps
 from pinecone._internal.legacy_index_translation import (
     legacy_pod_scaling,
     legacy_vector_schema,
@@ -149,7 +150,7 @@ def _assert_plain_json_scalars(value: Any) -> None:
 
 def _assert_encoder_round_trip(value: Any) -> None:
     _assert_plain_json_scalars(value)
-    assert orjson.loads(orjson.dumps(value)) == value
+    assert json.loads(dumps(value)) == value
 
 
 # ---------------------------------------------------------------------------

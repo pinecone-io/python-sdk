@@ -5,12 +5,12 @@ from __future__ import annotations
 from typing import Any, TypeVar
 
 import msgspec
-import orjson
 from msgspec import Struct
 
 from pinecone._internal.adapters._decode import convert_response, decode_response
 from pinecone._internal.adapters._incompatible import pop_incompatible
 from pinecone._internal.incompatible_warning import warn_incompatible
+from pinecone._internal.json_codec import JSONDecodeError, loads
 from pinecone.errors.exceptions import ResponseParsingError
 from pinecone.models.backups.list import BackupList
 from pinecone.models.backups.model import (
@@ -54,8 +54,8 @@ def decode_backups_envelope(data: bytes, envelope_type: type[T]) -> T:
         return decode_response(data, envelope_type)
     except ResponseParsingError:
         try:
-            obj = orjson.loads(data)
-        except orjson.JSONDecodeError:
+            obj = loads(data)
+        except JSONDecodeError:
             reparsed = False
         else:
             reparsed = True

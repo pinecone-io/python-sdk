@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from pinecone._internal.json_codec import dumps
 from pinecone._internal.vector_factory import VectorFactory
 from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError
 from pinecone.models.vectors.sparse import SparseValues
@@ -301,17 +302,16 @@ class TestArrayLikeValues:
         assert all(type(v) is float for v in result.values)
 
     def test_numpy_values_are_json_serializable(self) -> None:
-        """`list(arr)` yielded np.float32 objects, which orjson refuses outright."""
+        """`list(arr)` yielded np.float32 objects, which the JSON encoder refuses outright."""
         np = pytest.importorskip("numpy")
-        import orjson
 
         arr = np.array([0.1, 0.2], dtype=np.float32)
         with pytest.raises(TypeError, match=r"numpy\.float32"):
-            orjson.dumps({"values": list(arr)})
+            dumps({"values": list(arr)})
 
         result = VectorFactory.build({"id": "v1", "values": arr})
 
-        assert orjson.dumps({"values": result.values})
+        assert dumps({"values": result.values})
 
     def test_plain_lists_are_still_passed_through_untouched(self) -> None:
         values = [0.1, 0.2]

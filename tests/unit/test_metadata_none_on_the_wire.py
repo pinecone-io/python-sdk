@@ -10,12 +10,12 @@ with a 400 on both. The Rust tests in ``rust/src/transport.rs`` cover the
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -67,7 +67,7 @@ def grpc_index(channel: MagicMock) -> GrpcIndex:
 
 
 def _sent(route: respx.Route) -> dict[str, Any]:
-    body: dict[str, Any] = orjson.loads(route.calls.last.request.content)
+    body: dict[str, Any] = json.loads(route.calls.last.request.content)
     return body
 
 

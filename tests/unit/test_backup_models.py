@@ -7,10 +7,10 @@ Payloads marked "spec example" are copied verbatim from
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import msgspec
-import orjson
 import pytest
 
 from pinecone._internal.adapters.backups_adapter import BackupsAdapter
@@ -28,6 +28,7 @@ from pinecone.models.indexes.schema import (
     SparseVectorField,
     StringField,
 )
+from tests.unit.json_reference import reference_dumps
 
 _DENSE_SCHEMA: dict[str, Any] = {
     "fields": {"embedding": {"type": "dense_vector", "dimension": 1536, "metric": "cosine"}}
@@ -129,7 +130,7 @@ class TestBackupModelRequiredFields:
 
 class TestBackupModelSpecExamples:
     def test_describe_backup_spec_example_decodes(self) -> None:
-        backup = msgspec.json.decode(orjson.dumps(SPEC_DESCRIBE_BACKUP), type=BackupModel)
+        backup = msgspec.json.decode(reference_dumps(SPEC_DESCRIBE_BACKUP), type=BackupModel)
         assert backup.backup_id == "670e8400-e29b-41d4-a716-446655440000"
         assert backup.name == "backup_2025_03_15"
         assert backup.record_count == 120000
@@ -146,7 +147,7 @@ class TestBackupModelSpecExamples:
         assert field.metric == "cosine"
 
     def test_include_deleted_spec_example_carries_deletion_timestamp(self) -> None:
-        backup = msgspec.json.decode(orjson.dumps(SPEC_DELETED_SOURCE_BACKUP), type=BackupModel)
+        backup = msgspec.json.decode(reference_dumps(SPEC_DELETED_SOURCE_BACKUP), type=BackupModel)
         assert backup.source_index_deleted_at == "2025-03-05T12:00:00Z"
         assert backup.source_index_id == "idx_legacy"
 
@@ -154,7 +155,7 @@ class TestBackupModelSpecExamples:
         payload = {
             k: v for k, v in SPEC_DELETED_SOURCE_BACKUP.items() if k != "source_index_deleted_at"
         }
-        backup = msgspec.json.decode(orjson.dumps(payload), type=BackupModel)
+        backup = msgspec.json.decode(reference_dumps(payload), type=BackupModel)
         assert backup.source_index_deleted_at is None
 
     def test_list_spec_example_decodes_through_adapter(self) -> None:
@@ -162,7 +163,7 @@ class TestBackupModelSpecExamples:
             "data": [SPEC_DESCRIBE_BACKUP, SPEC_DELETED_SOURCE_BACKUP],
             "pagination": {"next": "dXNlcl9pZD11c2VyXzE="},
         }
-        result = BackupsAdapter.to_backup_list(orjson.dumps(payload))
+        result = BackupsAdapter.to_backup_list(reference_dumps(payload))
         assert len(result) == 2
         assert result[1].source_index_deleted_at == "2025-03-05T12:00:00Z"
         assert result.pagination is not None
@@ -170,7 +171,7 @@ class TestBackupModelSpecExamples:
 
     def test_list_final_page_null_pagination_envelope(self) -> None:
         payload = {"data": [SPEC_DESCRIBE_BACKUP], "pagination": None}
-        result = BackupsAdapter.to_backup_list(orjson.dumps(payload))
+        result = BackupsAdapter.to_backup_list(reference_dumps(payload))
         assert len(result) == 1
         assert result.pagination is None
 
@@ -213,7 +214,7 @@ class TestBackupModelSchema:
             **SPEC_DESCRIBE_BACKUP,
             "schema": {"fields": {"genre": {"filterable": True}}},
         }
-        backup = BackupsAdapter.to_backup(orjson.dumps(payload))
+        backup = BackupsAdapter.to_backup(reference_dumps(payload))
         assert backup.schema is not None
         genre = backup.schema.fields["genre"]
         assert isinstance(genre, LegacyMetadataField)
@@ -239,7 +240,7 @@ class TestBackupModelSchema:
             },
         }
 
-        backup = BackupsAdapter.to_backup(orjson.dumps(payload))
+        backup = BackupsAdapter.to_backup(reference_dumps(payload))
 
         assert backup.schema is not None
         assert set(backup.schema.fields) == {"genre"}
@@ -247,7 +248,7 @@ class TestBackupModelSchema:
 
     def test_legacy_metadata_schema_decodes_in_lists(self) -> None:
         item = {**SPEC_DESCRIBE_BACKUP, "schema": {"fields": {"genre": {"filterable": False}}}}
-        result = BackupsAdapter.to_backup_list(orjson.dumps({"data": [item, item]}))
+        result = BackupsAdapter.to_backup_list(reference_dumps({"data": [item, item]}))
         assert len(result) == 2
         for backup in result:
             assert backup.schema is not None
@@ -409,7 +410,7 @@ class TestBackupModelTags:
             **SPEC_DESCRIBE_BACKUP,
             "tags": {"version": 3, "enabled": True, "ratio": 1.5, "nested": {"k": "v"}},
         }
-        backup = msgspec.json.decode(orjson.dumps(payload), type=BackupModel)
+        backup = msgspec.json.decode(reference_dumps(payload), type=BackupModel)
         assert isinstance(backup.tags, dict)
         assert backup.tags["version"] == 3
         assert backup.tags["enabled"] is True
@@ -418,7 +419,7 @@ class TestBackupModelTags:
 
     def test_backup_model_null_tags_decode_without_error(self) -> None:
         payload = {**SPEC_DESCRIBE_BACKUP, "tags": None}
-        backup = msgspec.json.decode(orjson.dumps(payload), type=BackupModel)
+        backup = msgspec.json.decode(reference_dumps(payload), type=BackupModel)
         assert backup.tags is None
 
 
@@ -426,7 +427,7 @@ class TestCreateIndexFromBackupRequest:
     def test_on_demand_spec_example_body(self) -> None:
         """Spec example ``on-demand``: only ``name`` on the wire."""
         request = CreateIndexFromBackupRequest(name="restored-index")
-        assert orjson.loads(msgspec.json.encode(request)) == {"name": "restored-index"}
+        assert json.loads(msgspec.json.encode(request)) == {"name": "restored-index"}
 
     def test_dedicated_spec_example_body(self) -> None:
         """Spec example ``dedicated``: read_capacity reproduced verbatim."""
@@ -441,20 +442,20 @@ class TestCreateIndexFromBackupRequest:
         request = CreateIndexFromBackupRequest(
             name="restored-drn-index", read_capacity=read_capacity
         )
-        assert orjson.loads(msgspec.json.encode(request)) == {
+        assert json.loads(msgspec.json.encode(request)) == {
             "name": "restored-drn-index",
             "read_capacity": read_capacity,
         }
 
     def test_read_capacity_omitted_when_not_provided(self) -> None:
-        body = orjson.loads(msgspec.json.encode(CreateIndexFromBackupRequest(name="idx")))
+        body = json.loads(msgspec.json.encode(CreateIndexFromBackupRequest(name="idx")))
         assert "read_capacity" not in body
 
     def test_optional_fields_serialize_when_provided(self) -> None:
         request = CreateIndexFromBackupRequest(
             name="idx", tags={"env": "prod"}, deletion_protection="enabled"
         )
-        assert orjson.loads(msgspec.json.encode(request)) == {
+        assert json.loads(msgspec.json.encode(request)) == {
             "name": "idx",
             "tags": {"env": "prod"},
             "deletion_protection": "enabled",

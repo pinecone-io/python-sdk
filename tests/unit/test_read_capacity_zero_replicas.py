@@ -6,10 +6,10 @@ client-side. Covers sync and async.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -33,7 +33,7 @@ def _zero_replicas() -> dict[str, Any]:
 
 
 def _sent_replicas(route: respx.Route) -> Any:
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     return body["read_capacity"]["dedicated"]["manual"]["replicas"]
 
 

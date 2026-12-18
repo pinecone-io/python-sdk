@@ -206,7 +206,7 @@ class TestUpsertRecords:
 
     @respx.mock
     def test_upsert_records_unencodable_metadata_names_the_record(self) -> None:
-        """Issue #196: a value orjson cannot encode raises PineconeTypeError with
+        """Issue #196: a value the JSON encoder cannot encode raises PineconeTypeError with
         the caller's own record index in the path, and never reaches the wire."""
         route = respx.post(UPSERT_URL).mock(return_value=httpx.Response(201))
         idx = _make_index()

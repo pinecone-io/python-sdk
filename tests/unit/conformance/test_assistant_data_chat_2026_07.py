@@ -20,11 +20,11 @@ reassemble.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator, Sequence
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 from hypothesis import given, settings
@@ -51,6 +51,7 @@ from tests.unit.conformance import (
     manifest_operations,
 )
 from tests.unit.conformance._registry import _expected_base_path
+from tests.unit.json_reference import reference_dumps
 
 BASE_URL = "https://api.test.pinecone.io"
 CONTROL_URL = f"{BASE_URL}/assistant"
@@ -210,7 +211,7 @@ REMOVED_MODEL_ERROR_MESSAGE = (
 
 def sse_body(events: Sequence[dict[str, Any]]) -> bytes:
     """The wire bytes a spec-conformant ``text/event-stream`` response carries."""
-    events_bytes = b"".join(b"data: " + orjson.dumps(event) + b"\n\n" for event in events)
+    events_bytes = b"".join(b"data: " + reference_dumps(event) + b"\n\n" for event in events)
     return events_bytes + b"data: [DONE]\n\n"
 
 
@@ -278,7 +279,7 @@ def test_chat_assistant(claim: Any, assistants: Assistants, respx_mock: respx.Mo
     assert result.citations[0].references[0].file.name == FILE["name"]
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {
+    assert json.loads(request.content) == {
         "messages": [{"role": "user", "content": "What is Pinecone?"}],
         "model": "gpt-5",
         "stream": False,
@@ -309,7 +310,7 @@ def test_chat_completion_assistant(
     assert result.choices[0].finish_reason == "tool_calls"
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {
+    assert json.loads(request.content) == {
         "messages": [{"role": "user", "content": "What is Pinecone?"}],
         "model": "claude-sonnet-4-5",
         "stream": False,
@@ -333,7 +334,7 @@ def test_context_assistant(
     assert result.usage.total_tokens == 480
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {"query": "What is Pinecone?", "top_k": 20}
+    assert json.loads(request.content) == {"query": "What is Pinecone?", "top_k": 20}
     claim.assert_request(request)
     claim.assert_api_version(request)
     claim.assert_roundtrip(ContextResponse, CONTEXT, optional_absent=["id"])
@@ -361,7 +362,7 @@ def test_chat_streaming_transcript(assistants: Assistants, respx_mock: respx.Moc
         "assistant_data:chat_assistant", f"/chat/{ASSISTANT_NAME}"
     )
     assert request.headers["x-pinecone-api-version"] == ASSISTANT_API_VERSION
-    assert orjson.loads(request.content)["stream"] is True
+    assert json.loads(request.content)["stream"] is True
 
 
 def test_chat_completions_streaming_transcript(
@@ -394,7 +395,7 @@ def test_chat_completions_streaming_transcript(
         f"/chat/{ASSISTANT_NAME}/chat/completions",
     )
     assert request.headers["x-pinecone-api-version"] == ASSISTANT_API_VERSION
-    assert orjson.loads(request.content)["stream"] is True
+    assert json.loads(request.content)["stream"] is True
 
 
 def test_context_request_carries_the_api_version(

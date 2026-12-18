@@ -13,9 +13,9 @@ import inspect
 from typing import Any, TypeVar, overload
 
 import msgspec
-import orjson
 
 from pinecone._internal.adapters._open import drop_unknown_values
+from pinecone._internal.json_codec import JSONDecodeError, loads
 from pinecone.errors.exceptions import ResponseParsingError
 
 T = TypeVar("T")
@@ -49,8 +49,8 @@ def _decode(data: bytes, type: type[T], *, strict: bool) -> T:
         return msgspec.json.decode(data, type=type, strict=strict)
     except _DECODE_ERRORS as exc:
         try:
-            obj = orjson.loads(data)
-        except orjson.JSONDecodeError:
+            obj = loads(data)
+        except JSONDecodeError:
             raise _parsing_error(type, exc) from exc
         result: T = _retry_open(obj, type, exc, strict=strict)
         return result

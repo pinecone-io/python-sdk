@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import datetime
 import logging
 import math
@@ -23,11 +24,11 @@ from urllib.parse import unquote, urlsplit
 
 import anyio
 import httpx
-import orjson
 
 from pinecone import __version__
 from pinecone._internal.config import PineconeConfig, RetryConfig
 from pinecone._internal.constants import API_VERSION_HEADER, DEFAULT_BASE_URL
+from pinecone._internal.json_codec import JSONDecodeError, dumps, loads
 from pinecone._internal.user_agent import build_user_agent
 from pinecone._internal.validation import RequestTimeout, validate_request_timeout
 from pinecone.errors.exceptions import (
@@ -117,7 +118,7 @@ def _default_pool_size() -> int:
     return max(5 * (os.cpu_count() or 1), 20)
 
 
-# Asymmetric on purpose: orjson accepts a signed 64-bit minimum through an
+# Asymmetric on purpose: the encoder accepts a signed 64-bit minimum through an
 # unsigned 64-bit maximum, and rejects either side of that.
 _JSON_INT_MIN = -(2**63)
 _JSON_INT_MAX = 2**64 - 1
@@ -126,13 +127,13 @@ _JSON_INT_MAX = 2**64 - 1
 # need all of them.
 _VALUE_REPR_MAX_LEN = 60
 
-# orjson gives up around 255 levels of nesting, so a body deeper than this
+# The encoder gives up past 254 levels of nesting, so a body deeper than this
 # failed for its depth, not for a value the walk could name.
 _ENCODE_WALK_MAX_DEPTH = 256
 
 
-# Types orjson writes as strings. A ``time`` with a ``tzinfo`` is the one it refuses.
-_ORJSON_NATIVE_TYPES = (datetime.datetime, datetime.date, datetime.time, uuid.UUID)
+# Types the encoder writes as strings. A ``time`` with a ``tzinfo`` is the one it refuses.
+_STRING_ENCODED_TYPES = (datetime.datetime, datetime.date, datetime.time, uuid.UUID)
 
 
 def _clip_repr(value: Any) -> str:
@@ -161,21 +162,40 @@ def _describe_int(value: int) -> str:
     return text
 
 
+def _wrapped_fields(value: Any, path: str) -> list[tuple[Any, str]] | None:
+    """Return what the encoder writes in place of a dataclass or enum, as ``(value, path)``.
+
+    The encoder writes a dataclass as an object of its fields not starting with ``_``
+    and an enum member as its value, so the walks below enter both: a value refused
+    or written as ``null`` inside one is reported at its own path. ``None`` for any
+    other value.
+    """
+    if isinstance(value, Enum):
+        return [(value.value, path)]
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return [
+            (getattr(value, field.name), f"{path}.{field.name}" if path else field.name)
+            for field in dataclasses.fields(value)
+            if not field.name.startswith("_")
+        ]
+    return None
+
+
 def _locate_unencodable(body: Any, path_prefix: str = "") -> tuple[str, str] | None:
-    """Find the value in *body* that orjson refused, as ``(path, reason)``.
+    """Find the value in *body* that the encoder refused, as ``(path, reason)``.
 
     Depth-first in document order, so the reported path is the first offender a
     reader would find by eye. Iterative rather than recursive: a body deep
-    enough to trip orjson's nesting limit would also overflow a recursive walk,
-    turning one diagnostic into a ``RecursionError``. Returns ``None`` when the
-    cause cannot be pinned to a single value (nesting depth, or an orjson
+    enough to trip the encoder's nesting limit would also overflow a recursive
+    walk, turning one diagnostic into a ``RecursionError``. Returns ``None`` when
+    the cause cannot be pinned to a single value (nesting depth, or an encoder
     rejection this walk does not model).
 
     *path_prefix* locates *body* within the request the caller made, for
     encoders that serialize one piece at a time: an NDJSON line is its own
-    ``orjson.dumps`` call, but only ``records[2].x`` is actionable.
+    encode call, but only ``records[2].x`` is actionable.
 
-    Only ever called after ``orjson.dumps`` has already failed, so its cost
+    Only ever called after the encoder has already failed, so its cost
     stays off the success path entirely.
     """
     stack: list[tuple[Any, str, int]] = [(body, path_prefix, 0)]
@@ -188,7 +208,7 @@ def _locate_unencodable(body: Any, path_prefix: str = "") -> tuple[str, str] | N
         # before the range check.
         if value is None or isinstance(value, (bool, str, float)):
             continue
-        if type(value) in _ORJSON_NATIVE_TYPES and not (
+        if type(value) in _STRING_ENCODED_TYPES and not (
             type(value) is datetime.time and value.tzinfo is not None
         ):
             continue
@@ -218,6 +238,10 @@ def _locate_unencodable(body: Any, path_prefix: str = "") -> tuple[str, str] | N
                 for index in reversed(range(len(value)))
             )
             continue
+        wrapped = _wrapped_fields(value, path)
+        if wrapped is not None:
+            stack.extend((item, child, depth + 1) for item, child in reversed(wrapped))
+            continue
         return where, (
             f"value of type {type(value).__name__} is not JSON-serializable. Convert it "
             f"to a str, int, float, bool, list, dict, or None first"
@@ -228,12 +252,12 @@ def _locate_unencodable(body: Any, path_prefix: str = "") -> tuple[str, str] | N
 def _encode_error(
     body: Any, exc: TypeError, path_prefix: str = ""
 ) -> PineconeTypeError | PineconeValueError:
-    """Build the Pinecone-typed replacement for an orjson encode ``TypeError``.
+    """Build the Pinecone-typed replacement for an encoder ``TypeError``.
 
     ``PineconeTypeError`` subclasses both ``PineconeError`` and the built-in
     ``TypeError``, so this swap is strictly additive: callers who were catching
     the bare ``TypeError`` still catch it, and ``except PineconeError`` now
-    works too. A body nested past orjson's depth limit is the exception: every
+    works too. A body nested past the encoder's depth limit is the exception: every
     value in it has an encodable type, so it is a ``PineconeValueError``.
     """
     if str(exc) == "Recursion limit reached":
@@ -276,26 +300,30 @@ def _locate_non_finite(body: Any, path_prefix: str = "") -> tuple[str, float] | 
                 (value[index], f"{path}[{index}]", depth + 1)
                 for index in reversed(range(len(value)))
             )
+            continue
+        wrapped = _wrapped_fields(value, path)
+        if wrapped is not None:
+            stack.extend((item, child, depth + 1) for item, child in reversed(wrapped))
     return None
 
 
 def _encode_json(body: Any, path_prefix: str = "") -> bytes:
-    """Serialize *body* to JSON bytes using orjson (2-3x faster than stdlib json).
+    """Serialize *body* to compact JSON bytes with :func:`pinecone._internal.json_codec.dumps`.
 
-    orjson reports an unencodable body as a bare ``TypeError`` that names
+    The encoder reports an unencodable body as a bare ``TypeError`` that names
     neither the offending field nor the limit it broke — "Integer exceeds
     64-bit range" and nothing else. Locate the value and re-raise it as a
     Pinecone error carrying the path, so the caller learns which document key
     or metadata field to fix (issue #187).
 
-    orjson also encodes NaN and ±inf as ``null`` without complaint, which the
+    The encoder also writes NaN and ±inf as ``null`` without complaint, which the
     server takes as "no value" and drops the field (issue #855). JSON has no
     spelling for them, so raise ``PineconeValueError`` naming the path instead.
     A non-finite float can only appear in the output as ``null``, so the body
     is walked only when the encoded bytes contain one.
     """
     try:
-        encoded = orjson.dumps(body)
+        encoded = dumps(body)
     except TypeError as exc:
         raise _encode_error(body, exc, path_prefix) from exc
     if b"null" in encoded:
@@ -326,7 +354,7 @@ def _encode_ndjson(records: Sequence[Mapping[str, Any]]) -> bytes:
 def _prepare_json_kwargs(kwargs: dict[str, Any]) -> dict[str, Any]:
     """If *kwargs* contains ``json=``, replace it with ``content=`` + Content-Type header.
 
-    This bypasses httpx's default stdlib ``json.dumps`` in favour of orjson.
+    This bypasses httpx's default stdlib ``json.dumps`` in favour of :func:`_encode_json`.
     """
     if "json" in kwargs:
         data = kwargs.pop("json")
@@ -356,7 +384,7 @@ def _prepare_params(kwargs: dict[str, Any]) -> dict[str, Any]:
     httpx encodes every query value with ``str()``, and a ``(str, Enum)`` member
     stringifies to ``"VectorType.DENSE"`` rather than ``"dense"`` — so a member
     that reaches this boundary unresolved goes on the wire mangled. Bodies are
-    not exposed to this: orjson and msgspec both serialize a member by its value.
+    not exposed to this: the body encoder serializes a member by its value.
     Normalizing here rather than at each call site covers every query parameter
     on every surface, including ones added later (issue #371).
 
@@ -516,8 +544,8 @@ def _is_monthly_limit(response: httpx.Response) -> bool:
     if response.status_code != 429:
         return False
     try:
-        body = orjson.loads(response.content)
-    except orjson.JSONDecodeError:
+        body = loads(response.content)
+    except JSONDecodeError:
         return False
     reason, _ = _extract_reason_and_details(body)
     return reason == _MONTHLY_LIMIT_REASON

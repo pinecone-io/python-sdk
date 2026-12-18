@@ -76,10 +76,10 @@ class TestAsyncUpsertWithBatchSize:
         await idx.upsert(vectors=_make_vectors(250), batch_size=100, show_progress=False)
         assert len(route.calls) == 3
 
-        import orjson
+        import json
 
         batch_sizes = sorted(
-            len(orjson.loads(call.request.content)["vectors"]) for call in route.calls
+            len(json.loads(call.request.content)["vectors"]) for call in route.calls
         )
         assert batch_sizes == [50, 100, 100]
 
@@ -115,10 +115,10 @@ class TestAsyncUpsertWithBatchSize:
             vectors=_make_vectors(10), batch_size=5, namespace="my-ns", show_progress=False
         )
 
-        import orjson
+        import json
 
         for call in route.calls:
-            body = orjson.loads(call.request.content)
+            body = json.loads(call.request.content)
             assert body.get("namespace") == "my-ns"
 
     @respx.mock

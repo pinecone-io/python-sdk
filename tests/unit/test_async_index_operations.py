@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 from typing_extensions import assert_type
@@ -93,7 +93,7 @@ class TestAsyncIndexUpsert:
         assert isinstance(result, UpsertResponse)
         assert result.upserted_count == 2
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert len(body["vectors"]) == 2
         assert body["vectors"][0]["id"] == "vec1"
         assert body["vectors"][1]["id"] == "vec2"
@@ -113,7 +113,7 @@ class TestAsyncIndexUpsert:
             namespace="my-ns",
         )
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["namespace"] == "my-ns"
 
     @respx.mock
@@ -136,7 +136,7 @@ class TestAsyncIndexUpsert:
         assert isinstance(result, UpsertResponse)
         assert result.upserted_count == 2
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["vectors"][0]["id"] == "vec1"
         assert body["vectors"][0]["values"] == [0.1, 0.2, 0.3]
         assert body["vectors"][1]["id"] == "vec2"
@@ -161,7 +161,7 @@ class TestAsyncIndexUpsert:
         assert isinstance(result, UpsertResponse)
         assert result.upserted_count == 2
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["vectors"][0]["id"] == "vec1"
         assert body["vectors"][0]["values"] == [0.1, 0.2]
 
@@ -214,9 +214,7 @@ class TestAsyncQuery:
         assert isinstance(result, QueryResponse)
         assert len(result.matches) == 1
 
-        import orjson
-
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["id"] == "vec1"
         assert "vector" not in body
 
@@ -322,7 +320,7 @@ class TestAsyncDelete:
         result = assert_type(await idx.delete(ids=["vec1", "vec2"]), None)
 
         assert result is None
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["ids"] == ["vec1", "vec2"]
 
     @respx.mock
@@ -334,7 +332,7 @@ class TestAsyncDelete:
         idx = _make_async_index()
         await idx.delete(delete_all=True, namespace="ns")
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["deleteAll"] is True
         assert body["namespace"] == "ns"
 
@@ -347,7 +345,7 @@ class TestAsyncDelete:
         idx = _make_async_index()
         await idx.delete(filter={"genre": {"$eq": "drama"}})
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["filter"] == {"genre": {"$eq": "drama"}}
 
     @pytest.mark.asyncio
@@ -402,7 +400,7 @@ class TestAsyncUpdate:
 
         assert isinstance(result, UpdateResponse)
         assert result.matched_records == 1
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["id"] == "vec1"
         assert body["values"] == [0.1, 0.2, 0.3]
 
@@ -423,7 +421,7 @@ class TestAsyncUpdate:
 
         assert isinstance(result, UpdateResponse)
         assert result.matched_records == 5
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["filter"] == {"genre": {"$eq": "drama"}}
         assert body["setMetadata"] == {"year": 2020}
 
@@ -451,7 +449,7 @@ class TestAsyncUpdate:
 
         assert isinstance(result, UpdateResponse)
         assert result.matched_records == 3
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["dryRun"] is True
 
     @pytest.mark.asyncio
@@ -720,7 +718,7 @@ class TestAsyncDescribeIndexStats:
         idx = _make_async_index()
         await idx.describe_index_stats(filter={"genre": {"$eq": "drama"}})
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["filter"] == {"genre": {"$eq": "drama"}}
 
     @pytest.mark.asyncio

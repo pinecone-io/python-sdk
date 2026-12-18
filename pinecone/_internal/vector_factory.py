@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-import json
+import contextlib
+import math
 from typing import Any
 
+from pinecone._internal.json_codec import JSONEncodeError, dumps
 from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError
 from pinecone.models.vectors.sparse import SparseValues
 from pinecone.models.vectors.vector import Vector
@@ -37,6 +39,16 @@ def _numbers_as_floats(value: Any) -> Any:
     return value
 
 
+def _all_finite(value: Any) -> bool:
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, dict):
+        return all(map(_all_finite, value.values()))
+    if isinstance(value, list):
+        return all(map(_all_finite, value))
+    return True
+
+
 def _render_metadata_value(value: Any) -> str:
     """Render *value* the way the server renders it when it rejects it.
 
@@ -45,14 +57,14 @@ def _render_metadata_value(value: Any) -> str:
     ``pc-metadata-filtering/src/metadata/compiler.rs:246-254`` over
     ``pc-utils/src/string_util.rs:68``.
     """
-    try:
-        rendered = json.dumps(
-            _numbers_as_floats(value), separators=(",", ":"), ensure_ascii=False, allow_nan=False
-        )
-    except (TypeError, ValueError):
-        # Not JSON-encodable, so the server would never see this shape and has no rendering of
-        # it to match. The value still has to appear in the message.
-        rendered = repr(value)
+    # A value that is not JSON-encodable (JSON has no spelling for NaN or infinity) never
+    # reaches the server, so it has no server rendering to match. It still has to appear in
+    # the message.
+    rendered = repr(value)
+    normalized = _numbers_as_floats(value)
+    if _all_finite(normalized):
+        with contextlib.suppress(JSONEncodeError):
+            rendered = dumps(normalized).decode("utf-8")
     encoded = rendered.encode("utf-8")
     if len(encoded) > _METADATA_DISPLAY_LENGTH:
         return encoded[:_METADATA_DISPLAY_LENGTH].decode("utf-8", "ignore") + "..."

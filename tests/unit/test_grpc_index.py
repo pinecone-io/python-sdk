@@ -1079,9 +1079,7 @@ class TestGrpcIndexSearch:
         idx = _make_grpc_index(mock_channel, host=_INDEX_HOST)
         idx.search(namespace="test-ns", top_k=5, inputs={"text": "vector search"})
 
-        import orjson
-
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"]["top_k"] == 5
         assert body["query"]["inputs"] == {"text": "vector search"}
 
@@ -1093,9 +1091,7 @@ class TestGrpcIndexSearch:
         idx = _make_grpc_index(mock_channel, host=_INDEX_HOST)
         idx.search(namespace="test-ns", top_k=5, vector=[0.1, 0.2, 0.3])
 
-        import orjson
-
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"]["vector"] == {"values": [0.1, 0.2, 0.3]}
 
     @respx.mock
@@ -1111,9 +1107,7 @@ class TestGrpcIndexSearch:
             rerank={"model": "bge-reranker-v2-m3", "rank_fields": ["text"], "top_n": 3},
         )
 
-        import orjson
-
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["rerank"]["model"] == "bge-reranker-v2-m3"
 
     def test_search_empty_namespace_raises(self, mock_channel: MagicMock) -> None:
@@ -1158,7 +1152,6 @@ class TestGrpcIndexSearch:
 
     @respx.mock
     def test_search_with_id_forwarded_to_body(self, mock_channel: MagicMock) -> None:
-        import orjson
 
         route = respx.post(_SEARCH_URL).mock(
             return_value=httpx.Response(200, json=_SEARCH_RESPONSE)
@@ -1166,12 +1159,11 @@ class TestGrpcIndexSearch:
         idx = _make_grpc_index(mock_channel, host=_INDEX_HOST)
         idx.search(namespace="test-ns", top_k=3, id="rec-1")
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"]["id"] == "rec-1"
 
     @respx.mock
     def test_search_with_filter_forwarded_to_body(self, mock_channel: MagicMock) -> None:
-        import orjson
 
         route = respx.post(_SEARCH_URL).mock(
             return_value=httpx.Response(200, json=_SEARCH_RESPONSE)
@@ -1180,12 +1172,11 @@ class TestGrpcIndexSearch:
         filter_dict = {"topic": {"$eq": "ai"}}
         idx.search(namespace="test-ns", top_k=5, inputs={"text": "q"}, filter=filter_dict)
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"]["filter"] == filter_dict
 
     @respx.mock
     def test_search_with_match_terms_forwarded_to_body(self, mock_channel: MagicMock) -> None:
-        import orjson
 
         route = respx.post(_SEARCH_URL).mock(
             return_value=httpx.Response(200, json=_SEARCH_RESPONSE)
@@ -1194,12 +1185,11 @@ class TestGrpcIndexSearch:
         match_terms = {"strategy": "all", "terms": ["ai"]}
         idx.search(namespace="test-ns", top_k=5, inputs={"text": "q"}, match_terms=match_terms)
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"]["match_terms"] == match_terms
 
     @respx.mock
     def test_search_with_fields_forwarded_at_body_root(self, mock_channel: MagicMock) -> None:
-        import orjson
 
         route = respx.post(_SEARCH_URL).mock(
             return_value=httpx.Response(200, json=_SEARCH_RESPONSE)
@@ -1207,13 +1197,12 @@ class TestGrpcIndexSearch:
         idx = _make_grpc_index(mock_channel, host=_INDEX_HOST)
         idx.search(namespace="test-ns", top_k=5, inputs={"text": "q"}, fields=["text", "title"])
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["fields"] == ["text", "title"]
         assert "fields" not in body["query"]
 
     @respx.mock
     def test_search_accepts_legacy_query_body(self, mock_channel: MagicMock) -> None:
-        import orjson
 
         route = respx.post(_SEARCH_URL).mock(
             return_value=httpx.Response(200, json=_SEARCH_RESPONSE)
@@ -1222,13 +1211,12 @@ class TestGrpcIndexSearch:
         query = {"inputs": {"text": "q"}, "top_k": 5, "filter": {"topic": {"$eq": "ai"}}}
         idx.search(namespace="test-ns", query=query, fields=["text", "title"])
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"] == query
         assert body["fields"] == ["text", "title"]
 
     @respx.mock
     def test_search_accepts_legacy_query_searchquery_struct(self, mock_channel: MagicMock) -> None:
-        import orjson
 
         route = respx.post(_SEARCH_URL).mock(
             return_value=httpx.Response(200, json=_SEARCH_RESPONSE)
@@ -1238,7 +1226,7 @@ class TestGrpcIndexSearch:
             namespace="test-ns",
             query=SearchQuery(inputs={"text": "hello"}, top_k=10),
         )
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"] == {"inputs": {"text": "hello"}, "top_k": 10}
 
     def test_search_legacy_query_conflict_raises_typeerror_with_kwarg_names(

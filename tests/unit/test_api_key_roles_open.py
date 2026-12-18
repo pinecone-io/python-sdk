@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-import orjson
-
 from pinecone import APIKeyModel, APIKeyRole
 from pinecone._internal.adapters.admin_adapter import AdminAdapter
+from tests.unit.json_reference import reference_dumps
 
 KEY = {"id": "key-1", "name": "k", "project_id": "proj-1", "roles": ["ProjectEditor"]}
 
 
 def test_known_roles_stay_enum_members() -> None:
-    key = AdminAdapter.to_api_key(orjson.dumps(KEY))
+    key = AdminAdapter.to_api_key(reference_dumps(KEY))
 
     assert key.roles == [APIKeyRole.PROJECT_EDITOR]
     assert isinstance(key.roles[0], APIKeyRole)
@@ -19,7 +18,7 @@ def test_known_roles_stay_enum_members() -> None:
 
 
 def test_an_unknown_role_is_kept_as_the_string_the_api_sent() -> None:
-    key = AdminAdapter.to_api_key(orjson.dumps({**KEY, "roles": ["ProjectEditor", "Auditor"]}))
+    key = AdminAdapter.to_api_key(reference_dumps({**KEY, "roles": ["ProjectEditor", "Auditor"]}))
 
     assert key.roles == [APIKeyRole.PROJECT_EDITOR, "Auditor"]
     assert type(key.roles[1]) is str
@@ -29,7 +28,7 @@ def test_an_unknown_role_is_kept_as_the_string_the_api_sent() -> None:
 def test_one_unknown_role_does_not_fail_a_key_list() -> None:
     other = {**KEY, "id": "key-2", "roles": ["Auditor"]}
 
-    keys = AdminAdapter.to_api_key_list(orjson.dumps({"data": [KEY, other]}))
+    keys = AdminAdapter.to_api_key_list(reference_dumps({"data": [KEY, other]}))
 
     assert [k.id for k in keys] == ["key-1", "key-2"]
     assert keys[1].role == "Auditor"

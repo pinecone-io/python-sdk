@@ -12,11 +12,11 @@ schemas.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 from typing_extensions import assert_type
@@ -116,7 +116,7 @@ def test_create_assistant(claim: Any, assistants: Assistants, respx_mock: respx.
     assert result.region == "eu"
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {
+    assert json.loads(request.content) == {
         "name": ASSISTANT_NAME,
         "instructions": ASSISTANT["instructions"],
         "metadata": ASSISTANT["metadata"],
@@ -159,7 +159,7 @@ def test_update_assistant(claim: Any, assistants: Assistants, respx_mock: respx.
     assert result.name == ASSISTANT_NAME
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {
+    assert json.loads(request.content) == {
         "instructions": "Keep the tone friendly.",
         "metadata": {"team": "Operations"},
     }
@@ -205,7 +205,7 @@ def test_metrics_alignment(
     assert result.usage.total_tokens == 160
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {
+    assert json.loads(request.content) == {
         "question": "What is the capital city of Spain?",
         "answer": "Barcelona.",
         "ground_truth_answer": "Madrid.",

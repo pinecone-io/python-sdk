@@ -54,9 +54,9 @@ class TestSearch:
         idx = _make_index()
         idx.search(namespace="test-ns", top_k=10, vector=[0.1, 0.2, 0.3])
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"]["vector"] == {"values": [0.1, 0.2, 0.3]}
 
     @respx.mock
@@ -67,9 +67,9 @@ class TestSearch:
         idx = _make_index()
         idx.search(namespace="test-ns", top_k=10, id="vec1")
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"]["id"] == "vec1"
 
     @respx.mock
@@ -85,9 +85,9 @@ class TestSearch:
             filter={"genre": {"$eq": "sci-fi"}},
         )
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"]["filter"] == {"genre": {"$eq": "sci-fi"}}
 
     @respx.mock
@@ -103,9 +103,9 @@ class TestSearch:
             fields=["chunk_text", "title"],
         )
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["fields"] == ["chunk_text", "title"]
 
     @respx.mock
@@ -121,9 +121,9 @@ class TestSearch:
         }
         idx.search(namespace="test-ns", query=query, fields=["chunk_text", "title"])
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"] == query
         assert body["fields"] == ["chunk_text", "title"]
 
@@ -153,9 +153,9 @@ class TestSearch:
             },
         )
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["rerank"]["model"] == "bge-reranker-v2-m3"
         assert body["rerank"]["rank_fields"] == ["chunk_text"]
         assert body["rerank"]["top_n"] == 5
@@ -223,9 +223,9 @@ class TestSearch:
             match_terms={"strategy": "all", "terms": ["animal", "duck"]},
         )
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"]["match_terms"] == {
             "strategy": "all",
             "terms": ["animal", "duck"],
@@ -239,9 +239,9 @@ class TestSearch:
         idx = _make_index()
         idx.search(namespace="test-ns", top_k=10, inputs={"text": "hello"})
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert "match_terms" not in body["query"]
 
     @respx.mock
@@ -252,9 +252,9 @@ class TestSearch:
         idx = _make_index()
         idx.search(namespace="test-ns", top_k=10, inputs={"text": "hello"})
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert "fields" not in body
 
     @respx.mock
@@ -269,9 +269,9 @@ class TestSearch:
             vector={"sparse_indices": [10, 20], "sparse_values": [0.5, 0.3]},
         )
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"]["vector"] == {"sparse_indices": [10, 20], "sparse_values": [0.5, 0.3]}
 
     @respx.mock
@@ -290,9 +290,9 @@ class TestSearch:
             },
         )
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"]["vector"] == {
             "values": [0.1, 0.2, 0.3],
             "sparse_indices": [10, 20],
@@ -307,9 +307,9 @@ class TestSearch:
         idx = _make_index()
         idx.search(namespace="test-ns", top_k=3, vector=[0.1, 0.2, 0.3])
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"]["vector"] == {"values": [0.1, 0.2, 0.3]}
 
     def test_search_vector_dict_unknown_key_raises(self) -> None:
@@ -328,9 +328,9 @@ class TestSearch:
         idx = _make_index()
         idx.search(namespace="test-ns", top_k=3, vector={"values": (0.1, 0.2)})
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"]["vector"] == {"values": [0.1, 0.2]}
         assert isinstance(body["query"]["vector"]["values"], list)
 
@@ -346,9 +346,9 @@ class TestSearch:
             vector={"values": [0.1, 0.2], "sparse_indices": [10], "sparse_values": [0.9]},
         )
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"]["vector"] == {
             "values": [0.1, 0.2],
             "sparse_indices": [10],
@@ -365,9 +365,9 @@ class TestSearch:
             namespace="test-ns",
             query=SearchQuery(inputs={"text": "hello"}, top_k=10),
         )
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"] == {"inputs": {"text": "hello"}, "top_k": 10}
 
     def test_search_legacy_query_conflict_raises_typeerror_with_kwarg_names(self) -> None:

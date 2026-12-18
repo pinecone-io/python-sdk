@@ -73,9 +73,9 @@ class TestCreateNamespace:
             schema={"fields": {"year": {"filterable": True}}},
         )
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["name"] == "ns1"
         assert body["schema"] == {"fields": {"year": {"filterable": True}}}
 
@@ -98,9 +98,9 @@ class TestCreateNamespace:
         idx = _make_index()
         assert idx.create_namespace(name="  ").name == "  "
 
-        import orjson
+        import json
 
-        assert orjson.loads(route.calls.last.request.content)["name"] == "  "
+        assert json.loads(route.calls.last.request.content)["name"] == "  "
 
     def test_create_namespace_non_string_name(self) -> None:
         idx = _make_index()

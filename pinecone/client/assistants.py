@@ -11,7 +11,6 @@ from urllib.parse import quote
 
 import msgspec
 import msgspec.structs
-import orjson
 
 from pinecone._internal.adapters._decode import convert_response
 from pinecone._internal.adapters.assistants_adapter import AssistantsAdapter
@@ -20,6 +19,7 @@ from pinecone._internal.constants import (
     ASSISTANT_EVALUATION_BASE_URL,
     DEFAULT_BASE_URL,
 )
+from pinecone._internal.json_codec import loads
 from pinecone._internal.validation import (
     RequestTimeout,
     require_non_empty,
@@ -393,8 +393,6 @@ class Assistants(AssistantsLegacyNamespaceMixin):
             >>> file.status
             'Available'
         """
-        import json as _json
-
         if (file_path is None) == (file_stream is None):
             raise PineconeValueError("Exactly one of file_path or file_stream must be provided")
         if file_id is not None:
@@ -418,7 +416,9 @@ class Assistants(AssistantsLegacyNamespaceMixin):
 
             form: dict[str, Any] = {"file": (upload_name, handle)}
             if metadata is not None:
-                form["metadata"] = (None, _json.dumps(metadata))
+                from pinecone._internal.http_client import _encode_json
+
+                form["metadata"] = (None, _encode_json(metadata, "metadata").decode())
             params: dict[str, str] = {}
             if multimodal is not None:
                 params["multimodal"] = str(multimodal).lower()
@@ -661,8 +661,6 @@ class Assistants(AssistantsLegacyNamespaceMixin):
                 )
             page_size = remapped["page_size"]
 
-        import json as _json
-
         list_http = self._data_plane_http(assistant_name)
         params: dict[str, str | int] = {}
         if page_size is not None:
@@ -670,7 +668,9 @@ class Assistants(AssistantsLegacyNamespaceMixin):
         if pagination_token is not None:
             params["pagination_token"] = pagination_token
         if filter is not None:
-            params["filter"] = _json.dumps(filter)
+            from pinecone._internal.http_client import _encode_json
+
+            params["filter"] = _encode_json(filter, "filter").decode()
 
         logger.info("Listing files page for assistant %r", assistant_name)
         response = list_http.get(f"/files/{quote(assistant_name, safe='')}", params=params)
@@ -1899,10 +1899,10 @@ class Assistants(AssistantsLegacyNamespaceMixin):
                     continue
                 # Unreachable against the 2026-07 backend, which ends the stream
                 # by closing it. Kept because an intermediary that terminates the
-                # SSE conventionally would otherwise reach orjson.loads and raise.
+                # SSE conventionally would otherwise reach the JSON decoder and raise.
                 if line == "[DONE]":
                     break
-                chunk_data: dict[str, Any] = orjson.loads(line)
+                chunk_data: dict[str, Any] = loads(line)
                 try:
                     yield convert_response(chunk_data, ChatStreamChunk)
                 except ResponseParsingError:
@@ -1957,10 +1957,10 @@ class Assistants(AssistantsLegacyNamespaceMixin):
                     continue
                 # Unreachable against the 2026-07 backend, which ends the stream
                 # by closing it. Kept because an intermediary that terminates the
-                # SSE conventionally would otherwise reach orjson.loads and raise.
+                # SSE conventionally would otherwise reach the JSON decoder and raise.
                 if line == "[DONE]":
                     break
-                chunk_data: dict[str, Any] = orjson.loads(line)
+                chunk_data: dict[str, Any] = loads(line)
                 try:
                     yield convert_response(chunk_data, ChatCompletionStreamChunk)
                 except ResponseParsingError:

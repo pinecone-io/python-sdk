@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import json
+
 import httpx
-import orjson
 import pytest
 import respx
 from typing_extensions import assert_type
@@ -66,7 +67,7 @@ class TestAsyncCreateNamespace:
         assert result.schema.fields["genre"].filterable is True
 
         # Verify schema was included in request body
-        body = orjson.loads(respx.calls.last.request.content)
+        body = json.loads(respx.calls.last.request.content)
         assert body["name"] == "ns1"
         assert body["schema"] == {"fields": {"genre": {"filterable": True}}}
 
@@ -92,7 +93,7 @@ class TestAsyncCreateNamespace:
         result = await idx.create_namespace(name="  ")
 
         assert result.name == "  "
-        assert orjson.loads(route.calls.last.request.content)["name"] == "  "
+        assert json.loads(route.calls.last.request.content)["name"] == "  "
 
 
 # ---------------------------------------------------------------------------

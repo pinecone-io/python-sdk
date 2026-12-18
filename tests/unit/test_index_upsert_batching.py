@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from collections import Counter
 from unittest.mock import patch
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -79,15 +79,13 @@ class TestUpsertWithBatchSize:
         route = respx.post(UPSERT_URL).mock(
             side_effect=lambda req: httpx.Response(
                 200,
-                json=_make_upsert_response(
-                    upserted_count=len(orjson.loads(req.content)["vectors"])
-                ),
+                json=_make_upsert_response(upserted_count=len(json.loads(req.content)["vectors"])),
             )
         )
         idx = _make_index()
         idx.upsert(vectors=_make_vectors(250), batch_size=100, show_progress=False)
         assert len(route.calls) == 3
-        sizes = Counter(len(orjson.loads(call.request.content)["vectors"]) for call in route.calls)
+        sizes = Counter(len(json.loads(call.request.content)["vectors"]) for call in route.calls)
         assert sizes == Counter({100: 2, 50: 1})
 
     @respx.mock
@@ -95,9 +93,7 @@ class TestUpsertWithBatchSize:
         respx.post(UPSERT_URL).mock(
             side_effect=lambda req: httpx.Response(
                 200,
-                json=_make_upsert_response(
-                    upserted_count=len(orjson.loads(req.content)["vectors"])
-                ),
+                json=_make_upsert_response(upserted_count=len(json.loads(req.content)["vectors"])),
             )
         )
         idx = _make_index()
@@ -110,9 +106,7 @@ class TestUpsertWithBatchSize:
         respx.post(UPSERT_URL).mock(
             side_effect=lambda req: httpx.Response(
                 200,
-                json=_make_upsert_response(
-                    upserted_count=len(orjson.loads(req.content)["vectors"])
-                ),
+                json=_make_upsert_response(upserted_count=len(json.loads(req.content)["vectors"])),
             )
         )
         idx = _make_index()
@@ -124,15 +118,13 @@ class TestUpsertWithBatchSize:
         route = respx.post(UPSERT_URL).mock(
             side_effect=lambda req: httpx.Response(
                 200,
-                json=_make_upsert_response(
-                    upserted_count=len(orjson.loads(req.content)["vectors"])
-                ),
+                json=_make_upsert_response(upserted_count=len(json.loads(req.content)["vectors"])),
             )
         )
         idx = _make_index()
         idx.upsert(vectors=_make_vectors(10), batch_size=5, namespace="my-ns", show_progress=False)
         for call in route.calls:
-            body = orjson.loads(call.request.content)
+            body = json.loads(call.request.content)
             assert body.get("namespace") == "my-ns"
 
     @respx.mock
@@ -140,9 +132,7 @@ class TestUpsertWithBatchSize:
         route = respx.post(UPSERT_URL).mock(
             side_effect=lambda req: httpx.Response(
                 200,
-                json=_make_upsert_response(
-                    upserted_count=len(orjson.loads(req.content)["vectors"])
-                ),
+                json=_make_upsert_response(upserted_count=len(json.loads(req.content)["vectors"])),
             )
         )
         idx = _make_index()
@@ -187,9 +177,7 @@ class TestUpsertMaxConcurrency:
         respx.post(UPSERT_URL).mock(
             side_effect=lambda req: httpx.Response(
                 200,
-                json=_make_upsert_response(
-                    upserted_count=len(orjson.loads(req.content)["vectors"])
-                ),
+                json=_make_upsert_response(upserted_count=len(json.loads(req.content)["vectors"])),
             )
         )
         idx = _make_index()
@@ -202,9 +190,7 @@ class TestUpsertMaxConcurrency:
         respx.post(UPSERT_URL).mock(
             side_effect=lambda req: httpx.Response(
                 200,
-                json=_make_upsert_response(
-                    upserted_count=len(orjson.loads(req.content)["vectors"])
-                ),
+                json=_make_upsert_response(upserted_count=len(json.loads(req.content)["vectors"])),
             )
         )
         idx = _make_index()
@@ -238,7 +224,7 @@ class TestUpsertPartialFailure:
         # 300 vectors, batch_size=100 → 3 batches of 100 each.
         # Fail the batch whose first vector id is "v100" (batch 1).
         def _side_effect(req: httpx.Request) -> httpx.Response:
-            body = orjson.loads(req.content)
+            body = json.loads(req.content)
             vectors = body["vectors"]
             if vectors[0]["id"] == "v100":
                 return httpx.Response(500, json={"error": {"message": "server error"}})
@@ -262,7 +248,7 @@ class TestUpsertPartialFailure:
     def test_upsert_failed_items_for_retry(self) -> None:
         # The failed batch (v100-v199) should be recoverable via failed_items.
         def _side_effect(req: httpx.Request) -> httpx.Response:
-            body = orjson.loads(req.content)
+            body = json.loads(req.content)
             vectors = body["vectors"]
             if vectors[0]["id"] == "v100":
                 return httpx.Response(500, json={"error": {"message": "server error"}})
@@ -289,9 +275,7 @@ class TestUpsertConcurrencyBehavior:
         respx.post(UPSERT_URL).mock(
             side_effect=lambda req: httpx.Response(
                 200,
-                json=_make_upsert_response(
-                    upserted_count=len(orjson.loads(req.content)["vectors"])
-                ),
+                json=_make_upsert_response(upserted_count=len(json.loads(req.content)["vectors"])),
             )
         )
         idx = _make_index()
@@ -314,7 +298,7 @@ class TestUpsertResponseInfoAggregated:
         lsn_values = [10, 20, 15]
 
         def _side_effect(req: httpx.Request) -> httpx.Response:
-            body = orjson.loads(req.content)
+            body = json.loads(req.content)
             vectors = body["vectors"]
             # Assign LSN by batch index based on first vector id.
             first_id = vectors[0]["id"]
@@ -354,9 +338,7 @@ class TestUpsertShowProgress:
         respx.post(UPSERT_URL).mock(
             side_effect=lambda req: httpx.Response(
                 200,
-                json=_make_upsert_response(
-                    upserted_count=len(orjson.loads(req.content)["vectors"])
-                ),
+                json=_make_upsert_response(upserted_count=len(json.loads(req.content)["vectors"])),
             )
         )
         idx = _make_index()
@@ -372,9 +354,7 @@ class TestUpsertShowProgress:
         respx.post(UPSERT_URL).mock(
             side_effect=lambda req: httpx.Response(
                 200,
-                json=_make_upsert_response(
-                    upserted_count=len(orjson.loads(req.content)["vectors"])
-                ),
+                json=_make_upsert_response(upserted_count=len(json.loads(req.content)["vectors"])),
             )
         )
         idx = _make_index()

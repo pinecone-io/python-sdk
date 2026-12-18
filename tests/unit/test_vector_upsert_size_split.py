@@ -9,12 +9,12 @@ batch and resend it.
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -67,7 +67,7 @@ class _CappedServer:
         self.rejected = 0
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
-        vectors = orjson.loads(request.content)["vectors"]
+        vectors = json.loads(request.content)["vectors"]
         if len(vectors) > MAX_VECTORS:
             self.rejected += 1
             return httpx.Response(400, json={"code": 3, "message": SIZE_MESSAGE, "details": []})

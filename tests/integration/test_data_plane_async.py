@@ -16,10 +16,10 @@ there. Every test that reads live data writes first and asserts
 
 from __future__ import annotations
 
+import json
 import uuid
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -1204,7 +1204,7 @@ async def test_search_with_dense_vector() -> None:
     finally:
         await idx.close()
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["query"]["vector"] == {"values": [0.1, 0.2, 0.3]}, (
         f"Expected vector as object with 'values' key; got {body['query']['vector']!r}"
     )
@@ -1261,7 +1261,7 @@ async def test_async_start_import_error_mode_default() -> None:
     assert isinstance(result, StartImportResponse)
     assert result.id == "import-default"
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["uri"] == "s3://my-bucket/vectors/"
     assert "errorMode" not in body
 
@@ -1279,7 +1279,7 @@ async def test_async_start_import_error_mode_abort_in_body() -> None:
     finally:
         await idx.close()
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["errorMode"] == {"onError": "abort"}
 
 
@@ -1296,5 +1296,5 @@ async def test_async_start_import_error_mode_continue_in_body() -> None:
     finally:
         await idx.close()
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["errorMode"] == {"onError": "continue"}

@@ -309,9 +309,9 @@ def test_schema_with_all_fields_filterable_is_sent(index: Index) -> None:
         schema={"fields": {"genre": {"filterable": True}, "year": {"filterable": True}}},
     )
 
-    import orjson
+    import json
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["schema"] == {
         "fields": {"genre": {"filterable": True}, "year": {"filterable": True}}
     }

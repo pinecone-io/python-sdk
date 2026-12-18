@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import msgspec
-import orjson
 import pytest
 
 from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError
@@ -32,7 +32,7 @@ def test_upsert_request_wire_shape() -> None:
             DocumentRecord(_id="doc-2", title="Athens"),
         ]
     )
-    assert orjson.loads(msgspec.json.encode(request)) == {
+    assert json.loads(msgspec.json.encode(request)) == {
         "documents": [
             {"_id": "doc-1", "title": "Rome"},
             {"_id": "doc-2", "title": "Athens"},
@@ -62,7 +62,7 @@ def test_search_request_wire_shape() -> None:
         top_k=10,
         include_fields=["title", "content"],
     )
-    assert orjson.loads(msgspec.json.encode(request)) == {
+    assert json.loads(msgspec.json.encode(request)) == {
         "score_by": [{"type": "text", "fields": ["content"], "query": "What is machine learning?"}],
         "top_k": 10,
         "include_fields": ["title", "content"],
@@ -71,7 +71,7 @@ def test_search_request_wire_shape() -> None:
 
 def test_search_request_optional_fields_stay_off_the_wire() -> None:
     request = SearchDocumentsRequest(score_by=[TextQuery(fields=["content"], query="q")], top_k=5)
-    encoded = orjson.loads(msgspec.json.encode(request))
+    encoded = json.loads(msgspec.json.encode(request))
     assert "include_fields" not in encoded
     assert "filter" not in encoded
     assert "fusion" not in encoded
@@ -113,7 +113,7 @@ def test_search_request_sends_dict_vector_clause_combined_with_others(clause_typ
         TextQuery(fields=["f"], query="q"),
     ]
     request = SearchDocumentsRequest(score_by=clauses, top_k=5)
-    assert orjson.loads(msgspec.json.encode(request))["score_by"] == [
+    assert json.loads(msgspec.json.encode(request))["score_by"] == [
         {"type": clause_type, "field": "emb", "values": [0.1]},
         {"type": "text", "fields": ["f"], "query": "q"},
     ]
@@ -134,7 +134,7 @@ def test_search_request_with_fusion_sends_vector_clause_combined_with_others() -
         {"type": "text", "fields": ["f"], "query": "q"},
     ]
     request = SearchDocumentsRequest(score_by=clauses, top_k=5, fusion={"type": "rrf"})
-    assert orjson.loads(msgspec.json.encode(request))["score_by"] == clauses
+    assert json.loads(msgspec.json.encode(request))["score_by"] == clauses
 
 
 def test_search_request_allows_combined_text_and_query_string() -> None:
@@ -158,12 +158,12 @@ def test_search_request_rejects_out_of_range_top_k() -> None:
 
 def test_fetch_request_by_ids_wire_shape() -> None:
     request = FetchDocumentsRequest(ids=["doc-1", "doc-2"])
-    assert orjson.loads(msgspec.json.encode(request)) == {"ids": ["doc-1", "doc-2"]}
+    assert json.loads(msgspec.json.encode(request)) == {"ids": ["doc-1", "doc-2"]}
 
 
 def test_fetch_request_by_filter_with_pagination() -> None:
     request = FetchDocumentsRequest(filter={"category": {"$eq": "news"}}, pagination_token="tok")
-    assert orjson.loads(msgspec.json.encode(request)) == {
+    assert json.loads(msgspec.json.encode(request)) == {
         "filter": {"category": {"$eq": "news"}},
         "pagination_token": "tok",
     }
@@ -171,7 +171,7 @@ def test_fetch_request_by_filter_with_pagination() -> None:
 
 def test_fetch_request_serializes_limit() -> None:
     request = FetchDocumentsRequest(filter={"category": {"$eq": "news"}}, limit=50)
-    assert orjson.loads(msgspec.json.encode(request)) == {
+    assert json.loads(msgspec.json.encode(request)) == {
         "filter": {"category": {"$eq": "news"}},
         "limit": 50,
     }
@@ -181,7 +181,7 @@ def test_fetch_request_omits_limit_when_unset() -> None:
     by_filter = FetchDocumentsRequest(filter={"category": {"$eq": "news"}}, pagination_token="tok")
     by_ids = FetchDocumentsRequest(ids=["doc-1"], include_fields=["title"])
     for request in (by_filter, by_ids):
-        assert "limit" not in orjson.loads(msgspec.json.encode(request))
+        assert "limit" not in json.loads(msgspec.json.encode(request))
 
 
 @pytest.mark.parametrize("limit", [1, 10000])
@@ -228,12 +228,12 @@ def test_fetch_request_rejects_more_than_1000_ids() -> None:
 
 def test_delete_request_by_ids_wire_shape() -> None:
     request = DeleteDocumentsRequest(ids=["doc-1"])
-    assert orjson.loads(msgspec.json.encode(request)) == {"ids": ["doc-1"]}
+    assert json.loads(msgspec.json.encode(request)) == {"ids": ["doc-1"]}
 
 
 def test_delete_request_delete_all_wire_shape() -> None:
     request = DeleteDocumentsRequest(delete_all=True)
-    assert orjson.loads(msgspec.json.encode(request)) == {"delete_all": True}
+    assert json.loads(msgspec.json.encode(request)) == {"delete_all": True}
 
 
 def test_delete_request_rejects_filter_with_ids() -> None:
@@ -268,7 +268,7 @@ def test_update_request_per_id_wire_shape() -> None:
             UpdateDocumentRecord(_id="doc-2", category="archive"),
         ]
     )
-    assert orjson.loads(msgspec.json.encode(request)) == {
+    assert json.loads(msgspec.json.encode(request)) == {
         "documents": [
             {"_id": "doc-1", "title": "Updated title", "_remove_fields": ["content"]},
             {"_id": "doc-2", "category": "archive"},
@@ -282,7 +282,7 @@ def test_update_request_by_filter_wire_shape() -> None:
         set_fields={"category": "archive"},
         remove_fields=["content"],
     )
-    assert orjson.loads(msgspec.json.encode(request)) == {
+    assert json.loads(msgspec.json.encode(request)) == {
         "filter": {"category": {"$eq": "news"}},
         "set_fields": {"category": "archive"},
         "remove_fields": ["content"],
@@ -335,11 +335,11 @@ def test_update_request_validates_each_document() -> None:
 
 def test_list_request_wire_shape() -> None:
     request = ListDocumentsRequest(prefix="doc-", limit=20)
-    assert orjson.loads(msgspec.json.encode(request)) == {"prefix": "doc-", "limit": 20}
+    assert json.loads(msgspec.json.encode(request)) == {"prefix": "doc-", "limit": 20}
 
 
 def test_list_request_empty_is_valid() -> None:
-    assert orjson.loads(msgspec.json.encode(ListDocumentsRequest())) == {}
+    assert json.loads(msgspec.json.encode(ListDocumentsRequest())) == {}
 
 
 def test_list_request_rejects_out_of_range_limit() -> None:

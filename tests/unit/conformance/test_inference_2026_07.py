@@ -33,12 +33,12 @@ reads the same constant; ticket #95 claims these operations for that transport.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from typing import Any
 
 import httpx
 import msgspec
-import orjson
 import pytest
 import respx
 
@@ -166,7 +166,7 @@ def test_embed_dense(claim: Any, inference: Inference, respx_mock: respx.MockRou
     assert result.to_dict() == EMBED_DENSE
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {
+    assert json.loads(request.content) == {
         "model": MODEL_NAME,
         "inputs": [{"text": "the quick brown fox"}],
         "parameters": {"input_type": "passage", "truncate": "END", "dimension": 512},
@@ -186,7 +186,7 @@ def test_embed_sparse(claim: Any, inference: Inference, respx_mock: respx.MockRo
     assert result.to_dict() == EMBED_SPARSE
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {
+    assert json.loads(request.content) == {
         "model": "pinecone-sparse-english-v0",
         "inputs": [{"text": "the quick brown fox"}],
     }
@@ -219,7 +219,7 @@ def test_rerank(claim: Any, inference: Inference, respx_mock: respx.MockRouter) 
     assert result.to_dict() == RERANK
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {
+    assert json.loads(request.content) == {
         "model": "bge-reranker-v2-m3",
         "query": "What is the capital of France?",
         "documents": DOCUMENTS,
@@ -252,7 +252,7 @@ def test_embed_with_an_embed_model_member(
     assert result.to_dict() == EMBED_DENSE
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {
+    assert json.loads(request.content) == {
         "model": MODEL_NAME,
         "inputs": [{"text": "the quick brown fox"}],
     }
@@ -278,7 +278,7 @@ def test_rerank_with_a_rerank_model_member(
     assert result.to_dict() == RERANK
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {
+    assert json.loads(request.content) == {
         "model": "bge-reranker-v2-m3",
         "query": "What is the capital of France?",
         "documents": DOCUMENTS,

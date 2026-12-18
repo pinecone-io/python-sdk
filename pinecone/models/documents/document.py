@@ -22,8 +22,7 @@ import difflib
 import re
 from typing import Any
 
-import orjson
-
+from pinecone._internal.json_codec import dumps
 from pinecone.errors.exceptions import PineconeValueError
 
 __all__ = ["Document", "DocumentRecord", "UpdateDocumentRecord"]
@@ -178,7 +177,7 @@ class Document:
 
     def to_json(self) -> str:
         """Return the document as a compact JSON string, already decoded to ``str``."""
-        return orjson.dumps(self._data).decode()
+        return dumps(self._data).decode()
 
     def __getattr__(self, name: str) -> Any:
         # __slots__ attributes are resolved before __getattr__, so _data is safe.
@@ -369,7 +368,7 @@ class DocumentRecord:
 
     def to_json(self) -> str:
         """Return the record as a compact JSON string, already decoded to ``str``."""
-        return orjson.dumps(self._data).decode()
+        return dumps(self._data).decode()
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, DocumentRecord):
@@ -492,7 +491,7 @@ class UpdateDocumentRecord:
 
     def to_json(self) -> str:
         """Return the patch as a compact JSON string, already decoded to ``str``."""
-        return orjson.dumps(self._data).decode()
+        return dumps(self._data).decode()
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, UpdateDocumentRecord):

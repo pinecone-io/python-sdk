@@ -56,9 +56,9 @@ class TestAsyncSearch:
         idx = _make_async_index()
         await idx.search(namespace="test-ns", top_k=10, vector=[0.1, 0.2, 0.3])
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"]["vector"] == {"values": [0.1, 0.2, 0.3]}
 
     @respx.mock
@@ -70,9 +70,9 @@ class TestAsyncSearch:
         idx = _make_async_index()
         await idx.search(namespace="test-ns", top_k=10, id="vec1")
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"]["id"] == "vec1"
 
     @respx.mock
@@ -89,9 +89,9 @@ class TestAsyncSearch:
             filter={"genre": {"$eq": "sci-fi"}},
         )
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"]["filter"] == {"genre": {"$eq": "sci-fi"}}
 
     @respx.mock
@@ -108,9 +108,9 @@ class TestAsyncSearch:
             fields=["chunk_text", "title"],
         )
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["fields"] == ["chunk_text", "title"]
 
     @respx.mock
@@ -127,9 +127,9 @@ class TestAsyncSearch:
         }
         await idx.search(namespace="test-ns", query=query, fields=["chunk_text", "title"])
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"] == query
         assert body["fields"] == ["chunk_text", "title"]
 
@@ -161,9 +161,9 @@ class TestAsyncSearch:
             },
         )
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["rerank"]["model"] == "bge-reranker-v2-m3"
         assert body["rerank"]["rank_fields"] == ["chunk_text"]
         assert body["rerank"]["top_n"] == 5
@@ -239,9 +239,9 @@ class TestAsyncSearch:
             vector={"sparse_indices": [10, 20], "sparse_values": [0.5, 0.3]},
         )
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"]["vector"] == {"sparse_indices": [10, 20], "sparse_values": [0.5, 0.3]}
 
     @respx.mock
@@ -261,9 +261,9 @@ class TestAsyncSearch:
             },
         )
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"]["vector"] == {
             "values": [0.1, 0.2, 0.3],
             "sparse_indices": [10, 20],
@@ -279,9 +279,9 @@ class TestAsyncSearch:
         idx = _make_async_index()
         await idx.search(namespace="test-ns", top_k=3, vector=[0.1, 0.2, 0.3])
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"]["vector"] == {"values": [0.1, 0.2, 0.3]}
 
     @pytest.mark.anyio
@@ -302,9 +302,9 @@ class TestAsyncSearch:
         idx = _make_async_index()
         await idx.search(namespace="test-ns", top_k=3, vector={"values": (0.1, 0.2)})
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"]["vector"] == {"values": [0.1, 0.2]}
         assert isinstance(body["query"]["vector"]["values"], list)
 
@@ -321,9 +321,9 @@ class TestAsyncSearch:
             vector={"values": [0.1, 0.2], "sparse_indices": [10], "sparse_values": [0.9]},
         )
 
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"]["vector"] == {
             "values": [0.1, 0.2],
             "sparse_indices": [10],
@@ -341,9 +341,9 @@ class TestAsyncSearch:
             namespace="test-ns",
             query=SearchQuery(inputs={"text": "hello"}, top_k=10),
         )
-        import orjson
+        import json
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
         assert body["query"] == {"inputs": {"text": "hello"}, "top_k": 10}
 
     @pytest.mark.anyio

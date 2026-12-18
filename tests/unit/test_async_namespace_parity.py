@@ -19,11 +19,11 @@ modulo that one word.
 from __future__ import annotations
 
 import inspect
+import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -136,7 +136,7 @@ def _snapshot(request: httpx.Request) -> dict[str, Any]:
         "method": request.method,
         "raw_path": request.url.raw_path.decode(),
         "query": dict(request.url.params),
-        "body": orjson.loads(request.content) if request.content else None,
+        "body": json.loads(request.content) if request.content else None,
         "api_version": request.headers[API_VERSION_HEADER],
     }
 
