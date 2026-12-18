@@ -207,28 +207,39 @@ print(ns.name, ns.record_count)
 ```
 
 Every field listed in `schema["fields"]` must set `filterable: True`. To leave a field
-unindexed, omit it from `fields`. Omitting `schema` altogether is not the same as indexing
+unindexed, omit it from `fields`.
+
+Omitting `schema` altogether is not the same as indexing
 every field: the namespace inherits the index's own metadata-index configuration.
 Supplying `schema` overrides that configuration for this namespace alone.
 
 ### Name rules
 
-Namespace names must be non-empty ASCII without the NUL character, and no longer than the
-API's maximum name length. `namespaces.create()` rejects `__default__`. On an index created with
-`dimension`/`metric` it names the namespace requests address when they omit one, so it
-always exists. On a document index it is an ordinary name: it exists once documents are
-upserted into it, and describing it before then raises
-{exc}`~pinecone.errors.exceptions.NotFoundError`. Names that
-break these rules raise {exc}`~pinecone.errors.exceptions.PineconeValueError` before any
-request is sent, so the offending value is reported back to you rather than to the server.
+Namespace names follow these rules:
+
+- Names must be non-empty ASCII without the NUL character.
+- Names can be no longer than the API's maximum name length.
+- `namespaces.create()` rejects `__default__`.
+
+Names that break these rules raise {exc}`~pinecone.errors.exceptions.PineconeValueError`
+before any request is sent, so the offending value is reported back to you rather than to
+the server.
+
+What `__default__` means depends on the index:
+
+- On an index created with `dimension`/`metric`, it names the namespace requests address
+  when they omit one, so it always exists.
+- On a document index, it is an ordinary name. It exists once documents are upserted into
+  it, and describing it before then raises {exc}`~pinecone.errors.exceptions.NotFoundError`.
 
 
 ## Serve reads from a stable name with namespace aliases
 
 A namespace alias is a second name for a namespace. Reads that use the alias are served
-from the namespace it points at, its target. Your code keeps querying one name while you
-load new data into another namespace, then one call moves the alias there. Alias
-operations live on {attr}`index.namespace_aliases <pinecone.index.Index.namespace_aliases>`.
+from the namespace it points at, its target.
+
+Your code keeps querying one name while you load new data into another namespace. Then one
+call moves the alias there. Alias operations live on {attr}`index.namespace_aliases <pinecone.index.Index.namespace_aliases>`.
 
 ```python
 index.upsert(vectors=[("product-001", [0.012, -0.087, 0.153])], namespace="catalog-2026-09")
@@ -244,16 +255,18 @@ index.namespace_aliases.update(name="catalog", target_namespace="catalog-2026-10
 
 Things to know before you rely on one:
 
-- **Only reads go through an alias.** An upsert that names an alias raises
-  {exc}`~pinecone.errors.exceptions.ConflictError` with `reason` `"NAME_IN_USE_BY_ALIAS"`,
-  because it would create a namespace under a name the alias holds. An update or delete
-  raises {exc}`~pinecone.errors.exceptions.FailedPreconditionError` with `reason`
-  `"WRITE_TO_ALIAS"`. Write to the target namespace.
-- **Namespace calls don't see aliases.** `namespaces.list()` and `describe_index_stats` list
-  only namespaces. `namespaces.describe()` or `namespaces.delete()` on an alias name raises
-  `FailedPreconditionError` with `reason` `"NAMESPACE_OPERATION_ON_ALIAS"`. Use
-  {meth}`~pinecone.client.namespace_aliases.NamespaceAliases.describe` to see where an
-  alias points.
+- **Only reads go through an alias.** Write to the target namespace instead.
+  - An upsert that names an alias raises {exc}`~pinecone.errors.exceptions.ConflictError`
+    with `reason` `"NAME_IN_USE_BY_ALIAS"`, because it would create a namespace under a name
+    the alias holds.
+  - An update or delete raises {exc}`~pinecone.errors.exceptions.FailedPreconditionError`
+    with `reason` `"WRITE_TO_ALIAS"`.
+- **Namespace calls don't see aliases.**
+  - `namespaces.list()` and `describe_index_stats` list only namespaces.
+  - `namespaces.describe()` or `namespaces.delete()` on an alias name raises
+    `FailedPreconditionError` with `reason` `"NAMESPACE_OPERATION_ON_ALIAS"`.
+  - Use {meth}`~pinecone.client.namespace_aliases.NamespaceAliases.describe` to see where an
+    alias points.
 - **Aliases and namespaces share one set of names.** An alias can't take the name of an
   existing namespace, and no namespace can be created under an alias's name later.
 - **The target must be an active namespace.**
@@ -262,9 +275,10 @@ Things to know before you rely on one:
   `FailedPreconditionError` when the target doesn't exist, isn't active yet, or is itself
   an alias, and `reason` says which. Pass `__default__` for the default namespace.
 - **Create, update and delete wait until every read sees the change,** so they take
-  longer than other calls. Avoid per-call timeouts of only a few seconds. One that times
-  out may still have applied. An update is atomic: if the new target is rejected, the
-  alias keeps its old one.
+  longer than other calls.
+  - Avoid per-call timeouts of only a few seconds. One that times out may still have
+    applied.
+  - An update is atomic: if the new target is rejected, the alias keeps its old one.
 - **A namespace an alias points at can't be deleted.**
   {meth}`index.namespaces.delete() <pinecone.client.namespaces.Namespaces.delete>` raises `FailedPreconditionError` with
   `reason` `"NAMESPACE_TARGETED_BY_ALIAS"` until you repoint or delete those aliases.
