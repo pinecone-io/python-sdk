@@ -45,6 +45,7 @@ except ApiError as exc:
 `exc.code` is the server's error code, such as `"INVALID_ARGUMENT"`.
 `exc.error_code` still works: reading it returns `exc.code`, and assigning to it
 sets `exc.code`. It is kept for backwards compatibility and emits no warning.
+
 Constructors take `code=` or `error_code=`; passing both with different values
 raises `PineconeValueError`. They also take a new `details=` keyword.
 
@@ -61,17 +62,21 @@ except ApiError as exc:
 ## New: `details` and `typed_details`
 
 `exc.details` is the dict of machine-readable facts that goes with `reason`, or
-`None`. It holds only a JSON object; a `details` value of another shape, such as a
-list or a string, reads `None` and stays in `exc.body` (under
-`["error"]["details"]` for a control-plane error). `exc.typed_details` returns an `ErrorDetails`, which reads the documented
-keys as typed attributes; a key that is missing or of the wrong type reads `None`,
-except that an integer attribute also reads a whole-number float or a string of
+`None`. It holds only a JSON object. A `details` value of another shape, such as a
+list or a string, reads `None` and stays in `exc.body`, under
+`["error"]["details"]` for a control-plane error.
+
+`exc.typed_details` returns an `ErrorDetails`, which reads the documented keys as
+typed attributes. A key that is missing or of the wrong type reads `None`. One
+exception: an integer attribute also reads a whole-number float or a string of
 decimal digits.
+
 `ErrorReason` names the reasons the API documents, such as
-`NAMESPACE_TARGETED_BY_ALIAS`, except those of the namespace-alias endpoints; its
+`NAMESPACE_TARGETED_BY_ALIAS`, except those of the namespace-alias endpoints. Its
 members are strings, so they compare equal to `exc.reason`. Compare `exc.reason`
-to a plain string for a reason it doesn't name. `catalog-v2` below is an index
-that API version 2026-10 can't describe.
+to a plain string for a reason it doesn't name.
+
+`catalog-v2` below is an index that API version 2026-10 can't describe.
 
 ```python
 from pinecone import ErrorReason, FailedPreconditionError
@@ -89,15 +94,19 @@ except FailedPreconditionError as exc:
 
 Index data-plane errors over REST arrive as a `google.rpc.Status` body: an integer
 `code`, a `message` and a `details` list. In 10.x, `error_code` was `None` for them.
-From 11.0, `code` is the gRPC name of that integer, such as `"ALREADY_EXISTS"` for
-`6`, as it is over gRPC, and `reason` and `details` come from the first
-`google.rpc.ErrorInfo` in `details`. A number gRPC doesn't define reads as
-the body's `status` string when it has one, otherwise `"UNKNOWN"`, and stays in
-`body["code"]`. A `FAILED_PRECONDITION`
-status (`9`) arrives as HTTP 412 from the documents API (`index.documents`), which
-already raised `FailedPreconditionError` in 10.x, and as HTTP 400 from every other
-REST endpoint. The 400 now raises `FailedPreconditionError` with `status_code` 400,
+From 11.0:
+
+- `code` is the gRPC name of that integer, such as `"ALREADY_EXISTS"` for `6`, as
+  it is over gRPC.
+- `reason` and `details` come from the first `google.rpc.ErrorInfo` in `details`.
+- A number gRPC doesn't define reads as the body's `status` string when it has
+  one, otherwise `"UNKNOWN"`, and stays in `body["code"]`.
+
+A `FAILED_PRECONDITION` status (`9`) arrives as HTTP 412 from the documents API
+(`index.documents`), which already raised `FailedPreconditionError` in 10.x, and
+as HTTP 400 from every other REST endpoint. The 400 now raises `FailedPreconditionError` with `status_code` 400,
 where 10.x raised a plain `ApiError`; `except ApiError` still catches it.
+
 Deleting a namespace an alias points at raises `FailedPreconditionError` with
 `code="FAILED_PRECONDITION"` and `reason="NAMESPACE_TARGETED_BY_ALIAS"` on both
 transports; only `status_code` differs (400 over REST, on a document index too,
@@ -135,12 +144,16 @@ gRPC statuses skipping it.
 
 The gRPC channel still retries `UNAVAILABLE`, `RESOURCE_EXHAUSTED` and `ABORTED`
 before raising, except a status whose reason is `MONTHLY_LIMIT_EXCEEDED`, which
-raises at once. In bulk results, `BatchError.retryable` stays `True` for
-`ABORTED`, `CANCELLED` and `DATA_LOSS`, as in 10.x. It is now `False` for
-`FAILED_PRECONDITION`, `OUT_OF_RANGE` and `UNIMPLEMENTED`, which 10.x marked
-retryable: resending the same batch does not fix them. Over REST, a data-plane
-`ABORTED` (409) or `CANCELLED` (499) batch is now retryable too; 10.x left its
-`code` unset and marked it not retryable.
+raises at once.
+
+In bulk results, `BatchError.retryable` works like this:
+
+- It stays `True` for `ABORTED`, `CANCELLED` and `DATA_LOSS`, as in 10.x.
+- It is now `False` for `FAILED_PRECONDITION`, `OUT_OF_RANGE` and
+  `UNIMPLEMENTED`, which 10.x marked retryable: resending the same batch does not
+  fix them.
+- Over REST, a data-plane `ABORTED` (409) or `CANCELLED` (499) batch is now
+  retryable too; 10.x left its `code` unset and marked it not retryable.
 
 | 10.x | 11.0 |
 |------|------|
