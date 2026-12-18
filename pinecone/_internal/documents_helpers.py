@@ -524,7 +524,8 @@ def _build_search_documents_body(
 ) -> dict[str, Any]:
     """Build and validate a ``search_documents`` request body.
 
-    Dict clauses and a dict ``fusion`` are sent as given; an array with a ``tolist()``
+    Dict clauses and a dict ``fusion`` are sent as given, in the caller's key order,
+    even where the request holds one as its clause class. An array with a ``tolist()``
     method inside one, such as a numpy array, is encoded as a list, and a ``Decimal``
     as an int when it is a whole number and as a float otherwise. A numpy value or
     ``Decimal`` in ``filter`` is refused, as on ``fetch``, ``delete`` and ``update``.
@@ -542,18 +543,22 @@ def _build_search_documents_body(
     """
     _check_score_by(score_by)
     _check_filter(filter)
+    clauses = [dict(item) if isinstance(item, Mapping) else item for item in score_by]
+    fused = dict(fusion) if isinstance(fusion, Mapping) else fusion
     try:
         request = SearchDocumentsRequest(
-            score_by=[dict(item) if isinstance(item, Mapping) else item for item in score_by],
+            score_by=clauses,
             top_k=top_k,
             include_fields=_names("include_fields", include_fields),
             filter=dict(filter) if filter is not None else None,
-            fusion=dict(fusion) if isinstance(fusion, Mapping) else fusion,
+            fusion=fused,
         )
     except _NotAnIntegerError as exc:
         raise PineconeTypeError(str(exc)) from exc
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
+    request.score_by = clauses
+    request.fusion = fused
     return _to_builtins(_array_likes_as_lists(request))
 
 

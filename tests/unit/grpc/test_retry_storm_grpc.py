@@ -252,10 +252,15 @@ def _run_storm(config: GrpcStormConfig, **channel_kwargs: Any) -> _GrpcThrottled
     """Drive N concurrent channel.upsert calls; return the server for inspection."""
     random.seed(config.seed)
     server = _GrpcThrottledServer(config)
-    server.start_time = time.monotonic()
+
+    def _start_clock() -> None:
+        server.start_time = time.monotonic()
+
+    start_together = threading.Barrier(config.n_clients, action=_start_clock)
 
     def _call() -> None:
         ch = _MockGrpcChannel(server=server, **channel_kwargs)
+        start_together.wait()
         ch.upsert([{"id": "v1", "values": [0.1]}], None)
 
     with ThreadPoolExecutor(max_workers=config.n_clients) as pool:

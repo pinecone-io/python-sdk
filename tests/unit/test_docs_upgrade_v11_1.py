@@ -116,7 +116,7 @@ def test_every_block_runs_in_order_as_the_page_says(
     assert checked == sum(
         1 for source in run for line in source.splitlines() if EXPECTED.fullmatch(line.strip())
     ), "an expected-error comment was not attached to the statement before it"
-    assert capsys.readouterr().out.split() == ["INVALID_ARGUMENT", "trail", "False"]
+    assert capsys.readouterr().out.split() == ["INVALID_ARGUMENT", "trail", "True", "2", "trail"]
     boost, converted = _searches(stubs)
     assert boost == [{"type": "text", "fields": ["title"], "query": "trail", "boost": 2}]
     assert converted[0]["values"] == [0.012, -0.087, 0.153]

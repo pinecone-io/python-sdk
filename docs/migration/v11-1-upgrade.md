@@ -26,7 +26,7 @@ index = pc.index("product-search")
 
 - [A dict `score_by` clause is sent as written](#v11-1-dict-score-by)
 - [Values JSON can't encode raise `PineconeTypeError`](#v11-1-unencodable-values)
-- [`SearchDocumentsRequest` keeps dict clauses as dicts](#v11-1-search-request)
+- [`SearchDocumentsRequest` keeps a dict it can't convert as a dict](#v11-1-search-request)
 
 (v11-1-dict-score-by)=
 ## A dict `score_by` clause is sent as written
@@ -118,13 +118,33 @@ A `Decimal` too large for a float is refused as a non-finite value, with
 A `Decimal` in `filter` still raises `PineconeTypeError`, as in `11.0.0`.
 
 (v11-1-search-request)=
-## `SearchDocumentsRequest` keeps dict clauses as dicts
+## `SearchDocumentsRequest` keeps a dict it can't convert as a dict
 
 This affects only code that builds a `SearchDocumentsRequest` itself. A dict in
-its `score_by` stays a dict; `11.0.0` converted it to the matching clause class.
-So reading an entry's attribute, such as `request.score_by[0].query`, raises
-`AttributeError`; read it as `request.score_by[0]["query"]`. A request built
-from dicts no longer equals the same request built from clause classes:
+its `score_by` that holds exactly what the clause class for its `type` sends
+becomes that class, as in `11.0.0`: `request.score_by[0].query` reads it, and the
+request equals one built from clause classes. The same goes for a dict `fusion`
+and `RrfFusion`.
+
+Any other dict whose `type` names a clause class stays a dict, where `11.0.0`
+converted it or raised:
+
+- A dict with a key the SDK doesn't define.
+- A default written out, such as `"alias": None`.
+- An older spelling, such as `field` on a `text` clause.
+- A value the class would change, such as integer `values` on a `dense_vector`
+  clause.
+- A `dense_vector`, `sparse_vector`, `embed` or `sparse_embed` clause that shares
+  `score_by` with other clauses, with or without `fusion`.
+
+Such an entry is a `ClauseDict`: a dict that equals the dict you wrote and also
+reads each field the clause class defines as an attribute. Read an extra key by
+key, as in `request.score_by[0]["boost"]`, and a defined field either way, as in
+`request.score_by[0].query`. An attribute for a field the dict lacks raises
+`AttributeError`. Dict methods keep their names, so read a `dense_vector`
+entry's vector as `request.score_by[0]["values"]`. A dict with an unknown
+`type`, or none, stays a plain dict. Either way, `documents.search` sends each
+dict as you wrote it, apart from the `Decimal` conversion above.
 
 ```python
 from pinecone import SearchDocumentsRequest, TextQuery
@@ -132,8 +152,14 @@ from pinecone import SearchDocumentsRequest, TextQuery
 request = SearchDocumentsRequest(
     score_by=[{"type": "text", "fields": ["title"], "query": "trail"}], top_k=5
 )
-print(request.score_by[0]["query"])  # trail
+print(request.score_by[0].query)  # trail
 
 typed = SearchDocumentsRequest(score_by=[TextQuery(fields=["title"], query="trail")], top_k=5)
-print(request == typed)  # False
+print(request == typed)  # True
+
+boosted = SearchDocumentsRequest(
+    score_by=[{"type": "text", "fields": ["title"], "query": "trail", "boost": 2}], top_k=5
+)
+print(boosted.score_by[0]["boost"])  # 2
+print(boosted.score_by[0].query)  # trail
 ```

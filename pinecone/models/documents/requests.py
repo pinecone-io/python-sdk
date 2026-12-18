@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Any, get_args
 
+import msgspec
 from msgspec import Struct
 
 from pinecone._internal.type_checks import type_error_message
@@ -25,6 +26,7 @@ from pinecone.models.documents.score_by import (
     EmbedQuery,
     SparseEmbedQuery,
     SparseVectorQuery,
+    TextQuery,
 )
 from pinecone.models.vectors.search import SearchQuery
 
@@ -43,6 +45,71 @@ _MAX_SCORING_METHODS = 100
 _MAX_TOP_K = 10000
 _CLAUSE_TYPES = ", ".join(t.__name__ for t in get_args(DocumentScoringMethod))
 _STANDALONE_CLAUSES = (DenseVectorQuery, SparseVectorQuery, EmbedQuery, SparseEmbedQuery)
+_CLAUSES_BY_TAG: dict[str, type[Struct]] = {
+    clause.__struct_config__.tag: clause for clause in get_args(DocumentScoringMethod)
+}
+_TAGGED_CLASSES: tuple[type[Struct], ...] = (*_CLAUSES_BY_TAG.values(), RrfFusion)
+_DICT_ATTRIBUTES = frozenset(dir(dict))
+_MODELED_KEYS: dict[str, tuple[str, dict[str, str]]] = {
+    str(cls.__struct_config__.tag): (
+        cls.__name__,
+        {
+            name: key
+            for name, key in zip(cls.__struct_fields__, cls.__struct_encode_fields__, strict=True)
+            if name not in _DICT_ATTRIBUTES
+        },
+    )
+    for cls in _TAGGED_CLASSES
+}
+
+
+class ClauseDict(dict[str, Any]):
+    """A dict ``score_by`` clause or ``fusion`` that also reads like its typed class.
+
+    ``SearchDocumentsRequest`` holds a dict this way when its ``type`` names a clause
+    class (or ``"rrf"`` for ``fusion``) but converting it would change what is sent.
+    That happens when it has a key the SDK does not define, a default written out,
+    an older spelling, or a value the class would change. It is still
+    the dict you wrote, so ``clause["boost"]`` reads an extra key, it equals a plain
+    dict with the same content, and it is sent exactly as written. Each field the
+    class defines is also a read-only attribute returning the dict's value, so
+    ``clause.query`` works as on the class; reading one the dict lacks raises
+    ``AttributeError`` naming the key. A field named like a dict attribute keeps the
+    dict attribute, so read a ``dense_vector`` clause's values as ``clause["values"]``.
+    """
+
+    __slots__ = ()
+
+    def __getattribute__(self, name: str) -> Any:
+        tag = dict.get(self, "type")
+        modeled = _MODELED_KEYS.get(tag) if isinstance(tag, str) else None
+        if modeled is not None and name in modeled[1]:
+            key = modeled[1][name]
+            if dict.__contains__(self, key):
+                return dict.__getitem__(self, key)
+            raise AttributeError(f"this {modeled[0]} dict has no {key!r} key")
+        return super().__getattribute__(name)
+
+
+def _typed_if_lossless(item: dict[str, Any], clause: type[Struct]) -> Any:
+    """Return *item* as a *clause* instance if that encodes to the same JSON, else a ClauseDict.
+
+    The JSON must match key for key and value for value, ignoring only key order, so
+    a dict with a key the class does not define, a default written out, an older
+    spelling the class rewrites, or a value the class would coerce (an ``int`` where
+    it holds a ``float``, a ``Decimal``, a numpy array) stays a dict, as a
+    :class:`ClauseDict`. A dict that fails to convert does too: conversion never raises.
+    """
+    if clause is TextQuery and "field" in item:
+        return ClauseDict(item)
+    try:
+        typed = msgspec.convert(item, type=clause)
+        same = msgspec.json.encode(typed, order="sorted") == msgspec.json.encode(
+            item, order="sorted"
+        )
+    except Exception:
+        return ClauseDict(item)
+    return typed if same else ClauseDict(item)
 
 
 def _check_score_by_item(index: int, item: object) -> None:
@@ -141,7 +208,13 @@ class SearchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
     Attributes:
         score_by: How to rank the documents, at least one clause. Each may be a typed
             :data:`~pinecone.models.documents.score_by.DocumentScoringMethod` variant or a
-            plain dict with a ``type`` key, which is sent as given. Several ``text`` and
+            plain dict with a ``type`` key. A dict that holds exactly what the clause class
+            for its ``type`` would send becomes that class, so ``score_by[0].query`` reads
+            it and the request equals one built from clause classes. Any other dict whose
+            ``type`` names a clause class, such as one with a key the SDK does not define,
+            stays a dict as a :class:`ClauseDict`, which also reads the class's fields as
+            attributes. A dict with an unknown ``type`` stays a plain dict. ``search``
+            sends every dict as you wrote it. Several ``text`` and
             ``query_string`` clauses can be combined without ``fusion``, and their scores
             sum; combining a ``dense_vector``, ``sparse_vector``, ``embed`` or
             ``sparse_embed`` clause with any other clause needs ``fusion``. Without it,
@@ -168,7 +241,10 @@ class SearchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
             ``$and``.
         fusion: How to merge the rankings of several ``score_by`` clauses into one, as a
             :class:`~pinecone.models.documents.fusion.RrfFusion` or a plain dict with
-            ``"type": "rrf"``, which is sent as given. ``None`` leaves it off the request.
+            ``"type": "rrf"``. Like a dict clause, a dict that holds exactly what an
+            ``RrfFusion`` would send becomes one, and any other ``rrf`` dict stays a
+            :class:`ClauseDict`.
+            ``search`` sends a dict as you wrote it. ``None`` leaves it off the request.
 
     Raises:
         PineconeTypeError: If a ``score_by`` item is neither a dict nor a clause type,
@@ -220,6 +296,28 @@ class SearchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
             raise PineconeValueError(
                 f"'top_k' must be between 1 and {_MAX_TOP_K} (got {self.top_k})."
             )
+        self.score_by = [self._typed_clause(item) for item in self.score_by]
+        if isinstance(self.fusion, dict) and self.fusion.get("type") == "rrf":
+            self.fusion = _typed_if_lossless(self.fusion, RrfFusion)
+
+    def _typed_clause(self, item: DocumentScoringMethod | dict[str, Any]) -> Any:
+        """Return a dict clause as its clause class when that changes nothing sent.
+
+        A ``dense_vector``, ``sparse_vector``, ``embed`` or ``sparse_embed`` dict
+        stays a :class:`ClauseDict` when other clauses share ``score_by``, with or
+        without ``fusion``. As a clause class it could trip the check above when the
+        request is built again, such as by ``msgspec.structs.replace(request,
+        fusion=None)``, and that check applies only to clauses passed as classes.
+        """
+        if not isinstance(item, dict):
+            return item
+        tag = item.get("type")
+        clause = _CLAUSES_BY_TAG.get(tag) if isinstance(tag, str) else None
+        if clause is None:
+            return item
+        if issubclass(clause, _STANDALONE_CLAUSES) and len(self.score_by) > 1:
+            return ClauseDict(item)
+        return _typed_if_lossless(item, clause)
 
 
 class FetchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
