@@ -8,6 +8,7 @@ conversion, and ``documents.search`` sends each dict byte for byte as written.
 
 from __future__ import annotations
 
+import importlib
 import json
 import warnings
 from collections.abc import AsyncIterator, Iterator
@@ -488,3 +489,13 @@ class TestFusionRemovedFromADictRequestIsSent:
         sent = dict(_ordered(route.calls.last.request.content))
         assert sent["score_by"] == [_as_sent(FUSED_DICTS[0]), _as_sent(FUSED_DICTS[1])]
         assert "fusion" not in sent
+
+
+@pytest.mark.parametrize(
+    "module_path", ["pinecone", "pinecone.models", "pinecone.models.documents"]
+)
+def test_clause_dict_is_exported_where_the_other_documents_models_are(module_path: str) -> None:
+    module = importlib.import_module(module_path)
+    assert module.ClauseDict is ClauseDict
+    assert "ClauseDict" in module.__all__
+    assert module.SearchDocumentsRequest is SearchDocumentsRequest

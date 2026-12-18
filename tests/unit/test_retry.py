@@ -20,6 +20,8 @@ from pinecone.errors.exceptions import ApiError
 
 BASE_URL = "https://api.pinecone.io"
 
+_NON_JSON_BODIES = [b"<html><body>Too Many Requests</body></html>", b""]
+
 
 # ---------------------------------------------------------------------------
 # Helpers — fake transports that return a sequence of canned responses
@@ -832,6 +834,62 @@ class TestHTTPClientRetryIntegration:
 
         resp = client.get("/indexes")
         assert resp.status_code == 200
+        assert fake.call_count == 2
+
+    @pytest.mark.parametrize("body", _NON_JSON_BODIES)
+    @patch("pinecone._internal.http_client._retry_sleep")
+    def test_sync_client_retries_a_429_whose_body_is_not_json(
+        self, mock_sleep: Any, body: bytes
+    ) -> None:
+        client = HTTPClient(
+            PineconeConfig(api_key="test-key", host=BASE_URL),
+            api_version=CONTROL_PLANE_API_VERSION,
+        )
+        fake = _FakeTransport([httpx.Response(429, content=body), httpx.Response(200, json={})])
+        client._client._transport = _RetryTransport(
+            transport=fake,  # type: ignore[arg-type]
+            retry_config=RetryConfig(max_retries=2, backoff_factor=2.0, max_wait=0.01),
+        )
+
+        assert client.get("/indexes").status_code == 200
+        assert fake.call_count == 2
+
+    @pytest.mark.parametrize("body", _NON_JSON_BODIES)
+    @patch("pinecone._internal.http_client._retry_sleep")
+    def test_sync_client_maps_an_error_whose_body_is_not_json(
+        self, mock_sleep: Any, body: bytes
+    ) -> None:
+        client = HTTPClient(
+            PineconeConfig(api_key="test-key", host=BASE_URL),
+            api_version=CONTROL_PLANE_API_VERSION,
+        )
+        fake = _FakeTransport([httpx.Response(400, content=body)])
+        client._client._transport = _RetryTransport(
+            transport=fake,  # type: ignore[arg-type]
+            retry_config=RetryConfig(max_retries=2, backoff_factor=2.0, max_wait=0.01),
+        )
+
+        with pytest.raises(ApiError) as exc_info:
+            client.get("/indexes")
+        assert exc_info.value.status_code == 400
+        assert fake.call_count == 1
+
+    @pytest.mark.parametrize("body", _NON_JSON_BODIES)
+    @patch("pinecone._internal.http_client._async_retry_sleep")
+    @pytest.mark.asyncio
+    async def test_async_transport_retries_a_429_whose_body_is_not_json(
+        self, mock_sleep: Any, body: bytes
+    ) -> None:
+        fake = _FakeAsyncTransport(
+            [httpx.Response(429, content=body), httpx.Response(200, json={})]
+        )
+        transport = _AsyncRetryTransport(
+            transport=fake,  # type: ignore[arg-type]
+            retry_config=RetryConfig(max_retries=2, backoff_factor=2.0, max_wait=0.01),
+        )
+
+        response = await transport.handle_async_request(_make_request())
+        assert response.status_code == 200
         assert fake.call_count == 2
 
 

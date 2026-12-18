@@ -477,6 +477,9 @@ a validation error names a field.
    :members:
    :show-inheritance:
 
+.. autoclass:: pinecone.models.documents.requests.ClauseDict
+   :show-inheritance:
+
 .. autoclass:: pinecone.models.documents.requests.FetchDocumentsRequest
    :members:
    :show-inheritance:

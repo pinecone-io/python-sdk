@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import contextlib
+import enum
 import io
 import json
 import os
+import re
 import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
@@ -4299,3 +4301,75 @@ async def test_async_file_surface_sends_2026_07_api_version(
 
     for call_obj in respx.calls:
         assert call_obj.request.headers[_API_VERSION_HEADER] == ASSISTANT_API_VERSION
+
+
+class _Genre(str, enum.Enum):
+    GENRE = "genre"
+
+
+class _FieldName(str):
+    pass
+
+
+_STR_SUBCLASS_KEYED = {_Genre.GENRE: "comedy", _FieldName("year"): {_FieldName("$gte"): 2020}}
+
+
+def _multipart_field(request: httpx.Request, name: str) -> str:
+    match = re.search(
+        rb'name="' + name.encode() + rb'"\r\n\r\n(.*?)\r\n--', request.content, re.DOTALL
+    )
+    assert match is not None
+    return match.group(1).decode()
+
+
+@respx.mock
+@patch("pinecone.async_client.assistants.asyncio.sleep")
+async def test_async_upload_file_sends_str_subclass_metadata_keys_as_their_string(
+    mock_sleep: AsyncMock, async_assistants: AsyncAssistants
+) -> None:
+    respx.get(f"{BASE_URL}/assistant/assistants/test-assistant").mock(
+        return_value=httpx.Response(200, json=make_assistant_response()),
+    )
+    route = respx.put(f"{DATA_PLANE_URL}/files/test-assistant/custom-file-id").mock(
+        return_value=httpx.Response(202, json=make_operation_response(status="Completed")),
+    )
+    respx.get(f"{DATA_PLANE_URL}/operations/test-assistant/op-abc123").mock(
+        return_value=httpx.Response(200, json=make_operation_response(status="Completed")),
+    )
+    respx.get(f"{DATA_PLANE_URL}/files/test-assistant/custom-file-id").mock(
+        return_value=httpx.Response(
+            200, json=make_assistant_file_response(id="custom-file-id", status="Available")
+        ),
+    )
+
+    await async_assistants.upload_file(
+        assistant_name="test-assistant",
+        file_stream=io.BytesIO(b"data"),
+        file_name="report.pdf",
+        metadata=_STR_SUBCLASS_KEYED,
+        file_id="custom-file-id",
+    )
+
+    sent = _multipart_field(route.calls.last.request, "metadata")
+    assert sent == json.dumps(_STR_SUBCLASS_KEYED, separators=(",", ":"))
+    assert sent == '{"genre":"comedy","year":{"$gte":2020}}'
+
+
+@respx.mock
+async def test_async_list_files_sends_str_subclass_filter_keys_as_their_string(
+    async_assistants: AsyncAssistants,
+) -> None:
+    respx.get(f"{BASE_URL}/assistant/assistants/test-assistant").mock(
+        return_value=httpx.Response(200, json=make_assistant_response(host=DATA_PLANE_HOST)),
+    )
+    route = respx.get(f"{DATA_PLANE_URL}/files/test-assistant").mock(
+        return_value=httpx.Response(200, json={"files": []}),
+    )
+
+    await async_assistants.list_files(
+        assistant_name="test-assistant", filter=_STR_SUBCLASS_KEYED
+    ).to_list()
+
+    sent = route.calls.last.request.url.params["filter"]
+    assert sent == json.dumps(_STR_SUBCLASS_KEYED, separators=(",", ":"))
+    assert sent == '{"genre":"comedy","year":{"$gte":2020}}'

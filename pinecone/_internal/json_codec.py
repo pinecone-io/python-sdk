@@ -1,11 +1,12 @@
 """JSON encoding and decoding for request bodies and untyped responses, on msgspec.
 
 ``msgspec.json`` accepts more than these bodies may carry: it writes ``Decimal``,
-``bytes``, ``set`` and ``timedelta`` values, integer and enum dict keys, and integers
-of any size. :func:`dumps` refuses each of those with a :exc:`JSONEncodeError`, so a
-request that could not be sent before is still refused rather than sent with a value
-the server reads differently. It writes an aware ``datetime`` with a numeric UTC
-offset, ``+00:00`` for UTC where msgspec would write ``Z``.
+``bytes``, ``set`` and ``timedelta`` values, integer and non-``str`` enum dict keys,
+and integers of any size. :func:`dumps` refuses each of those with a
+:exc:`JSONEncodeError`, so a request that could not be sent before is still refused
+rather than sent with a value the server reads differently. It writes an aware
+``datetime`` with a numeric UTC offset, ``+00:00`` for UTC where msgspec would write
+``Z``.
 
 :func:`loads` raises :exc:`JSONDecodeError`, a :exc:`json.JSONDecodeError`, for any
 input it cannot read.
@@ -13,6 +14,8 @@ input it cannot read.
 A body made only of ``str``, ``int``, ``float``, ``bool``, ``None``, ``dict``,
 ``list`` and ``tuple`` within those limits goes straight to msgspec after a scan that
 compares types in C. Anything else is first rebuilt from builtins by a slower walk.
+That walk writes a dict key whose type subclasses ``str``, such as a ``str`` enum
+member, as its string, as :func:`json.dumps` does.
 """
 
 from __future__ import annotations
@@ -69,8 +72,8 @@ def dumps(obj: Any) -> bytes:
 
     Raises:
         JSONEncodeError: If *obj* holds a value of a type this does not encode, a dict
-            key that is not a ``str``, an integer outside [-2**63, 2**64 - 1], a ``str``
-            that is not valid UTF-8, or containers nested more than 254 deep.
+            key that is not a ``str`` instance, an integer outside [-2**63, 2**64 - 1],
+            a ``str`` that is not valid UTF-8, or containers nested more than 254 deep.
     """
     if not _scan_body(obj):
         obj = _to_plain(obj, 0)
@@ -89,7 +92,7 @@ def loads(data: bytes | bytearray | memoryview | str) -> Any:
     """
     try:
         return msgspec.json.decode(data)
-    except (ValueError, RecursionError) as exc:
+    except (ValueError, msgspec.DecodeError, RecursionError) as exc:
         raise JSONDecodeError(str(exc)) from exc
 
 
@@ -115,7 +118,9 @@ def _scan_body(obj: Any) -> bool:
 
     True when *obj* is built only from builtin scalars, ``dict`` with ``str`` keys,
     ``list`` and ``tuple``, holds no integer outside the 64-bit range, and nests at
-    most :data:`_MAX_ENCODE_DEPTH` containers deep. Walks one nesting level at a time.
+    most :data:`_MAX_ENCODE_DEPTH` containers deep. Walks one nesting level at a time,
+    visiting a container held more than once in a level once, so a container that
+    holds itself twice ends the walk at the depth limit instead of doubling each level.
     """
     kind = type(obj)
     if kind in _LEAF_TYPES:
@@ -145,7 +150,7 @@ def _scan_body(obj: Any) -> bool:
         for values in (batch, *long_sequences):
             if not _scan(values, children):
                 return False
-        level = children
+        level = list(dict(zip(map(id, children), children, strict=True)).values())
     return True
 
 
@@ -183,7 +188,9 @@ def _to_plain(value: Any, depth: int) -> Any:
         result: dict[str, Any] = {}
         for key, item in value.items():
             if type(key) is not str:
-                raise JSONEncodeError("Dict key must be str")
+                if not isinstance(key, str):
+                    raise JSONEncodeError("Dict key must be str")
+                key = str.__str__(key)
             _checked_str(key)
             result[key] = _to_plain(item, depth + 1)
         return result

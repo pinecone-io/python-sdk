@@ -77,6 +77,13 @@ ENCODE_ALLOWLIST: dict[str, tuple[str, Callable[[bytes], bytes]]] = {
         "so the bytes must then match exactly.",
         _same_bytes,
     ),
+    "str-subclass-key": (
+        "orjson refuses a dict key whose type subclasses str, such as a str enum member. "
+        "11.0.0 sent assistant metadata and file filters through json.dumps, which writes "
+        "such a key as its string, and the SDK does the same for every body. The oracle "
+        "rewrites those keys as plain str first, so the bytes must then match exactly.",
+        _same_bytes,
+    ),
     "orjson-offset-carry": (
         "orjson rounds a UTC offset of 23:59:30 or more to 23:60 without carrying the "
         "minute. The SDK writes 24:00. No timezone in use has such an offset.",
@@ -106,6 +113,15 @@ class _Color(enum.Enum):
     HIGH = 3
     RATIO = 0.5
     NAN = math.nan
+
+
+class _Name(str, enum.Enum):
+    GENRE = "genre"
+    EMPTY = ""
+
+
+class _Key(str):
+    pass
 
 
 @dataclasses.dataclass
@@ -174,7 +190,16 @@ _REFUSED = st.one_of(
 
 _PLAIN_LEAVES = st.one_of(_TEXT, _INTS, _FLOATS, st.booleans(), st.none(), _ACCEPTED_EXTRAS)
 _LEAVES = _rarely(_REFUSED, _PLAIN_LEAVES)
-_KEYS = _rarely(st.one_of(st.integers(min_value=-5, max_value=5), st.booleans(), st.none()), _TEXT)
+_KEYS = _rarely(
+    st.one_of(
+        st.integers(min_value=-5, max_value=5),
+        st.booleans(),
+        st.none(),
+        st.sampled_from(list(_Name)),
+        _TEXT.map(_Key),
+    ),
+    _TEXT,
+)
 
 
 def _extend(children: st.SearchStrategy[Any]) -> st.SearchStrategy[Any]:
@@ -200,9 +225,29 @@ def _orjson_default(value: Any) -> Any:
     raise TypeError(f"Type is not JSON serializable: {type(value).__name__}")
 
 
+def _plain_keys(value: Any, depth: int = 0) -> Any:
+    """Return *value* with every ``str`` subclass dict key as a plain ``str``.
+
+    Past the encoder's depth limit the value is returned as is, so a cyclic body
+    still reaches orjson and is refused there.
+    """
+    if depth > 260:
+        return value
+    if type(value) is dict:
+        return {
+            str.__str__(key) if isinstance(key, str) else key: _plain_keys(item, depth + 1)
+            for key, item in value.items()
+        }
+    if type(value) in (list, tuple):
+        return type(value)(_plain_keys(item, depth + 1) for item in value)
+    if type(value) is _Row:
+        return _Row(*(_plain_keys(item, depth + 1) for item in (value.a, value.b, value._hidden)))
+    return value
+
+
 def _orjson_dumps(value: Any) -> bytes:
     encoded: bytes = orjson.dumps(
-        value, default=_orjson_default, option=orjson.OPT_PASSTHROUGH_DATETIME
+        _plain_keys(value), default=_orjson_default, option=orjson.OPT_PASSTHROUGH_DATETIME
     )
     return encoded
 
@@ -307,6 +352,22 @@ def test_decimals_in_score_by_and_fusion_are_sent_as_numbers(
         assert outcome.startswith("sent")
     else:
         assert outcome == "PineconeValueError"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {_Name.GENRE: "drama"},
+        {_Key("year"): {_Key("$gte"): 2020}, "plain": [{_Name.EMPTY: None}]},
+        [_Row({_Key("k"): 1}, ({_Name.GENRE: 1.5},))],
+    ],
+    ids=["str-enum-key", "nested-str-subclass-keys", "keys-inside-a-dataclass"],
+)
+def test_str_subclass_keys_are_sent_as_json_dumps_writes_them(value: Any) -> None:
+    body = {"documents": [value]}
+    assert _assert_same_encoding(body) == "sent, identical bytes"
+    expected = json.dumps(body, separators=(",", ":"), ensure_ascii=False, default=vars)
+    assert _encode_json(body) == expected.replace(',"_hidden":null', "").encode()
 
 
 @pytest.mark.parametrize("depth", range(250, 259))

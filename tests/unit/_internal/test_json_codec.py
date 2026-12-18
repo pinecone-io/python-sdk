@@ -20,6 +20,7 @@ import re
 import uuid
 import zoneinfo
 from typing import Any
+from unittest import mock
 
 import httpx
 import pytest
@@ -27,6 +28,7 @@ import respx
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from pinecone._internal import json_codec
 from pinecone._internal.config import PineconeConfig
 from pinecone._internal.constants import DATA_PLANE_API_VERSION
 from pinecone._internal.http_client import AsyncHTTPClient, HTTPClient, _encode_json
@@ -189,8 +191,12 @@ class _Key(str):
     pass
 
 
+class _Rank(enum.IntEnum):
+    LOW = 1
+
+
 @pytest.mark.parametrize(
-    "key", [1, 1.5, True, None, _Color.RED, _Key("k"), uuid.UUID(int=1), (1,), "\ud800"]
+    "key", [1, 1.5, True, None, _Rank.LOW, uuid.UUID(int=1), (1,), "\ud800", _Key("\ud800")]
 )
 def test_refused_dict_keys(key: Any) -> None:
     message = (
@@ -200,6 +206,30 @@ def test_refused_dict_keys(key: Any) -> None:
     )
     with pytest.raises(JSONEncodeError, match=rf"^{re.escape(message)}$"):
         dumps({"outer": {key: 1}})
+
+
+_STR_SUBCLASS_KEYED: list[Any] = [
+    {_Color.RED: 1},
+    {_Key("k"): 1},
+    {"outer": {_Color.RED: [{_Key("é"): None}]}, "plain": True},
+    [{_Key("a"): 1, "b": 2}],
+    {_Key("k"): 1.5, "when": datetime.date(2024, 1, 2)},
+]
+
+
+@pytest.mark.parametrize("body", _STR_SUBCLASS_KEYED)
+def test_str_subclass_dict_keys_are_written_as_their_string(body: Any) -> None:
+    expected = json.dumps(body, separators=(",", ":"), ensure_ascii=False, default=str)
+    assert dumps(body) == expected.encode()
+    assert all(type(key) is str for key in _keys(loads(dumps(body))))
+
+
+def _keys(value: Any) -> list[Any]:
+    if isinstance(value, dict):
+        return [*value, *(key for item in value.values() for key in _keys(item))]
+    if isinstance(value, list):
+        return [key for item in value for key in _keys(item)]
+    return []
 
 
 def _nested(depth: int) -> Any:
@@ -250,6 +280,42 @@ def test_decimal_in_a_request_body_is_a_pinecone_type_error_naming_the_field() -
 def test_deep_request_body_is_a_pinecone_value_error() -> None:
     with pytest.raises(PineconeValueError, match="254 levels deep"):
         _encode_json({"filter": _nested(300)})
+
+
+def _holds_itself_twice(kind: str) -> Any:
+    if kind == "list":
+        loop: Any = []
+        loop.append(loop)
+        loop.append(loop)
+    else:
+        loop = {}
+        loop["a"] = loop
+        loop["b"] = loop
+    return loop
+
+
+@pytest.mark.parametrize("kind", ["list", "dict"])
+def test_a_container_holding_itself_twice_is_refused_after_a_bounded_walk(kind: str) -> None:
+    scanned = 0
+    scan = json_codec._scan
+
+    def bounded_scan(values: Any, children: list[Any]) -> bool:
+        nonlocal scanned
+        scanned += len(values)
+        assert scanned < 10_000, "the scan revisits the same container"
+        return scan(values, children)
+
+    with (
+        mock.patch.object(json_codec, "_scan", bounded_scan),
+        pytest.raises(PineconeValueError, match="254 levels deep"),
+    ):
+        _encode_json({"filter": {"$and": _holds_itself_twice(kind)}})
+
+
+def test_a_container_shared_by_siblings_is_sent_once_per_place() -> None:
+    shared = {"genre": "drama"}
+    body = {"filter": {"$or": [shared, shared, [shared, shared]]}}
+    assert dumps(body) == _stdlib(body)
 
 
 @dataclasses.dataclass
@@ -392,6 +458,25 @@ def test_decode_refuses_what_it_cannot_read(text: bytes) -> None:
         loads(text)
     assert isinstance(excinfo.value, json.JSONDecodeError)
     assert isinstance(excinfo.value, ValueError)
+
+
+class _PreV021DecodeError(Exception):
+    """``msgspec.DecodeError`` before 0.21.0, which did not subclass ``ValueError``."""
+
+
+@pytest.mark.parametrize("text", [b"<html>Too Many Requests</html>", b""])
+def test_decode_reads_a_decode_error_that_is_not_a_value_error(text: bytes) -> None:
+    def decode(data: Any) -> Any:
+        raise _PreV021DecodeError("JSON is malformed: invalid character (byte 0)")
+
+    old_msgspec = mock.Mock(DecodeError=_PreV021DecodeError)
+    old_msgspec.json.decode = decode
+    with (
+        mock.patch.object(json_codec, "msgspec", old_msgspec),
+        pytest.raises(JSONDecodeError, match="malformed") as excinfo,
+    ):
+        loads(text)
+    assert isinstance(excinfo.value.__cause__, _PreV021DecodeError)
 
 
 def test_decode_error_survives_pickling() -> None:

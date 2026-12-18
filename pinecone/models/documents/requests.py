@@ -31,6 +31,7 @@ from pinecone.models.documents.score_by import (
 from pinecone.models.vectors.search import SearchQuery
 
 __all__ = [
+    "ClauseDict",
     "DeleteDocumentsRequest",
     "FetchDocumentsRequest",
     "ListDocumentsRequest",

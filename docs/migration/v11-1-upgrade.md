@@ -6,7 +6,10 @@ merge the rankings of several `score_by` clauses. See
 
 11.1 removes nothing and deprecates nothing. Clauses built from the clause
 classes, such as `TextQuery` and `DenseVectorQuery`, behave as they did in
-`11.0.0`. The changes below affect `score_by` clauses written as dicts.
+`11.0.0`, with one exception: `11.0.0` refused a `Decimal` in one with
+`PineconeTypeError`, and `11.1.0` sends it as a number, as described
+[below](#v11-1-unencodable-values). The other changes below affect `score_by`
+clauses written as dicts.
 
 Coming from `10.x`? Read [Migrating to V11](v11-migration.md) first, then this
 page.
@@ -97,9 +100,10 @@ sits, such as `score_by[0].query`. `11.0.0` raised `PineconeValueError`, so a
 handler for `PineconeValueError` no longer catches it; `except PineconeError`
 catches both.
 
-A `Decimal` in a dict clause or a dict `fusion` is sent as a number: an int
-when it is a whole number, and a float otherwise. A vector read from a source
-that returns `Decimal` needs no conversion:
+A `Decimal` in a `score_by` clause, written as a dict or built from a class,
+or in a dict `fusion` is sent as a number: an int when it is a whole number,
+and a float otherwise. A vector read from a source that returns `Decimal` needs
+no conversion:
 
 ```python
 from decimal import Decimal

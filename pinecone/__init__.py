@@ -231,6 +231,7 @@ if TYPE_CHECKING:
     )
     from pinecone.models.documents.fusion import FusionClause, RrfFusion
     from pinecone.models.documents.requests import (
+        ClauseDict,
         DeleteDocumentsRequest,
         FetchDocumentsRequest,
         ListDocumentsRequest,
@@ -436,6 +437,7 @@ __all__ = [
     "ChatResponse",
     "ChatStream",
     "ChatStreamChunk",
+    "ClauseDict",
     "CloudProvider",
     "CollectionDescription",
     "CollectionList",
@@ -709,6 +711,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "ChatResponse": ("pinecone.models.assistant.chat", "ChatResponse"),
     "ChatStream": ("pinecone.models.assistant.streaming", "ChatStream"),
     "ChatStreamChunk": ("pinecone.models.assistant.streaming", "ChatStreamChunk"),
+    "ClauseDict": ("pinecone.models.documents.requests", "ClauseDict"),
     "CloudProvider": ("pinecone.models.enums", "CloudProvider"),
     "CollectionDescription": ("pinecone.models.collections.description", "CollectionDescription"),
     "CollectionList": ("pinecone.models.collections.list", "CollectionList"),
