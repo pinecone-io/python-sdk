@@ -96,8 +96,10 @@ Preview graduated into this release, and every 2026-07 index (dense, sparse, hyb
 
 The `2026-01.alpha` preview surface graduated. Everything that lived under
 `pc.preview` is now a first-class part of the SDK, and the `pinecone/preview/`
-package is deleted outright. There's no shim and no deprecation window.
-Preview was never covered by SemVer, and its docstrings said so.
+package is deleted outright.
+
+There's no shim and no deprecation window. Preview was never covered by
+SemVer, and its docstrings said so.
 
 Every stale preview import or attribute access raises immediately, at the
 point of use, so the migration is mechanical to find:
@@ -378,9 +380,10 @@ print(response.matched_records)
 
 `matched_records` is `None` for an ID-list or `delete_all` delete. For a
 filtered delete it's the point-in-time count when the server accepted the
-request. The delete applies asynchronously behind a `202`, so it isn't a
-promise about how many documents ultimately disappear. `matched_records` on
-`UpdateDocumentsResponse` means the same thing.
+request. `matched_records` on `UpdateDocumentsResponse` means the same thing.
+
+The delete applies asynchronously behind a `202`, so the count isn't a
+promise about how many documents ultimately disappear.
 
 Preview's `ids` / `delete_all` mutual exclusion still holds, widened to three
 options: exactly one of `ids`, `filter`, or `delete_all` must be given.
@@ -411,15 +414,17 @@ and existing `fetch` call sites need no loop.
 
 ##### Smaller signature deltas
 
-`timeout` is a new keyword on every document method, `None` by default,
-matching the previous behavior. `documents.batch_upsert(max_concurrency=...)`
-defaults to `None`, which lets the host's admission gate use its own default
-of 8; pass a number to set your own ceiling, which the gate still holds
-effective concurrency below whenever the backend is pushing back.
-`documents.batch_upsert` dropped `**kwargs`, so a typo is now a `TypeError`
-at the call site instead of being silently swallowed. `documents=` accepts
-`Sequence[Mapping[...]]`, not just `list[dict]`, and also accepts typed
-`DocumentRecord` / `UpdateDocumentRecord` objects; lists of dicts keep working.
+- `timeout` is a new keyword on every document method, `None` by default,
+  matching the previous behavior.
+- `documents.batch_upsert(max_concurrency=...)` defaults to `None`, which
+  lets the host's admission gate use its own default of 8. Pass a number to
+  set your own ceiling. While the server is throttling writes, the gate still
+  holds effective concurrency below it.
+- `documents.batch_upsert` dropped `**kwargs`, so a typo is now a `TypeError`
+  at the call site instead of being silently swallowed.
+- `documents=` accepts `Sequence[Mapping[...]]`, not just `list[dict]`, and
+  also accepts typed `DocumentRecord` / `UpdateDocumentRecord` objects. Lists
+  of dicts keep working.
 
 `include_fields` defaults in opposite directions on the two read operations,
 which is worth pinning down before you write either call. On `search`,
@@ -468,8 +473,9 @@ For a preview caller, four things changed:
   index is ready by default (`timeout=-1` restores the old return-immediately
   behavior).
 - `create()` no longer accepts `source_collection` or
-  `source_backup_id` (the backend rejects both with a 400, use
-  `pc.create_index_from_backup(...)` to restore a backup instead).
+  `source_backup_id`, because the server rejects a `2026-07` create request
+  carrying either with a 400. Use `pc.create_index_from_backup(...)` to restore a
+  backup instead.
 - `create()`
   and `configure()` accept a typed `IndexSchema` as well as a plain dict.
 - `create_for_model()` is new, replacing the old `spec=IntegratedSpec(...)` path for
@@ -531,10 +537,11 @@ its own. See [Admin and OAuth](#admin-oauth).
 
 The `2026-07` control plane addresses vectors by field name instead of
 top-level scalars, and every index carries a persisted schema. This section
-covers everything about creating and configuring an index: what the response
-model (`IndexModel`) looks like now, what the request shape (`create`,
-`configure`) looks like now, and the deprecated `9.x` arguments that still
-work as sugar for the new shape.
+covers everything about creating and configuring an index:
+
+- what the response model (`IndexModel`) looks like now
+- what the request shape (`create`, `configure`) looks like now
+- the deprecated `9.x` arguments that still work as sugar for the new shape
 
 Every control-plane request (indexes, collections, backups, backup schedules,
 restore jobs) now sends `X-Pinecone-Api-Version: 2026-07`.
@@ -628,12 +635,16 @@ New exports: `IndexSchema`, `IndexSchemaField`,
 `ReadCapacityStatus`, `ScalingConfigManual`, `CreateIndexRequest`,
 `ConfigureIndexRequest`, `IndexStatus`.
 
-A few smaller response behaviors: `tags` is `None` when an index has no tags,
-not `{}`. Schema-field `description` is always present and `null` when no
-description was given. Legacy metadata fields, from indexes that pre-date
-typed schemas, decode to `LegacyMetadataField`. Indexes whose schema uses a
-field type unknown to this SDK version are skipped by `list()` with a
-warning; `describe()` raises `ResponseParsingError`.
+A few smaller response behaviors:
+
+- `tags` is `None` when an index has no tags, not `{}`.
+- Schema-field `description` is always present and `null` when no
+  description was given.
+- Legacy metadata fields, from indexes that pre-date typed schemas, decode
+  to `LegacyMetadataField`.
+- Indexes whose schema uses a field type unknown to this SDK version are
+  skipped by `list()` with a warning; `describe()` raises
+  `ResponseParsingError`.
 
 `list()` also returns a `Paginator[IndexModel]` instead of an `IndexList`
 now. Iteration keeps working; replace `.names()` with a comprehension:
@@ -652,13 +663,17 @@ An empty index name now raises `PineconeValueError` from `exists()` /
 keyword-only on `pc.indexes.create()`, positional-or-keyword on the
 `pc.create_index()` shim, which keeps its `9.x` argument order. They still
 work on both: they translate into the `schema=`/`deployment=` call
-below, addressing the vector by the reserved `_values` (dense) or
+below.
+
+The translation addresses the vector by the reserved `_values` (dense) or
 `_sparse_values` (sparse) field name, since the SDK can't invent the field
 name your own data-plane code will use. `replicas=`, `pod_type=`, and
 `serverless_read_capacity=` work the same way on both `pc.configure_index()`
-and `pc.indexes.configure()`. Everything else with no faithful translation
-raises a `PineconeTypeError` whose message shows the equivalent `2026-07`
-call with your own values filled in.
+and `pc.indexes.configure()`.
+
+Everything else with no faithful translation raises a `PineconeTypeError`
+whose message shows the equivalent `2026-07` call with your own values filled
+in.
 
 The flow runs one way only. `pc.create_index()` is the `9.x`-shaped shim and
 accepts the deprecated keywords alone: passing `schema=`, `deployment=`,
@@ -690,19 +705,21 @@ pc.indexes.create(
 )
 ```
 
-The old metadata `schema=` kwarg changed meaning entirely. The new `schema=`
-declares searched fields (`dense_vector`, `sparse_vector`, `string` with
-`full_text_search`). Metadata-only fields are no longer declared at create
-time, they're indexed automatically at upsert, and the server rejects a 400
-if you declare one. `read_capacity` moved to the top level; `cmek_id` is new.
-`name` is now optional, the server assigns one if omitted. `pods=` and
-`metadata_config=` have no faithful translation and raise a
-`PineconeTypeError` naming the equivalent call.
+The old metadata `schema=` kwarg changed meaning entirely:
 
-`source_collection=` / `source_backup_id=` aren't exposed: the `2026-07`
-backend rejects both with `400 Creating an index from collection or backup
-is not yet supported`. Use `pc.create_index_from_backup(...)` to restore a
-backup.
+- The new `schema=` declares searched fields (`dense_vector`,
+  `sparse_vector`, `string` with `full_text_search`).
+- Metadata-only fields are no longer declared at create time. They're
+  indexed automatically at upsert, and the server rejects a declared one with a 400.
+- `read_capacity` moved to the top level; `cmek_id` is new.
+- `name` is now optional; the server assigns one if omitted.
+- `pods=` and `metadata_config=` have no faithful translation and raise a
+  `PineconeTypeError` naming the equivalent call.
+
+`source_collection=` / `source_backup_id=` aren't exposed: the server rejects a
+`2026-07` create request carrying either with `400 Creating an index from
+collection or backup is not yet supported`. Use
+`pc.create_index_from_backup(...)` to restore a backup.
 
 (pod-collections)=
 
@@ -740,36 +757,45 @@ pc.indexes.create(
 ```
 
 Collections follow from that. A collection is a snapshot of a pod index, and
-`pc.collections.create(source=...)` rejects a serverless source with a 400,
-so on `2026-07` there is no index you can point it at. The `/collections`
-routes are still served and `pc.collections` / `AsyncPinecone.collections`
-are still on the client, so `list()`, `describe()`, and `delete()` keep
-working against collections that already exist — enough to inventory and
-clean them up, including before an `admin.projects.delete()` that a leftover
-collection would otherwise block with a 412. `create()` has no reachable
-source. Build snapshot-and-restore workflows on
-[backups](#backup-models) instead: those work on managed indexes, and
-`pc.create_index_from_backup(...)` is the restore path.
+`pc.collections.create(source=...)` rejects a serverless source with a 400.
+So on `2026-07` there is no index you can point it at, and `create()` has no
+reachable source.
+
+The collection endpoints still answer, and `pc.collections` /
+`AsyncPinecone.collections` are still on the client. `list()`, `describe()`,
+and `delete()` keep working against collections that already exist. That is
+enough to inventory and clean them up, including before an
+`admin.projects.delete()` that a leftover collection would otherwise block
+with a 412.
+
+Build snapshot-and-restore workflows on [backups](#backup-models) instead:
+those work on managed indexes, and `pc.create_index_from_backup(...)` is the
+restore path.
 
 If you genuinely need pod indexes, the server's message names the only other
 option: send an earlier `X-Pinecone-Api-Version`. `Pinecone` and
 `AsyncPinecone` take an `additional_headers=` mapping that is merged last, so
 an entry keyed exactly `"X-Pinecone-Api-Version"` replaces the header the SDK
-would otherwise send. In `10.0.0` matching is case-sensitive, and any other
-spelling is sent alongside the SDK's header instead of replacing it; from
-`10.1.0` any capitalization replaces it. The pin then applies
-to every request that client makes, and `10.x` models decode `2026-07`
-response shapes, so keep a pinned client scoped to the pod and collection
-calls that need it rather than using it as a general downgrade.
+would otherwise send.
+
+In `10.0.0` matching is case-sensitive, and any other spelling is sent
+alongside the SDK's header instead of replacing it. From `10.1.0` any
+capitalization replaces it.
+
+The pin applies to every request that client makes, and `10.x` models decode
+`2026-07` response shapes. Keep a pinned client scoped to the pod and
+collection calls that need it rather than using it as a general downgrade.
 
 Creating a legacy integrated index moved from `create(spec=IntegratedSpec(...))`
 to a dedicated `pc.indexes.create_for_model(name=..., cloud=..., region=...,
 embed={"model": ..., "field_map": {"text": ...}})`. The embedding
 configuration now surfaces as a `semantic_text` field in the returned
 `index.schema`, named after the `field_map` text entry; `index.embed` is a
-deprecated view rebuilt from that field. Legacy integrated indexes require the
-legacy Records API. From `10.1.0`, a new index can instead give a document
-index a `string` field with integrated embedding (see
+deprecated view rebuilt from that field.
+
+Legacy integrated indexes require the legacy Records API. From `10.1.0`, a
+new index can instead give a document index a `string` field with integrated
+embedding (see
 [How Pinecone works](../guides/concepts.md#integrated-embedding)).
 
 `ConfigureIndexRequest` rejects an unknown PATCH field rather than ignoring
@@ -972,9 +998,9 @@ index = await pc.indexes.configure(
 
 Which of these you find out about locally depends on how you build the
 schema. `SchemaBuilder` checks a few things, such as names and byte limits,
-before the request is sent and raises `PineconeValueError`; anything else, and
-every mistake in a raw `schema=` dict, is forwarded as written and comes back
-as an `ApiError` carrying the server's message verbatim.
+before the request is sent and raises `PineconeValueError`. Anything else,
+and every mistake in a raw `schema=` dict, is forwarded as written and comes
+back as an `ApiError` carrying the server's message verbatim.
 
 A field `description` is capped at 256 bytes of UTF-8, not 256 characters, so
 emoji and CJK text reach the cap at a fraction of their character count — 64
@@ -1034,13 +1060,17 @@ pc.indexes.create(
 )
 ```
 
-`cmek_id` has two separate checks that report differently. A `cmek_id` with a
-pod deployment, or alongside any `full_text_search` field, is a 400 per
-request. If the project enforces CMEK encryption, a pod deployment or any
-`full_text_search` field is a 412 per project, regardless of whether the
-request carries a `cmek_id`. The per-request check runs first, so a pod
-request that also carries `cmek_id` reports the 400; drop the `cmek_id` and
-the same request reports the 412 instead.
+`cmek_id` has two separate checks that report differently:
+
+- **A 400 per request.** A `cmek_id` with a pod deployment, or alongside any
+  `full_text_search` field, gets this one.
+- **A 412 per project.** If the project enforces CMEK encryption, a pod
+  deployment or any `full_text_search` field gets this one, regardless of
+  whether the request carries a `cmek_id`.
+
+The per-request check runs first, so a pod request that also carries
+`cmek_id` reports the 400. Drop the `cmek_id` and the same request reports
+the 412 instead.
 
 Tags stay merge-patch on create as well as configure: an empty string value
 means delete that key, and the 20-tag cap is checked on the merged total, not
@@ -1141,10 +1171,13 @@ gRPC path.
 
 A `None` value you write passes this check and is sent to the server, which
 rejects it with a 400. The SDK sends only the `None` values you write; an
-argument you leave unset is not sent. In `10.x` the gRPC transport dropped the
-key instead and reported success; `11.0.0` sends it on both transports (see
-{doc}`/migration/v11-migration`). `None` inside a filter is rejected by the
-server the same way. An empty list and an empty string are accepted.
+argument you leave unset is not sent.
+
+In `10.x` the gRPC transport dropped the key instead and reported success;
+`11.0.0` sends it on both transports (see {doc}`/migration/v11-migration`).
+
+`None` inside a filter is rejected by the server the same way. An empty list
+and an empty string are accepted.
 
 Metadata keys may not begin with `$`, which is reserved for filter operators.
 The server rejects a `$`-prefixed key; the SDK doesn't check key names
@@ -1159,8 +1192,9 @@ worth reading: it's a breaking change that produces no error at the point
 where you have to fix it.
 
 In `9.x`, `metric="dotproduct"` on a dense index was the whole hybrid
-declaration. Nothing else had to be said, and sparse values worked. In
-`2026-07` that index shape doesn't exist. Sparse traffic is gated on the
+declaration. Nothing else had to be said, and sparse values worked.
+
+In `2026-07` that index shape doesn't exist. Sparse traffic is gated on the
 schema actually declaring a `sparse_vector` field, so a hybrid index must
 declare one explicitly, and the metric buys you nothing on its own anymore.
 
@@ -1225,22 +1259,25 @@ in a later fix.
 There is no signal at create time. A create with a dense `dotproduct` field
 and no sparse field succeeds, returns a healthy `IndexModel`, and serves
 dense traffic normally. The first symptom is a refused sparse write, often
-from a different service and long after the upgrade. Audit for
-`metric="dotproduct"` before you upgrade; in `9.x` that keyword was the
-hybrid declaration, so every occurrence is a candidate for a missing sparse
-field.
+from a different service and long after the upgrade.
+
+Audit for `metric="dotproduct"` before you upgrade. In `9.x` that keyword was
+the hybrid declaration, so every occurrence is a candidate for a missing
+sparse field.
 
 What actually fails, and with which error, is not what you'd predict. On any
 index you create with `2026-07`, a vectors-API upsert is refused before the
-sparse check is ever reached, with a message that begins "This index has a
-document schema, so writes must go through the documents API." Declaring the
-sparse field doesn't satisfy that gate on its own; a hybrid schema is routed
-to the Documents API rather than the vectors API. If you're debugging a
-hybrid upsert against a freshly created `2026-07` index, that document-schema
-message is the string to search for. On the Documents API, where a
-`2026-07` index is routed today, the same requirement shows up at search
-time instead, with a clearer message: `Scoring field '<name>' not found in
-index schema`.
+sparse check is ever reached. Its message begins "This index has a
+document schema, so writes must go through the documents API."
+
+Declaring the sparse field doesn't satisfy that gate on its own; a hybrid
+schema is routed to the Documents API rather than the vectors API. If you're
+debugging a hybrid upsert against a freshly created `2026-07` index, that
+document-schema message is the string to search for.
+
+On the Documents API, where a `2026-07` index is routed today, the same
+requirement shows up at search time instead, with a clearer message:
+`Scoring field '<name>' not found in index schema`.
 
 ```{warning}
 The server's own sparse error text is out of date. `SparseNotSupported`
@@ -1316,9 +1353,9 @@ the index you're addressing, not by which one looks newer:
 | Created under an API version earlier than `2026-07` | `upsert`, `query`, `fetch`, `fetch_by_metadata`, `update`, `delete`, `list`, `describe_index_stats` |
 | Created with `2026-07` (document schema) | `documents.upsert`, `documents.batch_upsert`, `documents.search`, `documents.fetch`, `documents.update`, `documents.delete`, `documents.list` |
 
-A vector-API write aimed at a document-schema index is refused, and the
-server's message names the endpoint to use instead: "This index has a
-document schema, so writes must go through the documents API." Read that as
+A vector-API write aimed at a document-schema index is refused. The server's
+message names the endpoint to use instead: "This index has a document
+schema, so writes must go through the documents API." Read that as
 "wrong operation family for this index," not a deprecation notice. See
 [The .documents namespace](#preview-graduation) for the document operations
 themselves.
@@ -1341,13 +1378,17 @@ themselves.
 | 12 | `fetch(ids=...)`, `fetch_by_metadata(limit=...)`, `list_paginated(prefix=..., limit=...)` | `fetch` checked only that `ids` was non-empty. `fetch_by_metadata` checked only that `limit` was positive. `list_paginated` validated neither argument | all three validate the same ID/prefix shape and limit range every other vector operation already used |
 | 13 | `GrpcIndex.upsert_from_dataframe` partial failures | raised on the first failed batch, discarding the count of what had landed | returns an `UpsertResponse` carrying `upserted_count`, `failed_item_count`, `errors` and `failed_items`; `on_error="raise"` restores the raise, now with that partial response attached to the exception. See [gRPC `upsert_from_dataframe` reports partial failures](v10-grpc-partial-failures.md) |
 
-Rows 1, 3, and 4 change the bytes the SDK puts on the wire. Rows 2, 6, and 7
-change documentation that was wrong, not behavior. Row 5 changes what a
-working index declaration looks like, covered above under
-[Sparse writes require a declared field](#sparse-writes). Row 8 needed no fix
-on this surface. Rows 9-12 add client-side checks for requests the server was
-already going to refuse. Row 13 changes what a gRPC ingest hands back when
-some batches fail, and has a page of its own.
+What each row changes:
+
+- Rows 1, 3, and 4 change the bytes the SDK puts on the wire.
+- Rows 2, 6, and 7 change documentation that was wrong, not behavior.
+- Row 5 changes what a working index declaration looks like, covered above
+  under [Sparse writes require a declared field](#sparse-writes).
+- Row 8 needed no fix on this surface.
+- Rows 9-12 add client-side checks for requests the server was already going
+  to refuse.
+- Row 13 changes what a gRPC ingest hands back when some batches fail, and
+  has a page of its own.
 
 #### 1. `query(top_k=...)` is bounded at both ends on every lane
 
@@ -1363,20 +1404,22 @@ idx.query(vector=[0.1, 0.2], top_k=20000, namespace="movies-en")
 
 The bound is `1`-`10000` on `Index`, `AsyncIndex`, and `GrpcIndex` alike, and
 it's checked before any request is made. A call the server was going to
-reject now fails locally instead, with nothing to un-send. The ceiling is a
-deployment setting, not a constant of the API: a deployment configured lower
-than the client's ceiling still rejects values this check lets through, and
-that arrives as an `ApiError`. Catch `PineconeError` to handle both, or clamp
-before you call.
+reject now fails locally instead, with nothing to un-send.
+
+The ceiling is a deployment setting, not a constant of the API. A deployment
+configured lower than the client's ceiling still rejects values this check
+lets through, and that arrives as an `ApiError`. Catch `PineconeError` to
+handle both, or clamp before you call.
 
 #### 2. `describe_index_stats(filter=...)` never returns a filtered count
 
 The docstrings and how-to guide described a working metadata filter. Both
 were wrong: a non-empty `filter` is rejected for every index type, so a
-filtered stats call fails rather than returning a subset count. There's no
-operation anywhere on this surface that counts only the records matching a
-metadata filter, so if you built a count on this argument, it was never
-working, and there's nothing to migrate it to.
+filtered stats call fails rather than returning a subset count.
+
+There's no operation anywhere on this surface that counts only the records
+matching a metadata filter. If you built a count on this argument, it was
+never working, and there's nothing to migrate it to.
 
 ```python
 # This has never worked. The call fails; it does not return a subset count.
@@ -1399,8 +1442,8 @@ count yourself.
 
 `add_boolean_field()`, `add_float_field()`, and `add_string_list_field()`
 left `filterable` out of the emitted field whenever it was `False`, the
-default, so the shortest documented call produced a create the backend
-rejected outright. The key is now always present:
+default, so the shortest documented call produced a create request that
+failed outright. The key is now always present:
 
 ```python
 from pinecone import SchemaBuilder
@@ -1443,10 +1486,11 @@ write-up.
 The docstrings and the bulk-import how-to said the default was
 `"continue"`, meaning a record the import can't read is skipped and the rest
 still import. The default is actually `"abort"`: the import ends at the
-first record it can't read. The server has always behaved this way; only the
-documentation was wrong, so no running import changes, but if you omitted
-`error_mode` on the strength of that sentence, you've been getting the
-opposite of what you read.
+first record it can't read.
+
+Imports have always behaved this way; only the documentation was wrong, so
+no running import changes. But if you omitted `error_mode` on the strength of
+that sentence, you've been getting the opposite of what you read.
 
 ```python
 # Ends the whole import at the first unreadable record (the default).
@@ -1474,9 +1518,11 @@ ns = idx.create_namespace(
 
 Supplying `schema` overrides the inherited configuration for that namespace
 only. Each field listed must set `filterable: True`; to leave a field
-unindexed, omit it entirely. Behavior didn't change here, this was already
-how the server worked. If you relied on the omitted form to index everything
-on a restricted index, supply `schema` explicitly now.
+unindexed, omit it entirely.
+
+Behavior didn't change here; namespaces already worked this way. If you
+relied on the omitted form to index everything on a restricted index, supply
+`schema` explicitly now.
 
 #### 9. `query` rejects `id` alongside `sparse_vector`, not just `vector`
 
@@ -1561,13 +1607,16 @@ enforces, not constants of the API.
 
 #### What you don't need to change
 
-Nothing in the table above changes a method signature. Any working `query` call
-keeps working, row 1 only rejects values the server was going to reject
-anyway. Vector operations against a legacy index are unaffected, rows 3, 4,
-and 5 are about creating an index, so none of them reaches one you already
-have. `describe_index_stats` without a filter is unchanged. And nothing
-about `error_mode` or `create_namespace(schema=...)` that you already had
-right needs to change; rows 6 and 7 correct documentation, not behavior.
+Nothing in the table above changes a method signature. In particular:
+
+- Any working `query` call keeps working. Row 1 only rejects values the
+  server was going to reject anyway.
+- Vector operations against a legacy index are unaffected. Rows 3, 4, and 5
+  are about creating an index, so none of them reaches one you already have.
+- `describe_index_stats` without a filter is unchanged.
+- Nothing about `error_mode` or `create_namespace(schema=...)` that you
+  already had right needs to change. Rows 6 and 7 correct documentation, not
+  behavior.
 
 (bulk-ingest)=
 ## Bulk ingest: concurrency and deadlines
@@ -1586,9 +1635,11 @@ on that path, and `max_concurrency` isn't even range-checked.
 ### `max_concurrency` defaults to 8
 
 `upsert` defaulted to `max_concurrency=4` on `Index`, `AsyncIndex` and
-`GrpcIndex`. It now defaults to `8` on all three. The accepted range is still
-`1`-`64`, and a value outside it raises `PineconeValueError` before anything
-is sent. The argument caps how many of your batches are in flight at once.
+`GrpcIndex`. It now defaults to `8` on all three. The argument caps how many
+of your batches are in flight at once.
+
+The accepted range is still `1`-`64`, and a value outside it raises
+`PineconeValueError` before anything is sent.
 
 If you sized a workload around four in-flight batches, pass that explicitly:
 
@@ -1621,23 +1672,28 @@ matter when you upgrade:
 
 - **The gate is process-global, not per-client.** Every client in one
   process, sync or async, that writes to one host shares one gate and one
-  in-flight count. The key is the bare lowercase hostname, so scheme and port
-  variants land on the same gate. Concurrent ingests against one host share
-  a budget rather than each getting their own.
+  in-flight count.
+  - The key is the bare lowercase hostname, so scheme and port variants land
+    on the same gate.
+  - Concurrent ingests against one host share a budget rather than each
+    getting their own.
 - **Your `max_concurrency` is a ceiling.** Effective concurrency is the lower
-  of your bound and the gate's current limit. The gate starts each host at
-  its own ceiling of `64`, so on a healthy host your bound is the one that
-  binds; once a throttled response halves the gate, the gate's limit is. It
-  halves at most once per in-flight generation and climbs back on sustained
-  success. A `Retry-After` (or `grpc-retry-pushback-ms`) hint holds admission
-  until it elapses.
-- **The gate can stop an ingest instead of slowing it.** When its limit is
-  at the floor of one and four consecutive batches settle with no success at
-  all, it treats the host as unavailable and refuses admission for a
-  30-second cool-down. Batches still queued are not sent; they come back as
-  errors carrying `disposition="abandoned"` and a message that says so,
-  rather than as a timeout. On `9.x` a dead host produced batch after batch
-  of exhausted retries.
+  of your bound and the gate's current limit.
+  - The gate starts each host at its own ceiling of `64`, so on a healthy
+    host your bound is the one that binds. Once a throttled response halves
+    the gate, the gate's limit is.
+  - It halves at most once per in-flight generation and climbs back on
+    sustained success.
+  - A `Retry-After` (or `grpc-retry-pushback-ms`) hint holds admission until
+    it elapses.
+- **The gate can stop an ingest instead of slowing it.** It treats the host
+  as unavailable when its limit is at the floor of one and four consecutive
+  batches settle with no success at all. It then refuses admission for a
+  30-second cool-down.
+  - Batches still queued are not sent. They come back as errors carrying
+    `disposition="abandoned"` and a message that says so, rather than as a
+    timeout.
+  - On `9.x` a dead host produced batch after batch of exhausted retries.
 
 The gate's state is reported back on `documents.batch_upsert`'s
 `BatchResult`: `throttle_event_count`, `final_limit` (the host gate's
@@ -1660,7 +1716,9 @@ changes until you pass it.
 When the deadline expires, no further batch is submitted. Batches already in
 flight are awaited and never cancelled, because the server may already be
 applying them. A call can therefore outlive its `total_timeout` by up to one
-batch's `timeout` budget, retries included. Time spent waiting on the
+batch's `timeout` budget, retries included.
+
+Time spent waiting on the
 admission gate counts against the budget, so a throttled host can use it up
 before a request goes out.
 
@@ -1751,11 +1809,14 @@ everything else.
 
 ### Operations
 
-No backup method lost an argument. `pc.backups.list` gained a keyword-only
-`include_deleted: bool | None = None`. `pc.create_index_from_backup` gained
-a keyword-only `read_capacity: dict | None = None`. And
-`pc.indexes.create_backup` / `list_backups` / `describe_backup` graduated out
-of the preview namespace onto `pc.indexes` directly.
+No backup method lost an argument. What was added or moved:
+
+- `pc.backups.list` gained a keyword-only
+  `include_deleted: bool | None = None`.
+- `pc.create_index_from_backup` gained a keyword-only
+  `read_capacity: dict | None = None`.
+- `pc.indexes.create_backup` / `list_backups` / `describe_backup` graduated
+  out of the preview namespace onto `pc.indexes` directly.
 
 #### The two backup namespaces are not interchangeable
 
@@ -1903,14 +1964,16 @@ the lazy `iter_schedules` / `iter_history` walkers. Three behaviors are
 worth knowing before you rely on this.
 
 **Plan gating is asymmetric between `create` and `update`.** Backups are a
-plan entitlement, gated on exactly the Free and Builder plans. `create`
-always checks the entitlement, before the index is even looked up, so a
-project without the entitlement gets a `ForbiddenError` for a nonexistent index name too;
-the error is about the plan, never about the index. Toggling `update` from
-disabled to enabled checks the entitlement as well, but disabling a schedule,
-or changing its `frequency` or `retention_days`, does not. That's
-intentional, so a downgraded organization can still turn off or retune a
-schedule it can no longer create.
+plan entitlement, gated on exactly the Free and Builder plans.
+
+- `create` always checks the entitlement, before the index is even looked
+  up. A project without the entitlement gets a `ForbiddenError` for a
+  nonexistent index name too; the error is about the plan, never about the
+  index.
+- Toggling `update` from disabled to enabled checks the entitlement as well.
+  Disabling a schedule, or changing its `frequency` or `retention_days`,
+  does not. That's intentional, so a downgraded organization can still turn
+  off or retune a schedule it can no longer create.
 
 ```{warning}
 On-demand backups are gated by the same entitlement. `pc.backups.create()`
@@ -1927,10 +1990,11 @@ enabled, or from `update` re-enabling while another is enabled.
 **Re-enabling a disabled schedule shifts the cadence.**
 `update(enabled=True)` on a disabled schedule recomputes
 `next_scheduled_run` from the moment of the update, not from the schedule's
-original anchor. A daily schedule
-anchored at 06:00 UTC, disabled and re-enabled at 15:20, runs daily at 15:20
-from then on; there's no way to re-enable without this side effect. Sending
-`enabled=True` on an already-enabled schedule is a safe no-op.
+original anchor. A daily schedule anchored at 06:00 UTC, disabled and
+re-enabled at 15:20, runs daily at 15:20 from then on.
+
+There's no way to re-enable without this side effect. Sending `enabled=True`
+on an already-enabled schedule is a safe no-op.
 
 :::::{tabs}
 ::::{tab} Sync
@@ -1969,12 +2033,14 @@ resumed = await pc.backup_schedules.update(schedule_id=schedule.schedule_id, ena
 which follow the tokens for you. The same rule holds for `pc.backups.list`
 and `pc.restore_jobs.list`.
 
-A few smaller behavior notes: backup `status` is documented as
-`Initializing`, `Ready`, or `Failed`, and the backend currently returns
-`InitializationFailed` in place of `Failed`; the model keeps `status` a
-plain string, so both decode. `schema` is `None` when the server omits it.
-`tags` is `None` when the source index had no tags, and `BackupList.pagination`
-is `None` on the final page.
+A few smaller behavior notes:
+
+- Backup `status` is documented as `Initializing`, `Ready`, or `Failed`, but
+  a failed backup can report `InitializationFailed` in place of `Failed`.
+  The model keeps `status` a plain string, so both decode.
+- `schema` is `None` when the server omits it.
+- `tags` is `None` when the source index had no tags.
+- `BackupList.pagination` is `None` on the final page.
 
 (assistant-models)=
 ## Assistant
@@ -2117,6 +2183,7 @@ deadline if the code after it needs the file gone.
 
 `list_operations` and `describe_operation` are new on both clients. They
 report on the operations that uploads, metadata updates, and deletes start.
+
 The default flow doesn't need them, because `upload_file` and `delete_file`
 wait for their own operation. Use them after a call with `timeout=-1`.
 
@@ -2317,10 +2384,11 @@ pc.inference.list_models(vector_type="VectorType.DENSE")
 
 Existing `Admin` calls keep their signatures and response fields. One
 behavior changed: `Admin` now honors `PINECONE_CONTROLLER_HOST` (see
-[below](#pointing-admin-at-a-non-production-host)). New are four namespaces,
-users, invites, service accounts, and role bindings, which make organization
-membership and access control manageable from the SDK. `Admin` remains
-synchronous only.
+[below](#pointing-admin-at-a-non-production-host)).
+
+New are four namespaces, users, invites, service accounts, and role
+bindings, which make organization membership and access control manageable
+from the SDK. `Admin` remains synchronous only.
 
 ### New: users, invites, service accounts, role bindings
 
@@ -2458,13 +2526,16 @@ holding one ended with a failed delete.
 
 `Pinecone`, `AsyncPinecone`, `Index`, and `AsyncIndex` accept `ssl_ca_certs`
 and `ssl_verify`, and `Admin` accepts `ssl_verify`. Until this release none
-of them did anything: both settings were resolved from config and handed to
-the underlying HTTP client, but the SDK's own transport (added for
-connection retries and TCP keep-alive tuning) was built with the library's
-defaults regardless of what you passed. Every connection used the default
-trust store no matter what you configured. The signatures didn't change, so
-there's no code to edit, but the requests your client makes may now be
-verified differently than before.
+of them did anything, and every connection used the default trust store no
+matter what you configured.
+
+Both settings were resolved from config and handed to the underlying HTTP
+client. But the SDK's own transport (added for connection retries and TCP
+keep-alive tuning) was built with the library's defaults regardless of what
+you passed.
+
+The signatures didn't change, so there's no code to edit, but the requests
+your client makes may now be verified differently than before.
 
 | keyword arguments | TLS before | TLS now |
 | --- | --- | --- |
@@ -2477,15 +2548,18 @@ verified differently than before.
 `ssl_ca_certs` continues to win over `ssl_verify` when both are given, as it
 always has: supplying a bundle means you want that bundle trusted.
 
-If you pass neither argument, nothing changes, this is the overwhelmingly
-common case. If you pass `ssl_ca_certs` because you sit behind a
-TLS-inspecting proxy, your bundle is now the one that's actually trusted,
-which is what you asked for originally; if your connections were succeeding
-before on the default trust store, they'll now succeed or fail on your
-bundle instead. If you pass `ssl_verify=False`, verification and hostname
-checking are now genuinely off. Traffic is still encrypted, but the SDK no
-longer confirms it's talking to the host it dialled, so only use it against
-an endpoint you control.
+What changes depends on what you pass:
+
+- If you pass neither argument, nothing changes. This is the overwhelmingly
+  common case.
+- If you pass `ssl_ca_certs` because you sit behind a TLS-inspecting proxy,
+  your bundle is now the one that's actually trusted, which is what you asked for
+  originally. If your connections were succeeding before on the default
+  trust store, they'll now succeed or fail on your bundle instead.
+- If you pass `ssl_verify=False`, verification and hostname checking are
+  now genuinely off. Traffic is still encrypted, but the SDK no longer confirms
+  it's talking to the host it dialled, so only use it against an endpoint you
+  control.
 
 If you pass an `ssl_ca_certs` path that doesn't exist, building the client
 now raises `FileNotFoundError` instead of silently ignoring the setting. A
@@ -2499,15 +2573,18 @@ the Admin API requests that follow it, the token exchange uses its own
 client, so before this release the setting was ignored on both.
 
 `GrpcIndex` has no `ssl_ca_certs` or `ssl_verify` of its own. Built with
-`pc.index(..., grpc=True)`, it takes both from the client: `ssl_ca_certs`
-applies to the gRPC channel and to the REST client that backs `upsert_records`,
-`search` and the import methods, and `ssl_verify=False` applies to that REST
-client only, since the gRPC channel always verifies. Its `secure=False` is
-forwarded to the same REST client, where it means the same as
-`ssl_verify=False` above. Those two
-operations are unverified under `secure=False` where before they were
-verified. The gRPC channel itself is unaffected by that change; which scheme
-it dials is a separate setting, below.
+`pc.index(..., grpc=True)`, it takes both from the client:
+
+- `ssl_ca_certs` applies to the gRPC channel and to the REST client that
+  backs `upsert_records`, `search` and the import methods.
+- `ssl_verify=False` applies to that REST client only, since the gRPC channel
+  always verifies.
+
+Its `secure=False` is forwarded to the same REST client, where it means the
+same as `ssl_verify=False` above. Those two operations are unverified under
+`secure=False` where before they were verified. The gRPC channel itself is
+unaffected by that change; which scheme it dials is a separate setting,
+below.
 
 (grpc-scheme)=
 ### The gRPC endpoint scheme
@@ -2559,4 +2636,4 @@ unchanged. Naming the scheme is the narrower way to do it, since it leaves
 Because a plaintext channel sends the API key in the clear, an `http` scheme
 resolved against a host outside loopback and the RFC 1918 private ranges
 emits a `RuntimeWarning` once per process, naming the host. A private
-endpoint, a `192.168.x.x` gateway, or a local simulator is silent.
+endpoint, a `192.168.x.x` address, or a local simulator is silent.

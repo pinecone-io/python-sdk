@@ -168,8 +168,8 @@ async def test_the_configure_block_deletes_a_key_on_both_lanes() -> None:
 def test_the_section_keeps_the_two_cmek_status_codes_apart() -> None:
     """The per-request rule and the per-project rule are two different checks."""
     section = re.sub(r"\s+", " ", _section())
-    assert "is a 400 per request" in section
-    assert "is a 412 per project" in section
+    assert "A 400 per request." in section
+    assert "A 412 per project." in section
     assert "regardless of whether the request carries a `cmek_id`" in section
 
 

@@ -232,7 +232,7 @@ def test_the_gate_numbers_the_section_names_are_the_gates_own() -> None:
 
 def test_only_a_throttle_halves_the_limit_as_the_section_says() -> None:
     flat = _flat(TEXT)
-    assert "once a throttled response halves the gate" in flat
+    assert "Once a throttled response halves the gate" in flat
     assert "at most once per in-flight generation" in flat
 
     gate = get_registry().get(INDEX_HOST)
