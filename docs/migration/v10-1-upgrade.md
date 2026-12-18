@@ -110,8 +110,8 @@ index.documents.search(
 # Clauses of type 'text' accept the keys: type, query, fields.
 ```
 
-`11.0.0` sends a dict clause as written instead; see
-{ref}`the 11.0 migration guide <v11-dict-score-by>`.
+`11.1.0` sends a dict clause as written instead; see
+{ref}`the 11.1 upgrade page <v11-1-dict-score-by>`.
 
 A bare `str` where a list of names belongs now raises `PineconeTypeError`.
 10.0.0 split `ids`, `include_fields` and `remove_fields` into one entry per

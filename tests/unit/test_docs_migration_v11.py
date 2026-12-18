@@ -136,13 +136,6 @@ MODEL = {
     "modalities": ["text"],
     "supported_on": ["standalone_inference", "integrated_index", "document_index"],
 }
-UNKNOWN_CLAUSE_KEY = {
-    "error": {
-        "code": "INVALID_ARGUMENT",
-        "message": "score_by[0]: 'boost' is not a key of a 'score_by' clause.",
-    },
-    "status": 400,
-}
 CONFLICTS_BEFORE_SUCCESS = 2
 GRPC_TIMEOUT_ARG = 5
 
@@ -185,10 +178,6 @@ def _create_for_model(request: httpx.Request) -> httpx.Response:
 
 def _data_plane(request: httpx.Request) -> httpx.Response:
     path = request.url.path
-    if path.endswith("/documents/search") and any(
-        "boost" in clause for clause in json.loads(request.content)["score_by"]
-    ):
-        return httpx.Response(400, json=UNKNOWN_CLAUSE_KEY)
     if path.endswith("/documents/search"):
         match = {"_id": "sku-1", "_score": 0.92, "title": "Trail runner"}
         return httpx.Response(
