@@ -23,13 +23,17 @@ index = pc.index(name="product-search", grpc=True)
 The index uses the client's settings, as an HTTP `Index` from the same client does:
 `additional_headers`, `proxy_url`, `proxy_headers`, `ssl_ca_certs`, `ssl_verify`,
 `connection_pool_maxsize`, `grpc_scheme`, and `timeout` when you set one. Without a
-`timeout`, the gRPC default of 20 seconds applies, not the client's 30. The gRPC channel
-has no equivalent for two of them, so they apply only to the methods that travel over
-REST: `ssl_verify=False`, because the channel always verifies the server's certificate,
-and `connection_pool_maxsize`, because the channel is a single HTTP/2 connection.
-`additional_headers` are sent as gRPC metadata, except `user-agent`, `content-type`, `te`
-and `grpc-status`, `grpc-message` and `grpc-message-type`, which the transport reserves. A
-name ending in `-bin` is binary metadata in gRPC, so its value is sent base64-encoded.
+`timeout`, the gRPC default of 20 seconds applies, not the client's 30.
+
+The gRPC channel has no equivalent for two of these settings, so they apply only to the
+methods that travel over REST:
+
+- `ssl_verify=False`, because the channel always verifies the server's certificate.
+- `connection_pool_maxsize`, because the channel is a single HTTP/2 connection.
+
+`additional_headers` are sent as gRPC metadata, except the names the transport reserves:
+`user-agent`, `content-type`, `te`, `grpc-status`, `grpc-message` and `grpc-message-type`.
+A name ending in `-bin` is binary metadata in gRPC, so its value is sent base64-encoded.
 
 If you already know the host, construct it directly. Every argument is keyword-only:
 
@@ -52,9 +56,9 @@ with GrpcIndex(host="product-search-abc123.svc.pinecone.io") as scoped:
 
 ## Endpoint scheme
 
-The channel dials `https`. To reach a data plane over plaintext (a plaintext gateway, an
-egress proxy in front of a private endpoint, or a local simulator), set `grpc_scheme` on
-the client or the index:
+The channel dials `https`. To reach a data plane over plaintext (a plaintext reverse
+proxy, an egress proxy in front of a private endpoint, or a local simulator), set
+`grpc_scheme` on the client or the index:
 
 ```python
 pc = Pinecone(grpc_scheme="http")
@@ -99,9 +103,13 @@ for match in results.matches:
 `GrpcIndex`, but they go over REST because the gRPC API has no equivalent.
 
 Numbers read back by `fetch` and `query` can differ in type and precision from what
-the HTTP `Index` returns for the same record. gRPC carries metadata numbers as doubles,
-so integer metadata comes back as `float`: a stored `3` reads `3.0`. Dense `values` are
-the stored float32 widened to a Python `float`, so `0.1` reads `0.10000000149011612`.
+the HTTP `Index` returns for the same record:
+
+- gRPC carries metadata numbers as doubles, so integer metadata comes back as `float`:
+  a stored `3` reads `3.0`.
+- Dense `values` are the stored float32 widened to a Python `float`, so `0.1` reads
+  `0.10000000149011612`.
+
 Compare values with a tolerance, and convert metadata with `int()` where you need an
 integer.
 
@@ -111,10 +119,11 @@ integer.
 Where gRPC differs:
 
 **What it retries.** Three status codes: `UNAVAILABLE`, `RESOURCE_EXHAUSTED` (except
-when its reason is `MONTHLY_LIMIT_EXCEEDED`) and `ABORTED`. The set is fixed; `RetryConfig.retryable_status_codes` holds HTTP statuses and
-does not apply here. The defaults are `max_retries=5` and `backoff_factor=0.1`. A
-`Pinecone()` created without `retry_config` does not pass REST's defaults to
-`GrpcIndex`; pass a `RetryConfig` to `Pinecone()` or `GrpcIndex()` and it applies.
+when its reason is `MONTHLY_LIMIT_EXCEEDED`) and `ABORTED`. The set is fixed;
+`RetryConfig.retryable_status_codes` holds HTTP statuses and does not apply here.
+
+The defaults are `max_retries=5` and `backoff_factor=0.1`. A `Pinecone()` created without
+`retry_config` does not pass REST's defaults to `GrpcIndex`; pass a `RetryConfig` to `Pinecone()` or `GrpcIndex()` and it applies.
 
 **`DEADLINE_EXCEEDED` is not retried.** A gRPC call whose deadline expires raises
 `PineconeTimeoutError` after one attempt, so raising `max_retries` does nothing for it.
