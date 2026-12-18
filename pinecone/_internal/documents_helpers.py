@@ -18,7 +18,7 @@ import datetime
 import decimal
 import uuid
 import warnings
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 from urllib.parse import quote
 
@@ -28,6 +28,7 @@ import msgspec.structs
 from pinecone._internal.http_client import _encode_json
 from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError, ValidationError
 from pinecone.models.documents.document import DocumentRecord, UpdateDocumentRecord
+from pinecone.models.documents.fusion import RrfFusion
 from pinecone.models.documents.requests import (
     DeleteDocumentsRequest,
     FetchDocumentsRequest,
@@ -136,7 +137,9 @@ def _struct_to_builtins(value: Any) -> Any:
         return _structs_as_dicts(value)
 
 
-def _to_builtins(request: msgspec.Struct) -> dict[str, Any]:
+def _to_builtins(
+    request: msgspec.Struct, enc_hook: Callable[[Any], Any] | None = None
+) -> dict[str, Any]:
     """Return *request* as a plain dict, leaving caller values for the JSON encoder.
 
     ``msgspec.to_builtins`` would turn a ``Decimal`` or ``bytes`` into a string,
@@ -148,13 +151,15 @@ def _to_builtins(request: msgspec.Struct) -> dict[str, Any]:
     ``to_builtins`` also turns a ``set`` into a list whatever ``builtin_types``
     says, so a set in an update's ``documents`` or ``set_fields`` is refused here
     first, as the encoder refuses it on ``upsert``. A set in a ``filter`` is sent
-    as a list.
+    as a list. ``enc_hook`` turns any other caller value into builtins.
     """
     for name in _UPDATE_VALUE_FIELDS:
         if name in request.__struct_fields__:
             _refuse_sets(getattr(request, name), name)
     try:
-        body: dict[str, Any] = msgspec.to_builtins(request, builtin_types=_PASSTHROUGH_TYPES)
+        body: dict[str, Any] = msgspec.to_builtins(
+            request, builtin_types=_PASSTHROUGH_TYPES, enc_hook=enc_hook
+        )
     except (TypeError, RecursionError) as exc:
         raise _unencodable_request_error(request, exc) from exc
     return body
@@ -443,25 +448,36 @@ def _names(name: str, value: Sequence[str] | None) -> list[str] | None:
     return list(value)
 
 
+def _encode_array_like(value: Any) -> Any:
+    tolist = getattr(value, "tolist", None)
+    if callable(tolist):
+        return tolist()
+    raise PineconeTypeError(f"a value of type {type(value).__name__} is not JSON-serializable")
+
+
 def _build_search_documents_body(
     *,
     score_by: Sequence[DocumentScoringMethod | Mapping[str, Any]],
     top_k: int,
     include_fields: Sequence[str] | None,
     filter: Mapping[str, Any] | None,
+    fusion: RrfFusion | Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build and validate a ``search_documents`` request body.
+
+    Dict clauses and a dict ``fusion`` are sent as given; an array with a ``tolist()``
+    method inside one, such as a numpy array, is encoded as a list.
 
     Raises:
         :exc:`PineconeTypeError`: If ``top_k`` is not an integer (a bool is not
             accepted).
-        :exc:`PineconeValueError`: If ``score_by`` is empty, over 100 clauses,
-            combines a ``dense_vector``/``sparse_vector`` clause with any other
-            clause, or contains an invalid clause; or if ``top_k`` is outside
-            [1, 10000].
+        :exc:`PineconeValueError`: If ``score_by`` is empty or over 100 clauses, or
+            if ``top_k`` is outside [1, 10000].
         :exc:`PineconeTypeError`: If ``score_by`` is a single clause, mapping, or string
             rather than a list, holds an item that is neither a dict nor one of the
-            six clause types, or ``filter`` is not a dict.
+            six clause types, ``filter`` is not a dict, ``fusion`` is neither a dict
+            nor an ``RrfFusion``, or a dict holds a value that cannot be encoded as
+            JSON.
     """
     _check_score_by(score_by)
     _check_filter(filter)
@@ -471,12 +487,13 @@ def _build_search_documents_body(
             top_k=top_k,
             include_fields=_names("include_fields", include_fields),
             filter=dict(filter) if filter is not None else None,
+            fusion=dict(fusion) if isinstance(fusion, Mapping) else fusion,
         )
     except _NotAnIntegerError as exc:
         raise PineconeTypeError(str(exc)) from exc
-    except (ValueError, msgspec.ValidationError) as exc:
+    except ValueError as exc:
         raise ValidationError(str(exc)) from exc
-    return _to_builtins(request)
+    return _to_builtins(request, enc_hook=_encode_array_like)
 
 
 def _build_fetch_documents_body(

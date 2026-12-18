@@ -190,8 +190,10 @@ method:
 - a Lucene query string
 - query text Pinecone embeds with a field's model
 
-A search may combine several `text` and `query_string` clauses. Any other clause has
-to stand alone. See
+A search may combine several `text` and `query_string` clauses. A vector, `embed` or
+`sparse_embed` clause combines with others only through `fusion=`, as
+{doc}`the search guide </how-to/documents/search>`
+shows. See
 {doc}`the Index reference </reference/sync-index>` for every document operation.
 
 ### Integrated embedding
@@ -238,8 +240,8 @@ with pc.index(name="support-articles") as index:
         print(hits.usage.embed_total_tokens)  # None until the server reports it
 ```
 
-- **An `embed` or `sparse_embed` clause stands alone** in `score_by`; the SDK rejects
-  one combined with any other clause before the request goes out.
+- **An `embed` or `sparse_embed` clause needs `fusion=` to combine with another
+  clause**; without it the search raises `PineconeValueError` before sending.
 - **Every document carries the text of an `embed` field**, as a string. A field with
   only `sparse_embed` may be left out. An index that embeds a field takes at most 96
   documents per upsert or update request; `index.documents.batch_upsert`'s default

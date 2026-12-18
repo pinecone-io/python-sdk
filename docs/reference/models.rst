@@ -405,6 +405,16 @@ Document scoring
    :members:
    :show-inheritance:
 
+``fusion`` merges the rankings of several ``score_by`` clauses into one.
+
+.. autoclass:: pinecone.models.documents.fusion.RrfFusion
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.documents.fusion.FusionClause
+   :members:
+   :show-inheritance:
+
 Document responses
 ~~~~~~~~~~~~~~~~~~
 

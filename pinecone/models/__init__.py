@@ -116,6 +116,7 @@ if TYPE_CHECKING:
         DocumentRecord,
         UpdateDocumentRecord,
     )
+    from pinecone.models.documents.fusion import FusionClause, RrfFusion  # noqa: F401
     from pinecone.models.documents.requests import (  # noqa: F401
         DeleteDocumentsRequest,
         FetchDocumentsRequest,
@@ -399,6 +400,8 @@ _LAZY_IMPORTS: dict[str, str] = {
     "SparseEmbedQuery": "pinecone.models.documents.score_by",
     "SparseVectorQuery": "pinecone.models.documents.score_by",
     "TextQuery": "pinecone.models.documents.score_by",
+    "FusionClause": "pinecone.models.documents.fusion",
+    "RrfFusion": "pinecone.models.documents.fusion",
     "DeleteDocumentsRequest": "pinecone.models.documents.requests",
     "FetchDocumentsRequest": "pinecone.models.documents.requests",
     "ListDocumentsRequest": "pinecone.models.documents.requests",

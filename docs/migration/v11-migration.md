@@ -816,6 +816,57 @@ The default `batch_size` of `upsert_from_dataframe` is 100, down from 500, on
 five times as many requests; pass `batch_size=500` to keep the old count where
 your rows are small. Nothing warns, and the rows upserted are the same.
 
+(v11-dict-score-by)=
+### A dict `score_by` clause is sent as written
+
+`documents.search` sends a dict `score_by` clause, and a dict `fusion`, exactly as
+given, and the server checks them. `10.x` checked a dict clause's keys before sending
+and raised `PineconeValueError`, so a handler for `PineconeValueError` around
+`documents.search` no longer catches these cases:
+
+- An unknown key such as `boost` comes back as a server `INVALID_ARGUMENT` error,
+  raised as `ApiError`, with a message that names the key.
+- A key that belongs to another clause type, such as `values` on a `text` clause, is
+  ignored by the API rather than rejected.
+- The older spellings, `field` on a `text` clause and a one-element `fields` on a
+  `dense_vector`, `sparse_vector`, `embed` or `sparse_embed` clause, are sent as
+  written and accepted, with no `DeprecationWarning`.
+
+**Before: `10.x`**
+
+```python
+from pinecone import PineconeValueError
+
+try:
+    index.documents.search(
+        namespace="products",
+        top_k=5,
+        score_by=[{"type": "text", "fields": ["title"], "query": "trail", "boost": 2}],
+    )
+except PineconeValueError as e:
+    print(e)
+# ApiError: [400 INVALID_ARGUMENT] score_by[0]: 'boost' is not a key of a 'score_by' clause.
+```
+
+**After: `11.0.0`**
+
+```python
+from pinecone import ApiError
+
+try:
+    index.documents.search(
+        namespace="products",
+        top_k=5,
+        score_by=[{"type": "text", "fields": ["title"], "query": "trail", "boost": 2}],
+    )
+except ApiError as e:
+    print(e.code)  # INVALID_ARGUMENT
+```
+
+A `dense_vector`, `sparse_vector`, `embed` or `sparse_embed` clause combined with
+another clause without `fusion=` still raises `PineconeValueError` before sending, in
+typed and dict clauses alike.
+
 (v11-create-for-model-embed)=
 ### `create_for_model` sends every `embed` key
 

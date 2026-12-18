@@ -8,6 +8,7 @@ import msgspec
 import orjson
 import pytest
 
+from pinecone.errors.exceptions import PineconeTypeError
 from pinecone.models.documents.document import DocumentRecord, UpdateDocumentRecord
 from pinecone.models.documents.requests import (
     DeleteDocumentsRequest,
@@ -69,13 +70,13 @@ def test_search_request_optional_fields_stay_off_the_wire() -> None:
     encoded = orjson.loads(msgspec.json.encode(request))
     assert "include_fields" not in encoded
     assert "filter" not in encoded
+    assert "fusion" not in encoded
 
 
-def test_search_request_converts_dict_clauses_to_typed_variants() -> None:
-    request = SearchDocumentsRequest(
-        score_by=[{"type": "text", "fields": ["content"], "query": "q"}], top_k=5
-    )
-    assert isinstance(request.score_by[0], TextQuery)
+def test_search_request_keeps_dict_clauses_as_given() -> None:
+    clause = {"type": "text", "fields": ["content"], "query": "q", "invented": 1}
+    request = SearchDocumentsRequest(score_by=[clause], top_k=5)
+    assert request.score_by[0] == clause
 
 
 def test_search_request_rejects_empty_score_by() -> None:
@@ -96,8 +97,26 @@ def test_search_request_rejects_vector_clause_combined_with_others() -> None:
         {"type": "dense_vector", "field": "emb", "values": [0.1]},
         {"type": "text", "fields": ["f"], "query": "q"},
     ]
-    with pytest.raises(ValueError, match=r"must appear alone in.*score_by"):
+    with pytest.raises(ValueError, match=r"must appear alone in.*score_by.*fusion=RrfFusion\(\)"):
         SearchDocumentsRequest(score_by=clauses, top_k=5)
+
+
+def test_search_request_refuses_a_dict_clause_whose_type_is_not_a_string() -> None:
+    clauses: list[DocumentScoringMethod | dict[str, Any]] = [
+        {"type": ["dense_vector"], "field": "emb"},
+        {"type": "text", "fields": ["f"], "query": "q"},
+    ]
+    with pytest.raises(PineconeTypeError, match=r"^'score_by\[0\]': .*'type' must be a string"):
+        SearchDocumentsRequest(score_by=clauses, top_k=5)
+
+
+def test_search_request_with_fusion_sends_vector_clause_combined_with_others() -> None:
+    clauses: list[DocumentScoringMethod | dict[str, Any]] = [
+        {"type": "dense_vector", "field": "emb", "values": [0.1]},
+        {"type": "text", "fields": ["f"], "query": "q"},
+    ]
+    request = SearchDocumentsRequest(score_by=clauses, top_k=5, fusion={"type": "rrf"})
+    assert orjson.loads(msgspec.json.encode(request))["score_by"] == clauses
 
 
 def test_search_request_allows_combined_text_and_query_string() -> None:

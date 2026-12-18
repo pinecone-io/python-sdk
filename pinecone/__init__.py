@@ -229,6 +229,7 @@ if TYPE_CHECKING:
         DocumentRecord,
         UpdateDocumentRecord,
     )
+    from pinecone.models.documents.fusion import FusionClause, RrfFusion
     from pinecone.models.documents.requests import (
         DeleteDocumentsRequest,
         FetchDocumentsRequest,
@@ -482,6 +483,7 @@ __all__ = [
     "ForbiddenError",
     "ForbiddenException",
     "FullTextSearchConfig",
+    "FusionClause",
     "GcpRegion",
     "GrpcIndex",
     "Hit",
@@ -601,6 +603,7 @@ __all__ = [
     "RoleBindingList",
     "RoleBindingModel",
     "RoleName",
+    "RrfFusion",
     "ScalingConfigAuto",
     "ScalingConfigManual",
     "SchemaBuilder",
@@ -765,6 +768,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "ForbiddenError": ("pinecone.errors.exceptions", "ForbiddenError"),
     "ForbiddenException": ("pinecone.errors.exceptions", "ForbiddenException"),
     "FullTextSearchConfig": ("pinecone.models.indexes.schema", "FullTextSearchConfig"),
+    "FusionClause": ("pinecone.models.documents.fusion", "FusionClause"),
     "GcpRegion": ("pinecone.models.enums", "GcpRegion"),
     "GrpcIndex": ("pinecone.grpc", "GrpcIndex"),
     "Hit": ("pinecone.models.vectors.search", "Hit"),
@@ -914,6 +918,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "RoleBindingList": ("pinecone.models.admin.role_binding", "RoleBindingList"),
     "RoleBindingModel": ("pinecone.models.admin.role_binding", "RoleBindingModel"),
     "RoleName": ("pinecone.models.admin.role_binding", "RoleName"),
+    "RrfFusion": ("pinecone.models.documents.fusion", "RrfFusion"),
     "ScalingConfigAuto": ("pinecone.models.indexes.read_capacity", "ScalingConfigAuto"),
     "ScalingConfigManual": ("pinecone.models.indexes.read_capacity", "ScalingConfigManual"),
     "SchemaBuilder": ("pinecone.schema_builder", "SchemaBuilder"),

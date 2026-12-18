@@ -629,6 +629,16 @@ class FailedPreconditionError(ApiError):
     ``reason`` ``RESOURCE_INCOMPATIBLE_WITH_API_VERSION``. To find the SDK release
     that can, look up ``typed_details.minimum_api_version`` in
     `API versions by SDK release <https://sdk.pinecone.io/python/reference/api-versions.html>`__.
+
+    A document search raises it for one of two reasons, which only ``message``
+    tells apart. If the message says rank fusion is not enabled, the search set
+    ``fusion`` where rank fusion is off, and waiting or retrying does not clear it.
+    Search without ``fusion`` and without clause aliases, using one ``score_by``
+    clause or only ``text`` and ``query_string`` clauses.
+
+    A Dedicated index that has scaled to zero, or is scaling up from zero, raises it
+    too. That one clears, so retry once describing the index reports
+    ``read_capacity.status.state`` as ``"Ready"``.
     """
 
     def __init__(

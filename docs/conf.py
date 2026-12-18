@@ -713,6 +713,7 @@ _DOCUMENT_MATCHES = [
     {"_id": "article-102", "_score": 0.74, "title": "Advanced retrieval",
      "content": "Hybrid retrieval mixes dense and sparse scores.", "category": "tech"},
 ]
+_FUSED_SCORES = {"article-101": 0.0492, "article-102": 0.0323}
 
 
 def _documents_response(request):
@@ -725,11 +726,13 @@ def _documents_response(request):
         _matches = []
         for _match in _DOCUMENT_MATCHES[: _body.get("top_k", len(_DOCUMENT_MATCHES))]:
             if _fields == ["*"]:
-                _matches.append(dict(_match))
+                _kept = dict(_match)
             else:
                 _kept = {"_id": _match["_id"], "_score": _match["_score"]}
                 _kept.update({_f: _match[_f] for _f in _fields if _f in _match})
-                _matches.append(_kept)
+            if "fusion" in _body:
+                _kept["_score"] = _FUSED_SCORES[_match["_id"]]
+            _matches.append(_kept)
         return {"matches": _matches, "namespace": "published", "usage": {"read_units": 1}}
     if _path.endswith("/documents/fetch"):
         _ids = _body.get("ids") or [_m["_id"] for _m in _DOCUMENT_MATCHES]

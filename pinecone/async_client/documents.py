@@ -22,6 +22,7 @@ from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.validation import require_in_range, validate_request_timeout
 from pinecone.models.batch import BatchResult
 from pinecone.models.documents.document import DocumentRecord, UpdateDocumentRecord
+from pinecone.models.documents.fusion import RrfFusion
 from pinecone.models.documents.responses import (
     DeleteDocumentsResponse,
     FetchDocumentsResponse,
@@ -404,6 +405,7 @@ class AsyncDocuments:
         top_k: int,
         include_fields: Sequence[str] | None = None,
         filter: Mapping[str, Any] | None = None,
+        fusion: RrfFusion | Mapping[str, Any] | None = None,
         timeout: float | None = None,
     ) -> SearchDocumentsResponse:
         """Search documents in a namespace using one or more scoring methods.
@@ -412,37 +414,39 @@ class AsyncDocuments:
         ``top_k`` best. A clause scores by dense or sparse vector similarity,
         BM25 text relevance, a Lucene query string, or similarity to query
         text that Pinecone embeds with the model of a field declared with
-        ``embed`` or ``sparse_embed``.
+        ``embed`` or ``sparse_embed``. Pass ``fusion`` to merge the rankings
+        of several clauses into one, such as a keyword clause and a semantic
+        clause in a hybrid search.
 
         Args:
             namespace (str): Namespace to search (required, non-empty).
-            score_by: Scoring methods to rank documents by, as a list. Wrap a
-                single clause as ``[clause]``.
-                Items are typed variants
+            score_by: Clauses to rank documents by, as a list; wrap one
+                clause as ``[clause]``. Each is a typed clause
                 (:class:`~pinecone.models.documents.score_by.TextQuery`,
                 :class:`~pinecone.models.documents.score_by.QueryStringQuery`,
                 :class:`~pinecone.models.documents.score_by.DenseVectorQuery`,
                 :class:`~pinecone.models.documents.score_by.SparseVectorQuery`,
                 :class:`~pinecone.models.documents.score_by.EmbedQuery`,
                 :class:`~pinecone.models.documents.score_by.SparseEmbedQuery`)
-                or plain dicts with a ``type`` key. A dict clause with a key
-                its type does not define, such as ``boost``, is rejected with a
-                :exc:`PineconeValueError` rather than dropped. ``text`` and
-                ``query_string`` clauses may be combined; a ``dense_vector``,
-                ``sparse_vector``, ``embed`` or ``sparse_embed`` clause must
-                appear alone. Combined clauses are OR'd, not AND'd: a document
-                that matches any clause is returned, and one that matches
-                several scores the sum of the scores from each clause it
-                matches. A ``text`` clause naming several ``fields`` works the
-                same way across those fields. Repeating a clause or naming a
-                field twice scores it once, so repeating a clause does not
-                up-weight it. Writing one query as both a ``text`` and a
-                ``query_string`` clause is not a repeat: a document matching
-                both scores the sum of the two. To weight a term, give it a ``^N`` boost in a
+                or a dict with a ``type`` key, which is sent as given. A
+                ``dense_vector``, ``sparse_vector``, ``embed`` or
+                ``sparse_embed`` clause combines with other clauses only
+                through ``fusion``. Without ``fusion``, combined clauses are
+                OR'd, not AND'd: a document that matches any clause is
+                returned, and one that matches several scores the sum of the
+                scores from each clause it matches. A ``text`` clause naming
+                several ``fields`` works the same way across those fields.
+                Repeating a clause or naming a field twice scores it once, so
+                repeating a clause does not up-weight it. Writing one query as
+                both a ``text`` and a ``query_string`` clause is not a repeat:
+                a document matching both scores the sum of the two. To weight a
+                term, give it a ``^N`` boost in a
                 :class:`~pinecone.models.documents.score_by.QueryStringQuery`,
                 such as ``title:entropy^5``; a ``text`` clause has no boost. To
                 require several terms together, use ``AND`` inside one
-                ``QueryStringQuery``.
+                ``QueryStringQuery``. With ``fusion``, every clause is its own
+                ranked list, so a clause given twice counts twice; weight a
+                clause through ``fusion`` instead.
             top_k (int): Number of top-ranked documents to return.
             include_fields: Document fields to include in each match.
                 Omitting it (the default) or passing ``[]`` returns only
@@ -475,13 +479,23 @@ class AsyncDocuments:
                 operators are ``$match_phrase`` (the words as a contiguous, ordered phrase),
                 ``$match_all`` (every word, in any order) and ``$match_any`` (at least
                 one word).
+            fusion: Rank each ``score_by`` clause on its own and merge the
+                rankings, as an
+                :class:`~pinecone.models.documents.fusion.RrfFusion` or a dict
+                such as ``{"type": "rrf"}`` (sent as given). Needed to combine a
+                vector or embed clause with another clause, as in a hybrid
+                search. To weight one clause over another, give it an ``alias``
+                and key :attr:`RrfFusion.clauses
+                <pinecone.models.documents.fusion.RrfFusion.clauses>` by it. A
+                fused match's ``score`` orders the results but is not a
+                similarity.
             timeout (float | None): Per-request timeout in seconds. Overrides
                 the client-level default for this call only. Must be greater
                 than zero.
 
         Returns:
-            :class:`SearchDocumentsResponse` with ``matches`` (ordered from
-            most to least similar), ``namespace``, and ``usage``, whose
+            :class:`SearchDocumentsResponse` with ``matches`` (highest
+            ``score`` first), ``namespace``, and ``usage``, whose
             ``embed_total_tokens`` counts the query tokens Pinecone embedded
             when the server reports it. Each match
             is a :class:`~pinecone.models.documents.document.Document`,
@@ -490,9 +504,12 @@ class AsyncDocuments:
 
         Raises:
             :exc:`PineconeValueError`: If ``namespace`` is empty, ``score_by``
-                is empty, has more clauses than one request accepts, or
-                combines a vector, ``embed`` or ``sparse_embed`` clause with any
-                other clause, or ``top_k`` is outside its accepted range.
+                is empty or has more clauses than one request accepts, or
+                ``top_k`` is outside its accepted range. Also raised if a
+                ``dense_vector``, ``sparse_vector``, ``embed`` or
+                ``sparse_embed`` clause is combined with another clause
+                without ``fusion``; the message suggests
+                ``fusion=RrfFusion()``.
                 Also raised if ``timeout`` is zero, negative or NaN.
                 Also raised if the request holds NaN or infinity, or a dict or list
                 that contains itself or nests too deeply to encode; nothing is
@@ -505,11 +522,28 @@ class AsyncDocuments:
                 :class:`~pinecone.models.vectors.search.SearchQuery`.
                 Also raised if ``filter`` is not a dict (call ``.to_dict()`` on a
                 filter-builder :class:`~pinecone.utils.filter_builder.Condition`),
-                or ``include_fields`` is a bare ``str`` rather than a list.
+                ``fusion`` is neither a dict nor an
+                :class:`~pinecone.models.documents.fusion.RrfFusion`, or
+                ``include_fields`` is a bare ``str`` rather than a list.
                 Also raised if ``timeout`` is not a number.
                 Also raised if ``filter`` holds a value JSON cannot encode, such as
                 a numpy value, a ``Decimal`` or ``bytes``; nothing is sent, and the
                 message names the value's field.
+            :exc:`~pinecone.errors.exceptions.ApiError`: With error code
+                ``INVALID_ARGUMENT`` when the server rejects the search, such as
+                a ``fusion`` key that matches no clause's ``alias``, an
+                ``alias`` on several clauses without ``fusion``, or a
+                misspelled key in a dict clause. The message names the problem.
+            :exc:`~pinecone.errors.exceptions.FailedPreconditionError`: With
+                error code ``FAILED_PRECONDITION``, for one of two reasons that
+                only its ``message`` tells apart. If the message says rank
+                fusion is not enabled, ``fusion`` was set where rank fusion is
+                off, and retrying does not help: remove ``fusion`` and every
+                clause ``alias``, then search with one clause, or with only
+                ``text`` and ``query_string`` clauses. A Dedicated index that is
+                scaled to zero, or scaling up from zero, also raises it; retry
+                once describing the index reports
+                ``read_capacity.status.state`` as ``"Ready"``.
 
         Examples:
             .. code-block:: python
@@ -538,6 +572,31 @@ class AsyncDocuments:
                     filter={"title": {"$match_phrase": "machine learning"}},
                 )
 
+            Hybrid search: rank by keywords and by meaning, then merge the two
+            rankings with reciprocal rank fusion, counting the keyword ranking
+            twice as much (here ``content`` is a string field declared with
+            ``full_text_search`` and ``embed``):
+
+            .. code-block:: python
+
+                from pinecone import EmbedQuery, FusionClause, RrfFusion
+
+                response = await idx.documents.search(
+                    namespace="published",
+                    top_k=5,
+                    score_by=[
+                        TextQuery(query="machine learning", fields=["content"], alias="lexical"),
+                        EmbedQuery(field="content", query="how computers learn", alias="semantic"),
+                    ],
+                    fusion=RrfFusion(
+                        clauses={
+                            "lexical": FusionClause(weight=2),
+                            "semantic": FusionClause(weight=1),
+                        },
+                    ),
+                    include_fields=["title"],
+                )
+
         .. seealso::
            - :meth:`~pinecone.async_client.async_index.AsyncIndex.search`:
              record search for legacy integrated indexes, through the legacy
@@ -552,6 +611,7 @@ class AsyncDocuments:
             top_k=top_k,
             include_fields=include_fields,
             filter=filter,
+            fusion=fusion,
         )
         logger.info("Searching documents in namespace %r with top_k=%d", namespace, top_k)
         response = await self._http.post(

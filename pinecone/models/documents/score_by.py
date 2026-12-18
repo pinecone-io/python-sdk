@@ -9,19 +9,25 @@ Every ``score_by`` clause is one of these six, told apart by its ``type`` tag:
 - ``embed`` and ``sparse_embed``: similarity to query text that Pinecone embeds with
   the model of a ``string`` field declared with that aspect.
 
-Pass them as typed instances or as plain dicts with a ``type`` key. Either way each one
-checks its required fields on construction, so a malformed clause is rejected at the
-call site. A dict clause with a key the clause does not define, such as ``boost``, is
-rejected rather than dropped, so an option that has no effect cannot go unnoticed.
+Pass them as typed instances or as plain dicts with a ``type`` key. A typed clause
+checks its required fields on construction, so a malformed one is rejected at the call
+site. A dict clause is sent to the API as given, and the server rejects a missing or
+misspelled key with a ``400``.
 
-``text`` and ``query_string`` clauses can be combined in one search to score on several
-signals at once. The clauses are OR'd: a document matching any of them is returned, and
-one matching several scores the sum of the scores from each clause it matches. Repeating
-a clause or naming a field twice scores it once, so repeating a clause does not up-weight
-it. Writing one query as both a ``text`` and a ``query_string`` clause is not a repeat: a
-document matching both scores the sum of the two; a ``^N`` boost in a ``query_string``
-clause does up-weight a term. A vector clause, and an
-``embed`` or ``sparse_embed`` clause, has to stand alone.
+``text`` and ``query_string`` clauses can be combined in one search without fusion to
+score on several signals at once. The clauses are OR'd: a document matching any of them
+is returned, and one matching several scores the sum of the scores from each clause it
+matches. Repeating a clause or naming a field twice scores it once, so repeating a clause
+does not up-weight it. Writing one query as both a ``text`` and a ``query_string`` clause
+is not a repeat: a document matching both scores the sum of the two; a ``^N`` boost in a
+``query_string`` clause does up-weight a term.
+
+To combine a vector, ``embed`` or ``sparse_embed`` clause with any other clause, pass
+``fusion=`` as well: each clause is ranked on its own and the rankings are merged, as
+:class:`~pinecone.models.documents.fusion.RrfFusion` describes. Under fusion every
+clause is its own ranked list, so a clause given twice counts twice; to weight a clause,
+set its ``weight`` in ``RrfFusion.clauses`` instead. Every clause takes an optional
+``alias``, which names it so that ``fusion`` can set its weight and window.
 """
 
 from __future__ import annotations
@@ -31,6 +37,7 @@ from typing import Any
 
 from msgspec import Struct
 
+from pinecone._internal.type_checks import type_error_message
 from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError
 from pinecone.models.vectors.sparse import SparseValues
 
@@ -50,6 +57,11 @@ def _reject_bare_str(fields: object) -> None:
         raise PineconeTypeError(
             f"'fields' must be a list of field names, not a single str; pass [{fields!r}]."
         )
+
+
+def _check_alias(alias: object) -> None:
+    if alias is not None and not isinstance(alias, str):
+        raise PineconeTypeError(type_error_message("'alias'", "a str", alias))
 
 
 def _single_field(kind: str, field: str | None, fields: list[str] | None) -> str | None:
@@ -100,6 +112,10 @@ class TextQuery(
         query: The words to search for, e.g. ``"sparse index scoring"``.
         fields: The text fields to search across, e.g. ``["title", "chunk"]``. At least
             one is required.
+        alias: A name for this clause, e.g. ``"lexical"``, used as its key in
+            :attr:`RrfFusion.clauses <pinecone.models.documents.fusion.RrfFusion.clauses>`.
+            Set an alias on every clause of the search or on none, each different.
+            Without ``fusion``, a search with more than one clause refuses aliases.
         field: Deprecated single-field form of ``fields``. A value here is moved into
             ``fields`` with a :exc:`DeprecationWarning` and this attribute reads back as
             ``None``, so read ``fields`` whichever way you set it.
@@ -120,8 +136,10 @@ class TextQuery(
     query: str
     fields: list[str] | None = None
     field: str | None = None
+    alias: str | None = None
 
     def __post_init__(self) -> None:
+        _check_alias(self.alias)
         if self.field is not None:
             if self.fields is not None:
                 raise PineconeValueError(
@@ -158,6 +176,10 @@ class QueryStringQuery(
         query: The Lucene expression, e.g. ``'title:(sparse OR hybrid) NOT draft'``.
             Weight a term with a ``^N`` boost after it, e.g. ``title:entropy^5``: the
             term's score is multiplied by ``N``.
+        alias: A name for this clause, e.g. ``"lexical"``, used as its key in
+            :attr:`RrfFusion.clauses <pinecone.models.documents.fusion.RrfFusion.clauses>`.
+            Set an alias on every clause of the search or on none, each different.
+            Without ``fusion``, a search with more than one clause refuses aliases.
         field: Not accepted. Name the field with a qualifier in ``query`` instead.
         fields: Not accepted. Name the fields with qualifiers in ``query`` instead.
 
@@ -175,8 +197,10 @@ class QueryStringQuery(
     query: str
     field: str | None = None
     fields: list[str] | None = None
+    alias: str | None = None
 
     def __post_init__(self) -> None:
+        _check_alias(self.alias)
         if self.field is not None or self.fields is not None:
             raise PineconeValueError(
                 "'score_by' clauses of type 'query_string' must not specify 'field' or "
@@ -197,8 +221,8 @@ class DenseVectorQuery(
 
     The clause for finding documents by meaning. It scores against one field, so the
     field named has to be declared ``dense_vector`` in the index schema, and ``values``
-    has to be as long as that field's ``dimension``. A dense clause cannot be combined
-    with any other scoring method in the same search.
+    has to be as long as that field's ``dimension``. It combines with other clauses only
+    through ``fusion=``.
 
     Attributes:
         field: The dense vector field to score against, e.g. ``"your_vector"``.
@@ -207,6 +231,10 @@ class DenseVectorQuery(
             converts to a list.
         fields: The same field as a one-element list, e.g. ``["your_vector"]``, in place
             of ``field``. It is moved into ``field`` and reads back as ``None``.
+        alias: A name for this clause, e.g. ``"semantic"``, used as its key in
+            :attr:`RrfFusion.clauses <pinecone.models.documents.fusion.RrfFusion.clauses>`.
+            Set an alias on every clause of the search or on none, each different.
+            Without ``fusion``, a search with more than one clause refuses aliases.
 
     Raises:
         PineconeValueError: If ``field`` is empty, ``values`` is empty, ``fields`` does not hold
@@ -228,8 +256,10 @@ class DenseVectorQuery(
     values: list[float]
     field: str | None = None
     fields: list[str] | None = None
+    alias: str | None = None
 
     def __post_init__(self) -> None:
+        _check_alias(self.alias)
         self.field = _single_field("dense_vector", self.field, self.fields)
         self.fields = None
         if not self.field:
@@ -260,8 +290,7 @@ class SparseVectorQuery(
 
     The clause for finding documents by term overlap when you already hold a sparse
     encoding of the query. The field named has to be declared ``sparse_vector`` in the
-    index schema, and, like a dense clause, this one cannot be combined with any other
-    scoring method in the same search.
+    index schema. It combines with other clauses only through ``fusion=``.
 
     Attributes:
         field: The sparse vector field to score against, e.g. ``"keywords"``.
@@ -271,6 +300,10 @@ class SparseVectorQuery(
             arrays, which the clause converts to lists.
         fields: The same field as a one-element list, e.g. ``["keywords"]``, in place of
             ``field``. It is moved into ``field`` and reads back as ``None``.
+        alias: A name for this clause, e.g. ``"sparse"``, used as its key in
+            :attr:`RrfFusion.clauses <pinecone.models.documents.fusion.RrfFusion.clauses>`.
+            Set an alias on every clause of the search or on none, each different.
+            Without ``fusion``, a search with more than one clause refuses aliases.
 
     Raises:
         PineconeValueError: If ``field`` is empty, ``fields`` does not hold exactly one name, or
@@ -295,8 +328,10 @@ class SparseVectorQuery(
     sparse_values: SparseValues
     field: str | None = None
     fields: list[str] | None = None
+    alias: str | None = None
 
     def __post_init__(self) -> None:
+        _check_alias(self.alias)
         self.field = _single_field("sparse_vector", self.field, self.fields)
         self.fields = None
         if not self.field:
@@ -325,8 +360,9 @@ class EmbedQuery(
 
     The clause for searching a ``string`` field declared with ``embed``: pass the query
     as text, and Pinecone embeds it with that field's model and read parameters, then
-    scores it against the field's stored embeddings. You never handle a vector. Like a
-    dense clause, it has to stand alone in ``score_by``.
+    scores it against the field's stored embeddings. You never handle a vector. To
+    combine it with other clauses, such as a :class:`TextQuery` for a hybrid search, pass
+    ``fusion=`` to the search.
 
     It takes ``query`` text, not a vector: pass a vector with :class:`DenseVectorQuery`.
 
@@ -341,6 +377,10 @@ class EmbedQuery(
             :meth:`pc.inference.list_models() <pinecone.client.inference.Inference.list_models>`
             lists the models that accept it. The dict is sent as given and the server
             checks it; leave it unset to embed with the field's ``read_parameters``.
+        alias: A name for this clause, e.g. ``"semantic"``, used as its key in
+            :attr:`RrfFusion.clauses <pinecone.models.documents.fusion.RrfFusion.clauses>`.
+            Set an alias on every clause of the search or on none, each different.
+            Without ``fusion``, a search with more than one clause refuses aliases.
 
     Raises:
         PineconeValueError: If ``field`` or ``query`` is empty, ``fields`` does not hold exactly
@@ -370,8 +410,10 @@ class EmbedQuery(
     field: str | None = None
     fields: list[str] | None = None
     parameters: dict[str, Any] | None = None
+    alias: str | None = None
 
     def __post_init__(self) -> None:
+        _check_alias(self.alias)
         self.field = _single_field("embed", self.field, self.fields)
         self.fields = None
         if not self.field:
@@ -394,7 +436,7 @@ class SparseEmbedQuery(
 
     The clause for searching a ``string`` field declared with ``sparse_embed``: pass the
     query as text, and Pinecone embeds it with that field's sparse model and read
-    parameters. It has to stand alone in ``score_by``.
+    parameters. It combines with other clauses only through ``fusion=``.
 
     It takes ``query`` text, not a vector: pass one with :class:`SparseVectorQuery`.
 
@@ -403,6 +445,10 @@ class SparseEmbedQuery(
         query: The text to search for, e.g. ``"vector database"``.
         fields: The same field as a one-element list, e.g. ``["body"]``, in place of
             ``field``. It is moved into ``field`` and reads back as ``None``.
+        alias: A name for this clause, e.g. ``"sparse"``, used as its key in
+            :attr:`RrfFusion.clauses <pinecone.models.documents.fusion.RrfFusion.clauses>`.
+            Set an alias on every clause of the search or on none, each different.
+            Without ``fusion``, a search with more than one clause refuses aliases.
 
     Raises:
         PineconeValueError: If ``field`` or ``query`` is empty, ``fields`` does not hold exactly
@@ -421,8 +467,10 @@ class SparseEmbedQuery(
     query: str
     field: str | None = None
     fields: list[str] | None = None
+    alias: str | None = None
 
     def __post_init__(self) -> None:
+        _check_alias(self.alias)
         self.field = _single_field("sparse_embed", self.field, self.fields)
         self.fields = None
         if not self.field:

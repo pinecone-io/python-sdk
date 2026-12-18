@@ -11,6 +11,7 @@ from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 import httpx
+import numpy as np
 import pytest
 import respx
 
@@ -123,6 +124,20 @@ class TestTypeCheckIsIndependentOfRangeCheck:
         SearchDocumentsRequest(score_by=[{"type": "text", "fields": ["a"], "query": "q"}], top_k=10)
         FetchDocumentsRequest(filter={"a": {"$eq": 1}}, limit=10)
         ListDocumentsRequest(limit=None)
+
+    @pytest.mark.parametrize(
+        "value", [np.int64(10), np.int32(10), np.uint8(10)], ids=["int64", "int32", "uint8"]
+    )
+    def test_numpy_integers_are_still_rejected(self, value: Any) -> None:
+        for build in (
+            lambda: SearchDocumentsRequest(
+                score_by=[{"type": "text", "fields": ["a"], "query": "q"}], top_k=value
+            ),
+            lambda: FetchDocumentsRequest(filter={"a": {"$eq": 1}}, limit=value),
+            lambda: ListDocumentsRequest(limit=value),
+        ):
+            with pytest.raises(_NotAnIntegerError, match="must be an integer"):
+                build()
 
 
 class TestTypeErrorContract:

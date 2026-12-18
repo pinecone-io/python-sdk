@@ -6,7 +6,9 @@ A top-level statement followed by a ``# SomeError: message`` comment must raise
 that exception (or emit that warning) with a message starting with the comment's
 text; every other statement must run cleanly. The block labelled as the 10.0.0
 recipe is not run in sequence: it is the loop the page says never exits, and a
-separate test shows that it doesn't.
+separate test shows that it doesn't. The block labelled as 10.x behaviour is
+not run in sequence either: it shows an error the current SDK no
+longer raises, and a separate test shows the clause is now sent as given.
 """
 
 from __future__ import annotations
@@ -29,6 +31,8 @@ from tests.factories import make_index_response
 
 GUIDE = Path(__file__).resolve().parents[2] / "docs/migration/v10-1-upgrade.md"
 OLD_RECIPE = "# 10.0.0 recipe"
+EARLIER_BEHAVIOUR = "# 10.x behaviour"
+NOT_RUN = (OLD_RECIPE, EARLIER_BEHAVIOUR)
 EXPECTED = re.compile(r"# (\w+(?:Error|Warning)): (.*)")
 
 CONTROL = "https://api.pinecone.io"
@@ -112,7 +116,7 @@ def _run_block(source: str, namespace: dict[str, Any]) -> int:
 def _run_page_through(marker: str) -> dict[str, Any]:
     namespace: dict[str, Any] = {}
     for source in BLOCKS:
-        if not source.startswith(OLD_RECIPE):
+        if not source.startswith(NOT_RUN):
             _run_block(source, namespace)
         if marker in source:
             return namespace
@@ -122,12 +126,11 @@ def _run_page_through(marker: str) -> dict[str, Any]:
 def test_every_block_runs_in_order_as_the_page_says(stubs: respx.MockRouter) -> None:
     namespace: dict[str, Any] = {}
     checked = 0
-    for source in BLOCKS:
-        if source.startswith(OLD_RECIPE):
-            continue
+    run = [source for source in BLOCKS if not source.startswith(NOT_RUN)]
+    for source in run:
         checked += _run_block(source, namespace)
     assert checked == sum(
-        1 for source in BLOCKS for line in source.splitlines() if EXPECTED.fullmatch(line.strip())
+        1 for source in run for line in source.splitlines() if EXPECTED.fullmatch(line.strip())
     ), "an expected-error comment was not attached to the statement before it"
 
 
@@ -157,6 +160,16 @@ def test_the_10_0_recipe_never_exits_against_a_10_1_fetch(
     with pytest.raises(StillPollingError):
         _run_block(old, namespace)
     assert namespace["target"] == int(COMMITTED)
+
+
+def test_the_earlier_unknown_key_error_is_now_a_request(stubs: respx.MockRouter) -> None:
+    namespace = _run_page_through("pc = Pinecone(")
+    earlier = next(s for s in BLOCKS if s.startswith(EARLIER_BEHAVIOUR))
+    exec(compile(earlier, str(GUIDE), "exec"), namespace)  # noqa: S102
+    sent = json.loads(stubs.calls.last.request.content)
+    assert sent["score_by"] == [
+        {"type": "text", "fields": ["title"], "query": "arrival", "boost": 2}
+    ]
 
 
 def test_additional_headers_in_any_case_send_one_api_version(stubs: respx.MockRouter) -> None:

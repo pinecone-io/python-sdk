@@ -26,6 +26,7 @@ from pinecone.async_client.async_index import AsyncIndex
 from pinecone.errors.exceptions import ApiError, PineconeValueError
 from pinecone.models.batch import BatchResult
 from pinecone.models.documents.document import DocumentRecord, UpdateDocumentRecord
+from pinecone.models.documents.fusion import RrfFusion
 from pinecone.models.documents.score_by import DenseVectorQuery, TextQuery
 
 INDEX_HOST = "documents-index-abc123.svc.us-east-1-aws.pinecone.io"
@@ -230,7 +231,11 @@ class TestSearchDocuments:
         with pytest.raises(PineconeValueError, match="100"):
             await index.documents.search(namespace=NS, top_k=5, score_by=clauses)
 
+    @respx.mock
     async def test_vector_clause_must_appear_alone(self, index: AsyncIndex) -> None:
+        route = respx.post(f"{BASE_URL}/namespaces/{NS}/documents/search").mock(
+            return_value=SEARCH_OK
+        )
         with pytest.raises(PineconeValueError, match="must appear alone"):
             await index.documents.search(
                 namespace=NS,
@@ -240,6 +245,25 @@ class TestSearchDocuments:
                     TextQuery(query="rome", fields=["content"]),
                 ],
             )
+        assert not route.called
+
+    @respx.mock
+    async def test_vector_clause_combined_with_another_is_sent_with_fusion(
+        self, index: AsyncIndex
+    ) -> None:
+        route = respx.post(f"{BASE_URL}/namespaces/{NS}/documents/search").mock(
+            return_value=SEARCH_OK
+        )
+        await index.documents.search(
+            namespace=NS,
+            top_k=5,
+            score_by=[
+                DenseVectorQuery(field="embedding", values=[0.1]),
+                TextQuery(query="rome", fields=["content"]),
+            ],
+            fusion=RrfFusion(),
+        )
+        assert [c["type"] for c in _body(route)["score_by"]] == ["dense_vector", "text"]
 
     @pytest.mark.parametrize("top_k", [0, -1, 10001])
     async def test_top_k_bounds(self, index: AsyncIndex, top_k: int) -> None:
@@ -250,9 +274,15 @@ class TestSearchDocuments:
                 score_by=[{"type": "query_string", "query": "rome"}],
             )
 
-    async def test_invalid_clause_dict_rejected(self, index: AsyncIndex) -> None:
-        with pytest.raises(PineconeValueError):
-            await index.documents.search(namespace=NS, top_k=5, score_by=[{"query": "x"}])
+    @respx.mock
+    async def test_clause_dict_is_sent_as_given(self, index: AsyncIndex) -> None:
+        route = respx.post(f"{BASE_URL}/namespaces/{NS}/documents/search").mock(
+            return_value=SEARCH_OK
+        )
+        await index.documents.search(
+            namespace=NS, top_k=5, score_by=[{"type": "bogus", "query": "x"}]
+        )
+        assert _body(route)["score_by"] == [{"type": "bogus", "query": "x"}]
 
 
 class TestFetchDocuments:

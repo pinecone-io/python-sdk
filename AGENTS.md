@@ -100,7 +100,7 @@ For datasets larger than ~1000 vectors, use `upsert_from_dataframe()` or `start_
 
 ### Integrated embedding on a document index
 
-Document indexes support fields with integrated embedding: a `string` field with `embed` (dense) and/or `sparse_embed` (sparse) has Pinecone embed its text on write and the query text on search. Search it with `EmbedQuery` / `SparseEmbedQuery`, which must be the only clause in `score_by`.
+Document indexes support fields with integrated embedding: a `string` field with `embed` (dense) and/or `sparse_embed` (sparse) has Pinecone embed its text on write and the query text on search. Search it with `EmbedQuery` / `SparseEmbedQuery`, which must be the only clause in `score_by` unless the search passes `fusion=`.
 
 ```python
 from pinecone import EmbedQuery, Pinecone, SchemaBuilder
@@ -118,6 +118,19 @@ results = index.documents.search(
 ```
 
 Text is stored (and full-text searchable) by default. `store_text=False` embeds it without storing it: the field can then be searched only with an embed clause, and naming it in `include_fields` fails with a 400.
+
+Hybrid search (keywords plus meaning) fuses the clauses' rankings with `fusion=`:
+
+```python
+from pinecone import EmbedQuery, RrfFusion, TextQuery
+
+results = index.documents.search(
+    namespace="en",
+    top_k=5,
+    score_by=[TextQuery(query="aqueduct", fields=["body"]), EmbedQuery(field="body", query="how did Rome move water")],
+    fusion=RrfFusion(),
+)
+```
 
 ### Legacy integrated indexes
 

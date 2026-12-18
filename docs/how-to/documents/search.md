@@ -220,11 +220,52 @@ response = index.documents.search(
 )
 ```
 
-A `dense_vector`, `sparse_vector`, `embed`, or `sparse_embed` clause must be
-the only clause in `score_by`. To rank by meaning and keep only documents that contain
-certain words, add a text-match filter, as in [Filter the search](#filter-the-search).
-To rank by both meaning and keywords, run one search per clause and merge the results in
-your code.
+A `dense_vector`, `sparse_vector`, `embed`, or `sparse_embed` clause combines with
+another clause only through `fusion=`; without it, the search raises `PineconeValueError`
+before sending. To rank by meaning and keep only documents that contain certain words,
+add a text-match filter instead, as in [Filter the search](#filter-the-search).
+
+To rank by both meaning and keywords, pass `fusion=RrfFusion()`: reciprocal rank fusion
+ranks each clause on its own and merges the rankings. Every clause is its own ranked
+list, so a clause given twice counts twice. A fused match's `score` orders the results
+but is not a similarity.
+
+To weight one clause over another, give each clause an `alias` and set `weight` and
+`window` per alias in `clauses` (see {class}`~pinecone.models.documents.fusion.RrfFusion`).
+Set an alias on every clause or on none, each different. Without `fusion`, a search with
+more than one clause refuses aliases.
+
+```python
+from pinecone import DenseVectorQuery, FusionClause, RrfFusion, TextQuery
+
+response = index.documents.search(
+    namespace="articles-en",
+    top_k=10,
+    score_by=[
+        TextQuery(query="roman aqueduct", fields=["body"], alias="lexical"),
+        DenseVectorQuery(field="body_vector", values=[0.012, -0.087, 0.153], alias="semantic"),
+    ],
+    fusion=RrfFusion(
+        clauses={
+            "lexical": FusionClause(weight=2, window=50),
+            "semantic": FusionClause(weight=1, window=300),
+        },
+    ),
+)
+```
+
+A fused search can raise `FailedPreconditionError` (error code `FAILED_PRECONDITION`) for
+one of two reasons, and only its `message` tells them apart:
+
+- If the message says rank fusion is not enabled, `fusion` is not available where you
+  are searching, and retrying does not help. Remove `fusion` and every clause `alias`,
+  then search with one clause, or with only `text` and `query_string` clauses. There is
+  no single-request form of a hybrid search without fusion: rank by one clause and
+  narrow the results with a text-match filter, as in
+  [Filter the search](#filter-the-search).
+- A Dedicated index that has scaled to zero, or is scaling up from zero, raises the same
+  error for any search. It clears: retry once `pc.indexes.describe()` reports
+  `read_capacity.status.state` as `"Ready"`.
 
 ## Choose what comes back
 

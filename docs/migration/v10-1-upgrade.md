@@ -100,6 +100,7 @@ A dict `score_by` clause with a key its type does not define now raises
 such as `boost` silently did nothing:
 
 ```python
+# 10.x behaviour
 index.documents.search(
     namespace="movies-en",
     top_k=5,
@@ -108,6 +109,9 @@ index.documents.search(
 # PineconeValueError: 'score_by[0]' (type 'text'): Object contains unknown field `boost`.
 # Clauses of type 'text' accept the keys: type, query, fields.
 ```
+
+`11.0.0` sends a dict clause as written instead; see
+{ref}`the 11.0 migration guide <v11-dict-score-by>`.
 
 A bare `str` where a list of names belongs now raises `PineconeTypeError`.
 10.0.0 split `ids`, `include_fields` and `remove_fields` into one entry per

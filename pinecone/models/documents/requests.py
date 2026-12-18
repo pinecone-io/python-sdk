@@ -13,11 +13,12 @@ from __future__ import annotations
 
 from typing import Any, get_args
 
-import msgspec
 from msgspec import Struct
 
+from pinecone._internal.type_checks import type_error_message
 from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError
 from pinecone.models.documents.document import DocumentRecord, UpdateDocumentRecord
+from pinecone.models.documents.fusion import RrfFusion, _recheck
 from pinecone.models.documents.score_by import (
     DenseVectorQuery,
     DocumentScoringMethod,
@@ -41,10 +42,27 @@ _MAX_IDS_PER_REQUEST = 1000
 _MAX_SCORING_METHODS = 100
 _MAX_TOP_K = 10000
 _CLAUSE_TYPES = ", ".join(t.__name__ for t in get_args(DocumentScoringMethod))
+_STANDALONE_CLAUSES = (DenseVectorQuery, SparseVectorQuery, EmbedQuery, SparseEmbedQuery)
+_STANDALONE_TYPES = frozenset(cls.__struct_config__.tag for cls in _STANDALONE_CLAUSES)
+
+
+def _needs_fusion(item: object) -> bool:
+    if isinstance(item, dict):
+        clause_type = item.get("type")
+        return isinstance(clause_type, str) and clause_type in _STANDALONE_TYPES
+    return isinstance(item, _STANDALONE_CLAUSES)
 
 
 def _check_score_by_item(index: int, item: object) -> None:
-    if isinstance(item, (dict, *get_args(DocumentScoringMethod))):
+    if isinstance(item, dict):
+        tag = item.get("type")
+        if tag is not None and not isinstance(tag, str):
+            raise PineconeTypeError(
+                f"'score_by[{index}]': a dict clause's 'type' must be a string, "
+                f"got {type(tag).__name__}."
+            )
+        return
+    if isinstance(item, get_args(DocumentScoringMethod)):
         return
     hint = (
         " SearchQuery belongs to the legacy records API; use TextQuery for full-text search "
@@ -59,52 +77,6 @@ def _check_score_by_item(index: int, item: object) -> None:
     )
 
 
-_CLAUSES_BY_TAG = {
-    clause.__struct_config__.tag: clause for clause in get_args(DocumentScoringMethod)
-}
-# Keys a clause defines only to reject them, or only as a deprecated spelling.
-_UNADVERTISED_KEYS = {"query_string": {"field", "fields"}, "text": {"field"}}
-
-
-def _convert_score_by_item(
-    index: int, item: dict[str, Any]
-) -> DocumentScoringMethod | dict[str, Any]:
-    """Convert a dict clause, naming its position, type and accepted keys on failure.
-
-    A clause whose ``type`` this SDK does not know is returned as given, so a
-    clause type added to the API later reaches the server, which decides.
-    """
-    tag = item.get("type")
-    if tag is not None and not isinstance(tag, str):
-        raise PineconeTypeError(
-            f"'score_by[{index}]': a dict clause's 'type' must be a string, "
-            f"got {type(tag).__name__}."
-        )
-    if tag and tag.strip() and tag not in _CLAUSES_BY_TAG:
-        return item
-    try:
-        clause_struct: DocumentScoringMethod = msgspec.convert(item, type=DocumentScoringMethod)
-    except msgspec.ValidationError as exc:
-        tag = item.get("type")
-        tag = tag if isinstance(tag, str) else ""
-        clause = _CLAUSES_BY_TAG.get(tag)
-        if clause is None:
-            types = ", ".join(repr(name) for name in _CLAUSES_BY_TAG)
-            raise msgspec.ValidationError(
-                f"'score_by[{index}]': {exc}. A dict clause needs a non-blank 'type', "
-                f"such as {types}."
-            ) from exc
-        hidden = _UNADVERTISED_KEYS.get(tag, set())
-        keys = ", ".join(
-            ["type", *(name for name in clause.__struct_fields__ if name not in hidden)]
-        )
-        raise msgspec.ValidationError(
-            f"'score_by[{index}]' (type {tag!r}): {exc}. Clauses of type {tag!r} accept the "
-            f"keys: {keys}."
-        ) from exc
-    return clause_struct
-
-
 _MAX_FETCH_LIMIT = 10000
 _MAX_LIST_LIMIT = 100
 _MAX_PREFIX_LENGTH = 512
@@ -116,13 +88,8 @@ class _NotAnIntegerError(TypeError):
 
 def _require_int(name: str, value: Any) -> None:
     if isinstance(value, bool) or not isinstance(value, int):
-        raise _NotAnIntegerError(
-            f"'{name}' must be an integer, not {type(value).__name__} ({value!r}); "
-            "booleans are not accepted."
-        )
+        raise _NotAnIntegerError(type_error_message(f"'{name}'", "an integer", value))
 
-
-_STANDALONE_CLAUSES = (DenseVectorQuery, SparseVectorQuery, EmbedQuery, SparseEmbedQuery)
 
 _FILTER_EMPTY_ERR = (
     "The 'filter' field must be a non-empty object of filter predicates, "
@@ -182,12 +149,11 @@ class SearchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
     Attributes:
         score_by: How to rank the documents, at least one clause. Each may be a typed
             :data:`~pinecone.models.documents.score_by.DocumentScoringMethod` variant or a
-            plain dict with a ``type`` key. A dict whose ``type`` this SDK does not
-            know is sent as given, and the server decides whether it is valid. Several
-            ``text`` and ``query_string`` clauses can be combined to score on more than
-            one signal at once; a ``dense_vector``, ``sparse_vector``, ``embed`` or
-            ``sparse_embed`` clause has to stand alone, and combining one with anything
-            else is rejected here.
+            plain dict with a ``type`` key, which is sent as given. Several ``text`` and
+            ``query_string`` clauses can be combined without ``fusion``, and their scores
+            sum; combining a ``dense_vector``, ``sparse_vector``, ``embed`` or
+            ``sparse_embed`` clause with any other clause needs ``fusion``, and is
+            rejected here without it.
         top_k: How many documents to return.
         include_fields: Which of your fields to return on each match. Omitting it, and
             passing ``[]``, both mean the same thing: only ``_id`` and ``_score`` come
@@ -207,20 +173,26 @@ class SearchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
             takes the comparison, set and logical operators and rejects a text-match
             operator with a ``400``. Data fields and metadata fields combine under
             ``$and``.
+        fusion: How to merge the rankings of several ``score_by`` clauses into one, as a
+            :class:`~pinecone.models.documents.fusion.RrfFusion` or a plain dict with
+            ``"type": "rrf"``, which is sent as given. ``None`` leaves it off the request.
 
     Raises:
         PineconeTypeError: If a ``score_by`` item is neither a dict nor a clause type,
-            or is a dict whose ``type`` is not a string.
+            a dict clause's ``type`` is not a string, ``fusion`` is neither a dict nor an
+            ``RrfFusion``, or an ``RrfFusion`` or one of its ``FusionClause`` values holds
+            a value of the wrong type, such as one assigned after construction.
         TypeError: If ``top_k`` is not an integer (a bool is not accepted).
         PineconeValueError: If ``score_by`` is empty or holds more clauses than one request
-            accepts, if a vector clause is combined with another clause, or if ``top_k``
-            is outside its accepted range.
+            accepts, if a vector or embed clause is combined with another clause without
+            ``fusion``, or if ``top_k`` is outside its accepted range.
     """
 
     score_by: list[DocumentScoringMethod | dict[str, Any]]
     top_k: int
     include_fields: list[str] | None = None
     filter: dict[str, Any] | None = None
+    fusion: RrfFusion | dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         if not self.score_by:
@@ -232,19 +204,24 @@ class SearchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
             )
         for position, item in enumerate(self.score_by):
             _check_score_by_item(position, item)
-        normalized: list[DocumentScoringMethod | dict[str, Any]] = [
-            item if not isinstance(item, dict) else _convert_score_by_item(position, item)
-            for position, item in enumerate(self.score_by)
-        ]
-        if len(normalized) > 1 and any(
-            isinstance(item, _STANDALONE_CLAUSES) for item in normalized
+        if self.fusion is not None and not isinstance(self.fusion, (dict, RrfFusion)):
+            raise PineconeTypeError(
+                type_error_message("'fusion'", "a dict or an RrfFusion", self.fusion)
+                + " Write fusion=RrfFusion(...) or fusion={'type': 'rrf', ...}."
+            )
+        if isinstance(self.fusion, RrfFusion):
+            _recheck(self.fusion)
+        if (
+            self.fusion is None
+            and len(self.score_by) > 1
+            and any(_needs_fusion(item) for item in self.score_by)
         ):
             raise PineconeValueError(
                 "'score_by' clauses of type 'text' and 'query_string' may be combined, "
                 "but 'dense_vector', 'sparse_vector', 'embed', and 'sparse_embed' "
-                "clauses must appear alone in 'score_by'"
+                "clauses must appear alone in 'score_by' unless the search passes "
+                "'fusion'. Pass fusion=RrfFusion() to merge the clauses' rankings."
             )
-        self.score_by = normalized
         _require_int("top_k", self.top_k)
         if not 1 <= self.top_k <= _MAX_TOP_K:
             raise PineconeValueError(

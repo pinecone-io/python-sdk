@@ -1,4 +1,4 @@
-"""A dict ``score_by`` clause with a key its type does not define is rejected, never dropped."""
+"""A dict ``score_by`` clause with a key its type does not define is sent, never dropped."""
 
 from __future__ import annotations
 
@@ -7,18 +7,22 @@ from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 import httpx
-import msgspec
 import pytest
 import respx
 
 from pinecone._internal.documents_helpers import _build_search_documents_body
 from pinecone.async_client.async_index import AsyncIndex
-from pinecone.errors.exceptions import PineconeValueError
+from pinecone.errors.exceptions import ApiError
 from pinecone.index import Index
 from pinecone.models.documents.requests import SearchDocumentsRequest
 
 INDEX_HOST = "score-by-index-abc123.svc.us-east-1-aws.pinecone.io"
 SEARCH_URL = f"https://{INDEX_HOST}/namespaces/ns1/documents/search"
+SEARCH_OK = {"matches": [], "namespace": "ns1", "usage": {"read_units": 1}}
+UNKNOWN_KEY_MESSAGE = (
+    "'feilds' is not a key of a 'score_by' clause. Its keys are 'type', 'field' or 'fields', "
+    "'query', 'values', 'sparse_values', 'parameters' and 'alias'."
+)
 
 CLAUSES: dict[str, dict[str, Any]] = {
     "text": {"query": "dark matter", "fields": ["abstract"]},
@@ -52,59 +56,74 @@ async def async_index() -> AsyncIterator[AsyncIndex]:
 
 class TestUnknownKeyOnDictClause:
     @kinds
-    def test_request_model_rejects_the_key_by_name(self, kind: str) -> None:
-        with pytest.raises(msgspec.ValidationError, match="unknown field `boost`"):
-            SearchDocumentsRequest(score_by=[_clause(kind, boost=2)], top_k=3)
+    def test_request_model_keeps_the_key(self, kind: str) -> None:
+        clause = _clause(kind, boost=2)
+        assert SearchDocumentsRequest(score_by=[clause], top_k=3).score_by == [clause]
 
     @kinds
-    def test_body_builder_raises_pinecone_value_error(self, kind: str) -> None:
-        with pytest.raises(PineconeValueError, match="unknown field `boost`"):
-            _build_search_documents_body(
-                score_by=[_clause(kind, boost=2)], top_k=3, include_fields=None, filter=None
-            )
-
-    @kinds
-    def test_known_keys_alone_still_build(self, kind: str) -> None:
+    def test_body_builder_sends_the_key(self, kind: str) -> None:
         body = _build_search_documents_body(
-            score_by=[_clause(kind)], top_k=3, include_fields=None, filter=None
+            score_by=[_clause(kind, boost=2)], top_k=3, include_fields=None, filter=None
         )
-        assert body["score_by"][0]["type"] == kind
+        assert body["score_by"] == [_clause(kind, boost=2)]
 
-    def test_unknown_key_among_combined_text_clauses_is_rejected(self) -> None:
-        with pytest.raises(PineconeValueError, match="unknown field `weight`"):
-            _build_search_documents_body(
-                score_by=[_clause("text"), _clause("query_string", weight=3)],
+    def test_unknown_key_among_combined_text_clauses_is_sent(self) -> None:
+        body = _build_search_documents_body(
+            score_by=[_clause("text"), _clause("query_string", weight=3)],
+            top_k=3,
+            include_fields=None,
+            filter=None,
+        )
+        assert body["score_by"][1] == _clause("query_string", weight=3)
+
+    @kinds
+    @respx.mock
+    def test_sync_search_sends_the_key(self, index: Index, kind: str) -> None:
+        route = respx.post(SEARCH_URL).mock(return_value=httpx.Response(200, json=SEARCH_OK))
+        index.documents.search(namespace="ns1", top_k=3, score_by=[_clause(kind, boost=2)])
+        assert json.loads(route.calls.last.request.content)["score_by"] == [_clause(kind, boost=2)]
+
+    @kinds
+    @respx.mock
+    async def test_async_search_sends_the_key(self, async_index: AsyncIndex, kind: str) -> None:
+        route = respx.post(SEARCH_URL).mock(return_value=httpx.Response(200, json=SEARCH_OK))
+        await async_index.documents.search(
+            namespace="ns1", top_k=3, score_by=[_clause(kind, boost=2)]
+        )
+        assert json.loads(route.calls.last.request.content)["score_by"] == [_clause(kind, boost=2)]
+
+    @respx.mock
+    def test_server_400_for_a_misspelled_key_surfaces_intact(self, index: Index) -> None:
+        respx.post(SEARCH_URL).mock(
+            return_value=httpx.Response(400, json={"code": 3, "message": UNKNOWN_KEY_MESSAGE})
+        )
+        with pytest.raises(ApiError) as excinfo:
+            index.documents.search(
+                namespace="ns1",
                 top_k=3,
-                include_fields=None,
-                filter=None,
+                score_by=[{"type": "text", "feilds": ["abstract"], "query": "dark matter"}],
             )
+        assert excinfo.value.status_code == 400
+        assert UNKNOWN_KEY_MESSAGE in str(excinfo.value)
 
-    @kinds
     @respx.mock
-    def test_sync_search_raises_before_any_request(self, index: Index, kind: str) -> None:
-        route = respx.post(SEARCH_URL).mock(return_value=httpx.Response(200, json={}))
-        with pytest.raises(PineconeValueError, match="unknown field `boost`"):
-            index.documents.search(namespace="ns1", top_k=3, score_by=[_clause(kind, boost=2)])
-        assert not route.called
-
-    @kinds
-    @respx.mock
-    async def test_async_search_raises_before_any_request(
-        self, async_index: AsyncIndex, kind: str
+    async def test_async_server_400_for_a_misspelled_key_surfaces_intact(
+        self, async_index: AsyncIndex
     ) -> None:
-        route = respx.post(SEARCH_URL).mock(return_value=httpx.Response(200, json={}))
-        with pytest.raises(PineconeValueError, match="unknown field `boost`"):
+        respx.post(SEARCH_URL).mock(
+            return_value=httpx.Response(400, json={"code": 3, "message": UNKNOWN_KEY_MESSAGE})
+        )
+        with pytest.raises(ApiError) as excinfo:
             await async_index.documents.search(
-                namespace="ns1", top_k=3, score_by=[_clause(kind, boost=2)]
+                namespace="ns1",
+                top_k=3,
+                score_by=[{"type": "text", "feilds": ["abstract"], "query": "dark matter"}],
             )
-        assert not route.called
+        assert excinfo.value.status_code == 400
+        assert UNKNOWN_KEY_MESSAGE in str(excinfo.value)
 
     @respx.mock
     def test_valid_clause_is_sent_unchanged(self, index: Index) -> None:
-        route = respx.post(SEARCH_URL).mock(
-            return_value=httpx.Response(
-                200, json={"matches": [], "namespace": "ns1", "usage": {"read_units": 1}}
-            )
-        )
+        route = respx.post(SEARCH_URL).mock(return_value=httpx.Response(200, json=SEARCH_OK))
         index.documents.search(namespace="ns1", top_k=3, score_by=[_clause("text")])
         assert json.loads(route.calls.last.request.content)["score_by"] == [_clause("text")]

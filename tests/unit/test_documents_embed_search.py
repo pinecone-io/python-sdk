@@ -14,6 +14,7 @@ import respx
 from pinecone.async_client.async_index import AsyncIndex
 from pinecone.errors.exceptions import ApiError, PineconeValueError
 from pinecone.index import Index
+from pinecone.models.documents.fusion import RrfFusion
 from pinecone.models.documents.requests import SearchDocumentsRequest
 from pinecone.models.documents.responses import DocumentSearchUsage, SearchDocumentsResponse
 from pinecone.models.documents.score_by import (
@@ -98,15 +99,13 @@ class TestClauses:
         ],
         ids=["values", "sparse_values", "typo"],
     )
-    def test_dict_clause_with_an_unknown_key_rejected(
+    def test_dict_clause_with_an_unknown_key_kept_as_given(
         self, kind: str, extra: dict[str, Any]
     ) -> None:
-        """An unknown key, a vector included, fails rather than being dropped."""
-        (key,) = extra
-        with pytest.raises(msgspec.ValidationError, match=f"unknown field `{key}`"):
-            SearchDocumentsRequest(
-                score_by=[{"type": kind, "field": "body", "query": "fox", **extra}], top_k=4
-            )
+        """An unknown key, a vector included, is sent for the server to judge."""
+        clause = {"type": kind, "field": "body", "query": "fox", **extra}
+        request = SearchDocumentsRequest(score_by=[clause], top_k=4)
+        assert request.score_by == [clause]
 
     @pytest.mark.parametrize("cls", [EmbedQuery, SparseEmbedQuery])
     @pytest.mark.parametrize("kwarg", ["values", "sparse_values"])
@@ -142,11 +141,36 @@ class TestClauses:
         ],
         ids=["text", "query_string", "dense_vector"],
     )
-    def test_must_stand_alone(self, clause: Any, other: DocumentScoringMethod) -> None:
+    def test_must_stand_alone_without_fusion(
+        self, clause: Any, other: DocumentScoringMethod
+    ) -> None:
         with pytest.raises(ValueError, match="'embed', and 'sparse_embed' clauses must appear"):
             SearchDocumentsRequest(score_by=[clause, other], top_k=5)
         with pytest.raises(ValueError, match="must appear alone"):
             SearchDocumentsRequest(score_by=[other, clause], top_k=5)
+
+    @pytest.mark.parametrize(
+        "clause",
+        [
+            EmbedQuery(field="body", query="fox"),
+            SparseEmbedQuery(field="body", query="fox"),
+            {"type": "embed", "field": "body", "query": "fox"},
+        ],
+        ids=["embed", "sparse_embed", "embed dict"],
+    )
+    @pytest.mark.parametrize(
+        "other",
+        [
+            TextQuery(query="fox", fields=["body"]),
+            QueryStringQuery(query="body:fox"),
+            DenseVectorQuery(field="v", values=[0.1]),
+        ],
+        ids=["text", "query_string", "dense_vector"],
+    )
+    def test_combines_with_fusion(self, clause: Any, other: DocumentScoringMethod) -> None:
+        for score_by in ([clause, other], [other, clause]):
+            request = SearchDocumentsRequest(score_by=score_by, top_k=5, fusion=RrfFusion())
+            assert len(msgspec.to_builtins(request)["score_by"]) == 2
 
 
 class TestSearchParameters:
@@ -199,18 +223,13 @@ class TestSearchParameters:
             SparseEmbedQuery(  # type: ignore[call-arg]
                 field="body", query="fox", parameters={"task_type": "retrieval_query"}
             )
-        with pytest.raises(msgspec.ValidationError, match="unknown field `parameters`"):
-            SearchDocumentsRequest(
-                score_by=[
-                    {
-                        "type": "sparse_embed",
-                        "field": "body",
-                        "query": "fox",
-                        "parameters": {"task_type": "retrieval_query"},
-                    }
-                ],
-                top_k=4,
-            )
+        clause = {
+            "type": "sparse_embed",
+            "field": "body",
+            "query": "fox",
+            "parameters": {"task_type": "retrieval_query"},
+        }
+        assert SearchDocumentsRequest(score_by=[clause], top_k=4).score_by == [clause]
 
 
 class TestUsage:
@@ -309,21 +328,22 @@ class TestSyncSearch:
         assert result.usage is not None and result.usage.embed_total_tokens is None
 
     @respx.mock
-    def test_vector_on_a_dict_clause_rejected_before_the_request(self, index: Index) -> None:
+    def test_vector_on_a_dict_clause_is_sent_as_given(self, index: Index) -> None:
+        route = respx.post(SEARCH_URL).mock(
+            return_value=httpx.Response(200, json=EMBED_SEARCH_RESPONSE)
+        )
+        clause = {"type": "embed", "field": "body", "query": "fox", "values": [0.1]}
+
+        index.documents.search(namespace=NS, top_k=4, score_by=[clause])
+
+        assert _body(route)["score_by"] == [clause]
+
+    @respx.mock
+    def test_combined_clause_rejected_before_the_request(self, index: Index) -> None:
         route = respx.post(SEARCH_URL).mock(
             return_value=httpx.Response(200, json=EMBED_SEARCH_RESPONSE)
         )
 
-        with pytest.raises(PineconeValueError, match="unknown field `values`"):
-            index.documents.search(
-                namespace=NS,
-                top_k=4,
-                score_by=[{"type": "embed", "field": "body", "query": "fox", "values": [0.1]}],
-            )
-
-        assert not route.called
-
-    def test_combined_clause_rejected_before_the_request(self, index: Index) -> None:
         with pytest.raises(PineconeValueError, match="must appear alone"):
             index.documents.search(
                 namespace=NS,
@@ -333,6 +353,8 @@ class TestSyncSearch:
                     TextQuery(query="fox", fields=["body"]),
                 ],
             )
+
+        assert not route.called
 
     @respx.mock
     def test_unstored_include_fields_400_surfaced_intact(self, index: Index) -> None:
@@ -395,9 +417,14 @@ class TestAsyncSearch:
 
         assert _body(route) == {"score_by": [clause], "top_k": 3}
 
+    @respx.mock
     async def test_combined_clause_rejected_before_the_request(
         self, async_index: AsyncIndex
     ) -> None:
+        route = respx.post(SEARCH_URL).mock(
+            return_value=httpx.Response(200, json=EMBED_SEARCH_RESPONSE)
+        )
+
         with pytest.raises(PineconeValueError, match="must appear alone"):
             await async_index.documents.search(
                 namespace=NS,
@@ -407,3 +434,5 @@ class TestAsyncSearch:
                     {"type": "embed", "field": "body", "query": "fox"},
                 ],
             )
+
+        assert not route.called
