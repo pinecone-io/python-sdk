@@ -39,6 +39,7 @@ from pinecone.client.documents import Documents
 from pinecone.index import Index
 from pinecone.models.documents.document import DocumentRecord, UpdateDocumentRecord
 from pinecone.models.documents.score_by import (
+    EmbedQuery,
     QueryStringQuery,
     TextQuery,
 )
@@ -149,7 +150,7 @@ _ERROR_CASES: list[tuple[str, dict[str, Any]]] = [
             "namespace": NS,
             "top_k": 5,
             "score_by": [
-                {"type": "embed", "field": "body", "query": "r"},
+                EmbedQuery(field="body", query="r"),
                 QueryStringQuery(query="r"),
             ],
         },

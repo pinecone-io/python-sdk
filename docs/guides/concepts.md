@@ -241,7 +241,8 @@ with pc.index(name="support-articles") as index:
 ```
 
 - **An `embed` or `sparse_embed` clause needs `fusion=` to combine with another
-  clause**; without it the search raises `PineconeValueError` before sending.
+  clause**. Without it, an `EmbedQuery` or `SparseEmbedQuery` raises
+  `PineconeValueError` before sending; a dict clause is sent, and the server rejects it.
 - **Every document carries the text of an `embed` field**, as a string. A field with
   only `sparse_embed` may be left out. An index that embeds a field takes at most 96
   documents per upsert or update request; `index.documents.batch_upsert`'s default

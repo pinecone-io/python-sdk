@@ -64,6 +64,12 @@ def index() -> Iterator[Index]:
     client.close()
 
 
+SERVER_MESSAGE = (
+    "score_by[0]: a 'dense_vector' clause cannot be combined with other clauses. "
+    "Send such a clause as the only entry in 'score_by'."
+)
+
+
 def _body(route: respx.Route) -> dict[str, Any]:
     return dict(json.loads(route.calls.last.request.content))
 
@@ -245,6 +251,21 @@ class TestSearchDocuments:
                 ],
             )
         assert not route.called
+
+    @respx.mock
+    def test_dict_vector_clause_combined_with_another_is_sent_as_written(
+        self, index: Index
+    ) -> None:
+        clauses: list[dict[str, Any]] = [
+            {"type": "dense_vector", "field": "embedding", "values": [0.1]},
+            {"type": "text", "fields": ["content"], "query": "rome"},
+        ]
+        route = respx.post(f"{BASE_URL}/namespaces/{NS}/documents/search").mock(
+            return_value=httpx.Response(400, json={"code": 3, "message": SERVER_MESSAGE})
+        )
+        with pytest.raises(ApiError, match="only entry"):
+            index.documents.search(namespace=NS, top_k=5, score_by=clauses)
+        assert _body(route) == {"score_by": clauses, "top_k": 5}
 
     @respx.mock
     def test_vector_clause_combined_with_another_is_sent_with_fusion(self, index: Index) -> None:

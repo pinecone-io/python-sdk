@@ -128,9 +128,8 @@ class TestClauses:
         [
             EmbedQuery(field="body", query="fox"),
             SparseEmbedQuery(field="body", query="fox"),
-            {"type": "embed", "field": "body", "query": "fox"},
         ],
-        ids=["embed", "sparse_embed", "embed dict"],
+        ids=["embed", "sparse_embed"],
     )
     @pytest.mark.parametrize(
         "other",
@@ -141,13 +140,27 @@ class TestClauses:
         ],
         ids=["text", "query_string", "dense_vector"],
     )
-    def test_must_stand_alone_without_fusion(
+    def test_typed_must_stand_alone_without_fusion(
         self, clause: Any, other: DocumentScoringMethod
     ) -> None:
         with pytest.raises(ValueError, match="'embed', and 'sparse_embed' clauses must appear"):
             SearchDocumentsRequest(score_by=[clause, other], top_k=5)
         with pytest.raises(ValueError, match="must appear alone"):
             SearchDocumentsRequest(score_by=[other, clause], top_k=5)
+
+    @pytest.mark.parametrize(
+        "other",
+        [
+            TextQuery(query="fox", fields=["body"]),
+            {"type": "dense_vector", "field": "v", "values": [0.1]},
+        ],
+        ids=["typed text", "dense_vector dict"],
+    )
+    def test_dict_is_sent_without_fusion(self, other: Any) -> None:
+        clause = {"type": "embed", "field": "body", "query": "fox"}
+        for score_by in ([clause, other], [other, clause]):
+            request = SearchDocumentsRequest(score_by=score_by, top_k=5)
+            assert msgspec.to_builtins(request)["score_by"] == msgspec.to_builtins(score_by)
 
     @pytest.mark.parametrize(
         "clause",
@@ -431,7 +444,7 @@ class TestAsyncSearch:
                 top_k=2,
                 score_by=[
                     QueryStringQuery(query="body:fox"),
-                    {"type": "embed", "field": "body", "query": "fox"},
+                    EmbedQuery(field="body", query="fox"),
                 ],
             )
 

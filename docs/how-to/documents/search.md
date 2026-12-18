@@ -221,9 +221,10 @@ response = index.documents.search(
 ```
 
 A `dense_vector`, `sparse_vector`, `embed`, or `sparse_embed` clause combines with
-another clause only through `fusion=`; without it, the search raises `PineconeValueError`
-before sending. To rank by meaning and keep only documents that contain certain words,
-add a text-match filter instead, as in [Filter the search](#filter-the-search).
+another clause only through `fusion=`. Without it, a typed clause raises
+`PineconeValueError` before sending, and a dict clause is sent and rejected by the server
+with an `ApiError` (`INVALID_ARGUMENT`). To rank by meaning and keep only documents that
+contain certain words, add a text-match filter instead, as in [Filter the search](#filter-the-search).
 
 To rank by both meaning and keywords, pass `fusion=RrfFusion()`: reciprocal rank fusion
 ranks each clause on its own and merges the rankings. Every clause is its own ranked

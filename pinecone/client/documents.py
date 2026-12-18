@@ -510,10 +510,10 @@ class Documents:
             :exc:`PineconeValueError`: If ``namespace`` is empty, ``score_by``
                 is empty or has more clauses than one request accepts, or
                 ``top_k`` is outside its accepted range. Also raised if a
-                ``dense_vector``, ``sparse_vector``, ``embed`` or
-                ``sparse_embed`` clause is combined with another clause
-                without ``fusion``; the message suggests
-                ``fusion=RrfFusion()``.
+                typed ``DenseVectorQuery``, ``SparseVectorQuery``,
+                ``EmbedQuery`` or ``SparseEmbedQuery`` is combined with another
+                clause without ``fusion``. A dict clause is sent as written,
+                and the server rejects that case with ``INVALID_ARGUMENT``.
                 Also raised if ``timeout`` is zero, negative or NaN.
                 Also raised if the request holds NaN or infinity, or a dict or list
                 that contains itself or nests too deeply to encode; nothing is
@@ -536,8 +536,10 @@ class Documents:
             :exc:`~pinecone.errors.exceptions.ApiError`: With error code
                 ``INVALID_ARGUMENT`` when the server rejects the search, such as
                 a ``fusion`` key that matches no clause's ``alias``, an
-                ``alias`` on several clauses without ``fusion``, or a
-                misspelled key in a dict clause. The message names the problem.
+                ``alias`` on several clauses without ``fusion``, a dict vector
+                or embed clause combined with another clause without
+                ``fusion``, or a misspelled key in a dict clause. The message
+                names the problem.
             :exc:`~pinecone.errors.exceptions.FailedPreconditionError`: With
                 error code ``FAILED_PRECONDITION``, for one of two reasons that
                 only its ``message`` tells apart. If the message says rank

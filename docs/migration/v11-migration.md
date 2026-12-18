@@ -864,8 +864,9 @@ except ApiError as e:
 ```
 
 A `dense_vector`, `sparse_vector`, `embed` or `sparse_embed` clause combined with
-another clause without `fusion=` still raises `PineconeValueError` before sending, in
-typed and dict clauses alike.
+another clause without `fusion=` raises `PineconeValueError` before sending when the
+clause is a typed object. A dict clause is sent as written, and the server rejects it with
+an `ApiError` (`INVALID_ARGUMENT`).
 
 (v11-create-for-model-embed)=
 ### `create_for_model` sends every `embed` key

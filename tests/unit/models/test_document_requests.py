@@ -8,7 +8,7 @@ import msgspec
 import orjson
 import pytest
 
-from pinecone.errors.exceptions import PineconeTypeError
+from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError
 from pinecone.models.documents.document import DocumentRecord, UpdateDocumentRecord
 from pinecone.models.documents.requests import (
     DeleteDocumentsRequest,
@@ -18,7 +18,11 @@ from pinecone.models.documents.requests import (
     UpdateDocumentsRequest,
     UpsertDocumentsRequest,
 )
-from pinecone.models.documents.score_by import DocumentScoringMethod, TextQuery
+from pinecone.models.documents.score_by import (
+    DenseVectorQuery,
+    DocumentScoringMethod,
+    TextQuery,
+)
 
 
 def test_upsert_request_wire_shape() -> None:
@@ -92,13 +96,27 @@ def test_search_request_rejects_more_than_100_scoring_methods() -> None:
         SearchDocumentsRequest(score_by=clauses, top_k=5)
 
 
-def test_search_request_rejects_vector_clause_combined_with_others() -> None:
+def test_search_request_rejects_typed_vector_clause_combined_with_others() -> None:
     clauses: list[DocumentScoringMethod | dict[str, Any]] = [
-        {"type": "dense_vector", "field": "emb", "values": [0.1]},
+        DenseVectorQuery(field="emb", values=[0.1]),
         {"type": "text", "fields": ["f"], "query": "q"},
     ]
-    with pytest.raises(ValueError, match=r"must appear alone in.*score_by.*fusion=RrfFusion\(\)"):
+    with pytest.raises(PineconeValueError, match=r"must appear alone in 'score_by'") as excinfo:
         SearchDocumentsRequest(score_by=clauses, top_k=5)
+    assert "RrfFusion" not in str(excinfo.value)
+
+
+@pytest.mark.parametrize("clause_type", ["dense_vector", "sparse_vector", "embed", "sparse_embed"])
+def test_search_request_sends_dict_vector_clause_combined_with_others(clause_type: str) -> None:
+    clauses: list[DocumentScoringMethod | dict[str, Any]] = [
+        {"type": clause_type, "field": "emb", "values": [0.1]},
+        TextQuery(fields=["f"], query="q"),
+    ]
+    request = SearchDocumentsRequest(score_by=clauses, top_k=5)
+    assert orjson.loads(msgspec.json.encode(request))["score_by"] == [
+        {"type": clause_type, "field": "emb", "values": [0.1]},
+        {"type": "text", "fields": ["f"], "query": "q"},
+    ]
 
 
 def test_search_request_refuses_a_dict_clause_whose_type_is_not_a_string() -> None:

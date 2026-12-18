@@ -43,14 +43,6 @@ _MAX_SCORING_METHODS = 100
 _MAX_TOP_K = 10000
 _CLAUSE_TYPES = ", ".join(t.__name__ for t in get_args(DocumentScoringMethod))
 _STANDALONE_CLAUSES = (DenseVectorQuery, SparseVectorQuery, EmbedQuery, SparseEmbedQuery)
-_STANDALONE_TYPES = frozenset(cls.__struct_config__.tag for cls in _STANDALONE_CLAUSES)
-
-
-def _needs_fusion(item: object) -> bool:
-    if isinstance(item, dict):
-        clause_type = item.get("type")
-        return isinstance(clause_type, str) and clause_type in _STANDALONE_TYPES
-    return isinstance(item, _STANDALONE_CLAUSES)
 
 
 def _check_score_by_item(index: int, item: object) -> None:
@@ -152,8 +144,9 @@ class SearchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
             plain dict with a ``type`` key, which is sent as given. Several ``text`` and
             ``query_string`` clauses can be combined without ``fusion``, and their scores
             sum; combining a ``dense_vector``, ``sparse_vector``, ``embed`` or
-            ``sparse_embed`` clause with any other clause needs ``fusion``, and is
-            rejected here without it.
+            ``sparse_embed`` clause with any other clause needs ``fusion``. Without it,
+            such a typed clause is rejected here, and a dict one is left for the server
+            to reject.
         top_k: How many documents to return.
         include_fields: Which of your fields to return on each match. Omitting it, and
             passing ``[]``, both mean the same thing: only ``_id`` and ``_score`` come
@@ -184,8 +177,8 @@ class SearchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
             a value of the wrong type, such as one assigned after construction.
         TypeError: If ``top_k`` is not an integer (a bool is not accepted).
         PineconeValueError: If ``score_by`` is empty or holds more clauses than one request
-            accepts, if a vector or embed clause is combined with another clause without
-            ``fusion``, or if ``top_k`` is outside its accepted range.
+            accepts, if a typed vector or embed clause is combined with another clause
+            without ``fusion``, or if ``top_k`` is outside its accepted range.
     """
 
     score_by: list[DocumentScoringMethod | dict[str, Any]]
@@ -214,13 +207,13 @@ class SearchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
         if (
             self.fusion is None
             and len(self.score_by) > 1
-            and any(_needs_fusion(item) for item in self.score_by)
+            and any(isinstance(item, _STANDALONE_CLAUSES) for item in self.score_by)
         ):
             raise PineconeValueError(
                 "'score_by' clauses of type 'text' and 'query_string' may be combined, "
                 "but 'dense_vector', 'sparse_vector', 'embed', and 'sparse_embed' "
                 "clauses must appear alone in 'score_by' unless the search passes "
-                "'fusion'. Pass fusion=RrfFusion() to merge the clauses' rankings."
+                "'fusion'."
             )
         _require_int("top_k", self.top_k)
         if not 1 <= self.top_k <= _MAX_TOP_K:
