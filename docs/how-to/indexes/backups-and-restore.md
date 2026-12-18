@@ -6,7 +6,7 @@ protect against data loss, create copies of an index, or restore a previous stat
 Pod-based indexes cannot be backed up. Their snapshot mechanism is a collection, which has
 a different API.
 
-Restoring a collection needs an API version before `2026-07`, and this SDK
+Restoring a collection needs a 9.x release of this SDK (`pinecone<10`); this release
 cannot do it. See [collections](../collections.md#create-an-index-from-a-collection).
 
 ## Create a backup

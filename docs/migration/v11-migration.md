@@ -15,6 +15,9 @@ server. Stay on `10.x` if you need `2026-07`.
 Most code runs unchanged: `11.0.0` removes no public name or parameter.
 [Code that breaks](#v11-what-breaks) lists the patterns that need a change.
 
+This guide describes `11.0.0`. [Upgrading from 11.0 to 11.1](v11-1-upgrade.md)
+lists every behavior change since `11.0.0`.
+
 The snippets run in order against one client, on these indexes:
 
 - `support-tickets` is a document index on dedicated read capacity that
@@ -538,6 +541,9 @@ the `str()` of a `VectorType` member as a `list_models` filter, such as
 `"VectorType.DENSE"`, with the message
 `vector_type got 'VectorType.DENSE', the str() of a VectorType member. Pass
 VectorType.DENSE or its value 'dense'.`
+
+`11.1.0` sends a dict `score_by` clause with no `type`, or a blank one, as
+written; see {ref}`the 11.1 upgrade page <v11-1-dict-score-by>`.
 
 ```python
 from pinecone import ApiError
@@ -1102,7 +1108,9 @@ class, `status_code`, and the server's error code instead.
   keys it accepts. For an `embed` clause with a `params` key, `11.0.0` says
   ``'score_by[0]' (type 'embed'): Object contains unknown field `params`. Clauses of
   type 'embed' accept the keys: type, query, field, fields, parameters.`` where
-  `10.x` said only ``Object contains unknown field `params` ``.
+  `10.x` said only ``Object contains unknown field `params` ``. `11.1.0` sends
+  such a clause, and the server's error names the key; see
+  {ref}`the 11.1 upgrade page <v11-1-dict-score-by>`.
 - A body nested too deep says `Request body cannot be JSON-encoded: it nests dicts
   and lists more than 254 levels deep.` `10.x` said `Request body cannot be
   JSON-encoded: Recursion limit reached`.

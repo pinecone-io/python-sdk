@@ -484,11 +484,12 @@ class AsyncDocuments:
                 :class:`~pinecone.models.documents.fusion.RrfFusion` or a dict
                 such as ``{"type": "rrf"}`` (sent as given). Needed to combine a
                 vector or embed clause with another clause, as in a hybrid
-                search. To weight one clause over another, give it an ``alias``
-                and key :attr:`RrfFusion.clauses
-                <pinecone.models.documents.fusion.RrfFusion.clauses>` by it. A
-                fused match's ``score`` orders the results but is not a
-                similarity.
+                search. To weight one clause over another, give every clause an
+                ``alias``, each different, and set a
+                :class:`~pinecone.models.documents.fusion.FusionClause` for each
+                alias in :attr:`RrfFusion.clauses
+                <pinecone.models.documents.fusion.RrfFusion.clauses>`. A fused
+                match's ``score`` orders the results but is not a similarity.
             timeout (float | None): Per-request timeout in seconds. Overrides
                 the client-level default for this call only. Must be greater
                 than zero.

@@ -129,3 +129,22 @@ def test_the_11_0_handler_misses_the_server_refusal(stubs: respx.MockRouter) -> 
     with pytest.raises(pinecone.ApiError) as excinfo:
         exec(compile(earlier, str(GUIDE), "exec"), namespace)  # noqa: S102
     assert excinfo.value.status_code == 400
+
+
+@pytest.mark.parametrize(
+    "clause",
+    [
+        {"type": "text", "fields": ["title"]},
+        {"type": "text", "query": 123, "fields": ["title"]},
+        {"type": "dense_vector", "field": "embedding", "values": []},
+        {"type": "text", "query": "trail", "field": "title", "fields": ["title"]},
+    ],
+    ids=["missing-key", "wrong-type", "empty-values", "field-and-fields"],
+)
+def test_a_malformed_dict_clause_is_sent_as_the_page_says(
+    stubs: respx.MockRouter, clause: dict[str, Any]
+) -> None:
+    namespace: dict[str, Any] = {}
+    _run_block(BLOCKS[0], namespace)
+    namespace["index"].documents.search(namespace="products", top_k=5, score_by=[clause])
+    assert _searches(stubs) == [[clause]]

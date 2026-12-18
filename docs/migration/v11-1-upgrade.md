@@ -42,6 +42,10 @@ around `documents.search` no longer catches these cases:
   clause, is ignored by the API rather than rejected.
 - A clause with no `type`, or a blank one, is sent, and the server decides
   whether to accept it.
+- A clause missing a required key such as `query`, holding a value of the
+  wrong type, with an empty `values` list, or setting both `field` and `fields`
+  on a `text` clause is sent, and the server rejects it with an `ApiError`
+  (`INVALID_ARGUMENT`).
 - The older spellings, `field` on a `text` clause and a one-element `fields` on
   a `dense_vector`, `sparse_vector`, `embed` or `sparse_embed` clause, are sent
   as written and accepted. `11.0.0` rewrote them to the current spelling, and

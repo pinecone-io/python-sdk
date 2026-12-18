@@ -30,8 +30,8 @@ class Collections:
     :class:`~pinecone.client.backups.Backups` is the one for serverless and BYOC
     indexes. The difference that decides which you want is restore: a backup can be
     restored into a new index with
-    :meth:`~pinecone.Pinecone.create_index_from_backup`, and this SDK cannot restore a
-    collection: only API versions before ``2026-07`` create an index from one.
+    :meth:`~pinecone.Pinecone.create_index_from_backup`. This SDK cannot restore a
+    collection: only a 9.x release (``pinecone<10``) creates an index from one.
 
     Examples:
         >>> for col in pc.collections.list():
@@ -100,8 +100,8 @@ class Collections:
             'Ready'
 
         .. note::
-           This SDK cannot create an index from a collection; only API versions
-           before ``2026-07`` can.
+           This SDK cannot create an index from a collection; only a 9.x release
+           (``pinecone<10``) can.
            :meth:`Indexes.create() <pinecone.client.indexes.Indexes.create>` rejects
            ``source_collection``
            with a :exc:`PineconeTypeError` in both spellings: as a top-level keyword

@@ -8,6 +8,8 @@ Upgrading from 9.x? `create` and `configure` moved from `spec=`/`dimension=` to 
 
 Upgrading from 10.x? See the [v11 migration guide](https://sdk.pinecone.io/python/migration/v11-migration.html) for what changes in 11.0.0.
 
+Upgrading from 11.0? See [Upgrading from 11.0 to 11.1](https://sdk.pinecone.io/python/migration/v11-1-upgrade.html) for what changes in 11.1.0.
+
 ## Installation
 
 ```bash
