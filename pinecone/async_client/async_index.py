@@ -116,11 +116,11 @@ class AsyncIndex:
             ``0`` (default) uses httpx defaults.
 
     Raises:
-        :exc:`PineconeValueError`: If no API key can be resolved or the host is invalid,
-            or the key is not a valid HTTP header value (blank, or with a trailing newline),
-            or ``proxy_url`` has a scheme other than ``http``, ``https``, ``socks5`` or
-            ``socks5h``, no host, an invalid port, surrounding whitespace, or an
-            unencoded ``#``, ``/`` or ``?`` in the username or password.
+        :exc:`PineconeValueError`: If no API key can be resolved, the host is invalid,
+            or the key is not a valid HTTP header value (blank, or with a trailing newline).
+            Also raised if ``proxy_url`` has a scheme other than ``http``, ``https``,
+            ``socks5`` or ``socks5h``, no host, an invalid port, surrounding whitespace,
+            or an unencoded ``#``, ``/`` or ``?`` in the username or password.
         :exc:`FileNotFoundError`: If ``ssl_ca_certs`` names a path that does not
             exist, so a mistyped path cannot leave you silently verifying against
             the default trust store instead. The connection pool is built lazily,
@@ -209,8 +209,10 @@ class AsyncIndex:
         """Entry point for namespace alias operations on this index.
 
         An alias is a second name for a namespace. Reads that use it are served from the
-        namespace it points at. The returned resource creates, describes, repoints,
-        deletes and lists aliases. The same instance is returned on every access.
+        namespace it points at.
+
+        The returned resource creates, describes, repoints, deletes and lists aliases.
+        The same instance is returned on every access.
 
         Returns:
             :class:`~pinecone.async_client.namespace_aliases.AsyncNamespaceAliases` instance.
@@ -402,10 +404,11 @@ class AsyncIndex:
 
         Serves indexes created with ``dimension``/``metric`` and legacy integrated
         indexes; on a document index use :attr:`documents` instead. A vector whose ID
-        already exists in the namespace is overwritten. Each request is capped on both
-        vector count and encoded size, and wide vectors or large metadata usually hit
-        the size cap first, so pass ``batch_size`` to split a long sequence into
-        requests that stay under both.
+        already exists in the namespace is overwritten.
+
+        Each request is capped on both vector count and encoded size. Wide vectors or
+        large metadata usually hit the size cap first, so pass ``batch_size`` to split
+        a long sequence into requests that stay under both.
 
         Args:
             vectors: Vectors to upsert. Each element can be a
@@ -1205,7 +1208,7 @@ class AsyncIndex:
                 to delete, e.g. ``{"status": {"$eq": "retracted"}}``. Must carry at
                 least one condition. The client refuses *ids* alongside *filter*, because
                 the server would apply the filter alone and delete everything it matches
-                rather than the intersection; to delete the intersection, :meth:`query`
+                rather than the intersection. To delete the intersection, :meth:`query`
                 with the filter first and delete the IDs you get back.
             namespace (str): Namespace to delete from, e.g. ``"articles-en"``. Defaults
                 to the index's default namespace.
@@ -1284,8 +1287,9 @@ class AsyncIndex:
         Serves indexes created with ``dimension``/``metric`` and legacy integrated
         indexes; on a document index use :attr:`documents` instead. A partial update:
         fields you do not mention keep the values they had, so
-        ``set_metadata={"year": 2021}`` leaves every other metadata key in place. Pass
-        exactly one selector, *id* or *filter*; a by-filter update is metadata-only,
+        ``set_metadata={"year": 2021}`` leaves every other metadata key in place.
+
+        Pass exactly one selector, *id* or *filter*; a by-filter update is metadata-only,
         since *values* and *sparse_values* belong to one record. The write applies
         asynchronously, so a read straight afterwards can still see the old value.
 
@@ -1410,9 +1414,11 @@ class AsyncIndex:
         Give exactly one query source. Text in *inputs* needs a legacy integrated
         index, created with
         :meth:`~pinecone.client.indexes.Indexes.create_for_model`, whose model
-        embeds it server-side. A *vector* or *id* query also works on an index
-        created with ``dimension``/``metric``, though :meth:`query` is the usual
-        call there. On a document index use :attr:`documents` instead.
+        embeds it server-side.
+
+        A *vector* or *id* query also works on an index created with
+        ``dimension``/``metric``, though :meth:`query` is the usual call there. On a
+        document index use :attr:`documents` instead.
 
         Args:
             namespace (str): Namespace to search, e.g. ``"articles-en"``. Required: pass
@@ -1649,9 +1655,11 @@ class AsyncIndex:
 
         Serves indexes created with ``dimension``/``metric`` and legacy integrated indexes;
         on a document index use :attr:`documents` instead. Returns IDs only, without values
-        or metadata. Yields one page per iteration and follows the pagination tokens itself.
-        Nothing is requested until you iterate, so a bad *prefix* or *limit* is not reported
-        until then either.
+        or metadata.
+
+        Yields one page per iteration and follows the pagination tokens itself. Nothing is
+        requested until you iterate, so a bad *prefix* or *limit* is not reported until
+        then either.
 
         Args:
             prefix (str | None): Return only IDs starting with this prefix, e.g.

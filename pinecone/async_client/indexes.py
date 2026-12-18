@@ -378,10 +378,12 @@ class AsyncIndexes:
         An index's field layout is declared as a ``schema`` of named, typed
         fields. Every field in the schema must be a searched field:
         ``dense_vector``, ``sparse_vector``, or ``string`` with
-        ``full_text_search``, ``embed`` or ``sparse_embed``. A string field
-        with ``embed`` or ``sparse_embed`` supports integrated embedding: Pinecone
-        embeds its text on write and the query text on search. The result is
-        a document index; read and write it through ``index.documents``.
+        ``full_text_search``, ``embed`` or ``sparse_embed``. The result is a
+        document index; read and write it through ``index.documents``.
+
+        A string field with ``embed`` or ``sparse_embed`` supports integrated
+        embedding: Pinecone embeds its text on write and the query text on search.
+
         Metadata-only fields aren't declared here; they're indexed
         automatically the first time they appear on an upserted record. The
         schema can't change once the index exists, and the call waits until
@@ -410,7 +412,7 @@ class AsyncIndexes:
                 hybrid index has to declare its ``sparse_vector`` field here;
                 see the note after the examples.
                 ``full_text_search.language`` accepts a fixed set of language
-                codes (or their English names, default ``en``), but
+                codes (or their English names, default ``en``).
                 ``stop_words=True`` is not supported for every language: the
                 server's 400 names the unsupported language, by its English
                 name rather than the code you sent.
@@ -433,10 +435,10 @@ class AsyncIndexes:
                 {"min_replicas": ..., "max_replicas": ...}`` for ``"Auto"``,
                 which needs an organization enabled for replica autoscaling.
                 :class:`~pinecone.models.indexes.read_capacity.ReadCapacityParams`
-                types the keys. A 2026-07 ``manual.shards`` still works: it is
-                deprecated and sent as ``dedicated.shards``, which wins when
-                both are given. A ``manual`` block without ``scaling`` is sent
-                with ``"scaling": "Manual"``.
+                types the keys. A ``manual.shards`` written for pinecone 10.x
+                still works: it is deprecated and sent as ``dedicated.shards``,
+                which wins when both are given. A ``manual`` block without
+                ``scaling`` is sent with ``"scaling": "Manual"``.
             deletion_protection: ``"enabled"`` to block :meth:`delete` on
                 this index until it's set back to ``"disabled"`` (the
                 default).
@@ -559,9 +561,10 @@ class AsyncIndexes:
            A **hybrid** index must declare its ``sparse_vector`` field
            explicitly. A dense field with ``metric="dotproduct"`` does not
            accept sparse values on its own: the create succeeds, and
-           only the sparse upserts are refused later. The field
-           cannot be added by ``configure()``, so an index created
-           without one has to be recreated. See
+           only the sparse upserts are refused later.
+
+           The field cannot be added by ``configure()``, so an index
+           created without one has to be recreated. See
            `Migrating to V10 <https://sdk.pinecone.io/python/migration/v10-migration.html>`__.
 
         .. seealso::
@@ -865,8 +868,8 @@ class AsyncIndexes:
                 ``node_type`` or ``shards`` keeps the current scaling,
                 ``Auto`` bounds included. Applies to managed and BYOC
                 indexes. :class:`~pinecone.models.indexes.read_capacity.ReadCapacityParams`
-                types the keys. A 2026-07 ``manual.shards`` is deprecated and
-                sent as ``dedicated.shards``. A ``manual`` block without
+                types the keys. A ``manual.shards`` written for pinecone 10.x is
+                deprecated and sent as ``dedicated.shards``. A ``manual`` block without
                 ``scaling`` is sent with ``"scaling": "Manual"``.
             deletion_protection: ``"enabled"`` to block :meth:`delete` on
                 this index, ``"disabled"`` to allow it again.
@@ -893,7 +896,7 @@ class AsyncIndexes:
         Raises:
             :exc:`PineconeValueError`: If *name* is empty, all kwargs are
                 ``None``, any dict kwarg is empty, *deployment* includes
-                ``deployment_type``, tags are invalid, or
+                ``deployment_type``, or tags are invalid. Also raised if
                 *deployment*/*read_capacity* is combined with the deprecated
                 keyword argument it translates to, or a ``semantic_text``
                 entry in *schema* doesn't name a semantic_text field of the
