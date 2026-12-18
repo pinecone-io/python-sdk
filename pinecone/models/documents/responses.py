@@ -162,8 +162,10 @@ class ListedDocumentRecord(Struct, kw_only=True, gc=False):
 
     This is what iterating ``idx.documents.list(...)`` yields. A list walks the IDs in a
     namespace without reading the documents, so none of your fields are here. Fetch the
-    IDs you want to read. The identifier is ``entry.id``; ``entry._id`` is the same value
-    under the JSON key name.
+    IDs you want to read.
+
+    The identifier is ``entry.id``; ``entry._id`` is the same value under the JSON key
+    name.
 
     Attributes:
         id: The document's identifier. JSON key ``_id``.
@@ -217,10 +219,11 @@ class SearchDocumentsResponse:
 
     ``matches`` is already ordered, so ``matches[0]`` is the best hit. Each element is a
     :class:`~pinecone.models.documents.document.Document`: read ``doc.id`` and
-    ``doc.score``, then your own fields by name. Which fields are present depends on the
-    search's ``include_fields``. By default only the ID and the score come back, so ask
-    for the fields you intend to read. A search that matched nothing returns an empty
-    ``matches`` rather than raising.
+    ``doc.score``, then your own fields by name.
+
+    Which fields are present depends on the search's ``include_fields``. By default only
+    the ID and the score come back, so ask for the fields you intend to read. A search
+    that matched nothing returns an empty ``matches`` rather than raising.
 
     Attributes:
         matches: The matching documents, most relevant first.

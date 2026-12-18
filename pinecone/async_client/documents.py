@@ -46,6 +46,7 @@ class AsyncDocuments:
     A schema-based index stores JSON documents instead of raw vectors. Every
     document carries the reserved ``_id`` key; every other key is a field of
     your own, either declared in the index schema or free-form metadata.
+
     Accessed via :attr:`~pinecone.async_client.async_index.AsyncIndex.documents`.
     Not constructed directly; the parent
     :class:`~pinecone.async_client.async_index.AsyncIndex` builds and caches
@@ -113,11 +114,12 @@ class AsyncDocuments:
         ``dense_vector`` field is required, and so is every ``string`` field
         declared with ``embed``, because Pinecone embeds its text on write.
         ``sparse_vector`` fields, ``string`` fields with only ``sparse_embed``
-        or full-text search, and metadata are optional. Each document also
-        needs at least one searchable schema field: a vector field, or a
-        ``string`` field with full-text search, ``embed`` or ``sparse_embed``.
-        The server rejects a document that breaks either rule with a 400 that
-        names the document and the fields it needs.
+        or full-text search, and metadata are optional.
+
+        Each document also needs at least one searchable schema field: a
+        vector field, or a ``string`` field with full-text search, ``embed``
+        or ``sparse_embed``. The server rejects a document that breaks either
+        rule with a 400 that names the document and the fields it needs.
 
         Pinecone applies the upsert asynchronously, so documents may not be
         immediately visible to :meth:`search` or :meth:`fetch`.
@@ -141,11 +143,11 @@ class AsyncDocuments:
             documents: The documents to upsert. Each element is a dict with an
                 ``_id`` key or a
                 :class:`~pinecone.models.documents.document.DocumentRecord`.
-                The server limits a request by document count (a lower count
-                on an index with an ``embed`` or ``sparse_embed`` field) and by
-                encoded size, so documents that carry large fields, such as
-                high-dimensional dense vectors, fit fewer per request. For
-                large lists, or documents of unknown size, use
+                The server limits a request by document count and by
+                encoded size. The count limit is lower on an index with an
+                ``embed`` or ``sparse_embed`` field. Documents that carry large
+                fields, such as high-dimensional dense vectors, fit fewer per
+                request. For large lists, or documents of unknown size, use
                 :meth:`batch_upsert`, which handles the size limit.
             timeout (float | None): Per-request timeout in seconds. Overrides
                 the client-level default for this call only. Must be greater
@@ -234,24 +236,28 @@ class AsyncDocuments:
         Splits *documents* into chunks of *batch_size* and submits them
         through the host's admission gate. Concurrency is bounded by
         *max_concurrency* and by the host's adaptive concurrency limit,
-        whichever is lower, so a struggling backend applies backpressure
-        instead of being handed every batch at once. Per-batch HTTP failures
-        are captured in the returned
+        whichever is lower. So when the index throttles writes or returns
+        retryable errors, the SDK sends fewer batches at once instead of
+        handing it every batch together.
+
+        Per-batch HTTP failures are captured in the returned
         :class:`~pinecone.models.batch.BatchResult` rather than raised, so one
         failed batch does not abort the rest; retry only the failures by
         passing ``result.failed_items`` back in.
 
-        Requests are limited by encoded size as well as document count. When
-        the server rejects a batch as too large
-        (:exc:`~pinecone.errors.exceptions.PayloadTooLargeError`, or on an index
-        that embeds text, a 400 saying the request size, which counts the
-        vectors derived from that text, exceeds the limit), the batch is
-        halved and each half resent, recursively, so documents of any size
-        are sent without choosing a *batch_size* by trial and error. A single
-        document that is itself over the limit cannot be split: it is
-        reported in ``result.failed_items`` with ``retryable=False``. A split
-        batch can land in part: ``failed_items`` lists only the pieces that
-        were rejected, and several ``result.errors`` rows can share one
+        Requests are limited by encoded size as well as document count. The
+        server rejects a batch over the size limit with a
+        :exc:`~pinecone.errors.exceptions.PayloadTooLargeError`, or, on an
+        index that embeds text, with a 400 saying the request size exceeds the
+        limit. That request size counts the vectors derived from the text.
+
+        When the server rejects a batch as too large, the batch is halved and
+        each half resent, recursively, so documents of any size are sent
+        without choosing a *batch_size* by trial and error. A single document
+        that is itself over the limit cannot be split: it is reported in
+        ``result.failed_items`` with ``retryable=False``. A split batch can
+        land in part: ``failed_items`` lists only the pieces that were
+        rejected, and several ``result.errors`` rows can share one
         ``batch_index``.
 
         Args:
@@ -260,21 +266,21 @@ class AsyncDocuments:
                 ``_id`` key or a :class:`~pinecone.models.documents.document.DocumentRecord`;
                 IDs must be unique across the whole list. Each document must
                 also carry every ``dense_vector`` field and every ``string``
-                field declared with ``embed``; ``sparse_vector`` fields,
+                field declared with ``embed``. ``sparse_vector`` fields,
                 ``sparse_embed``-only or full-text-only ``string`` fields, and
-                metadata are optional, but each document needs at least one
+                metadata are optional. Each document needs at least one
                 searchable schema field (see :meth:`upsert`). One document that
                 breaks these rules fails its whole batch with a 400, recorded
                 in ``result.errors`` with ``retryable=False``; fix the
                 documents before resending.
             batch_size (int): Maximum documents per request. Defaults to 50.
                 On an index with an ``embed`` or ``sparse_embed`` field, the
-                server accepts fewer documents per request, and a batch over
-                that count fails with a 400 instead of being split; the default
-                fits within it. A batch the server rejects as too large by
-                encoded size is halved and resent, so on any other index a
-                *batch_size* above what fits by size is safe, at the cost of
-                the rejected requests.
+                server accepts fewer documents per request. A batch over that
+                count fails with a 400 instead of being split; the default fits
+                within it. A batch the server rejects as too large by encoded
+                size is halved and resent. On any other index, a *batch_size*
+                above what fits by size is therefore safe, at the cost of the
+                rejected requests.
             max_concurrency (int | None): Upper bound on concurrent requests.
                 ``None`` (default) means 8. The admission gate's adaptive
                 limit for the host applies on top of whatever is passed.
@@ -450,24 +456,25 @@ class AsyncDocuments:
                 ``None``.
                 Which operators a predicate may use depends on the field it names:
 
-                - A data field, one the schema declares to be searched (a vector field, or
-                  a string declared with ``full_text_search``, ``embed`` or
-                  ``sparse_embed``), rejects comparison operators such as ``$eq`` with a
-                  ``400``. Of these, a string whose text is stored and searchable takes
-                  the text-match operators: one declared with ``full_text_search``, or
-                  with ``embed`` or ``sparse_embed`` and the default ``store_text``
-                  (the server turns full-text search on for it). A ``store_text=False``
-                  string does not, and neither does a vector field. The operators are
-                  ``$match_phrase`` (the words as a contiguous, ordered phrase),
-                  ``$match_all`` (every word, in any order) and ``$match_any`` (at least
-                  one word).
-                - A metadata field, one the schema does not declare or declares only for
-                  filtering (an integer, float, boolean, string list, or a string with no
-                  search configuration), takes the comparison, set and logical operators
-                  (``$eq``, ``$in``, ``$gte`` and so on). A text-match operator on it is
-                  rejected with a ``400``.
+                - A data field is one the schema declares to be searched: a vector field,
+                  or a string declared with ``full_text_search``, ``embed`` or
+                  ``sparse_embed``. It rejects comparison operators such as ``$eq`` with
+                  a ``400``.
+                - A string whose text is stored and searchable takes the text-match
+                  operators: one declared with ``full_text_search``, or with ``embed`` or
+                  ``sparse_embed`` and the default ``store_text`` (the server turns
+                  full-text search on for it). A ``store_text=False`` string does not,
+                  and neither does a vector field.
+                - A metadata field is one the schema does not declare or declares only
+                  for filtering: an integer, float, boolean, string list, or a string
+                  with no search configuration. It takes the comparison, set and logical
+                  operators (``$eq``, ``$in``, ``$gte`` and so on). A text-match operator
+                  on it is rejected with a ``400``.
 
-                The two kinds combine under ``$and``.
+                Data fields and metadata fields combine under ``$and``. The text-match
+                operators are ``$match_phrase`` (the words as a contiguous, ordered phrase),
+                ``$match_all`` (every word, in any order) and ``$match_any`` (at least
+                one word).
             timeout (float | None): Per-request timeout in seconds. Overrides
                 the client-level default for this call only. Must be greater
                 than zero.
@@ -491,11 +498,12 @@ class AsyncDocuments:
                 that contains itself or nests too deeply to encode; nothing is
                 sent.
             :exc:`PineconeTypeError`: If ``top_k`` is not an integer (a bool is
-                not accepted), ``score_by`` is not a list of clauses (wrap a
-                single clause as ``[clause]``), holds an item that is neither a
-                dict nor one of the six clause types (such as a
-                :class:`~pinecone.models.vectors.search.SearchQuery`),
-                ``filter`` is not a dict (call ``.to_dict()`` on a
+                not accepted), or ``score_by`` is not a list of clauses (wrap a
+                single clause as ``[clause]``).
+                Also raised if ``score_by`` holds an item that is neither a
+                dict nor one of the six clause types, such as a
+                :class:`~pinecone.models.vectors.search.SearchQuery`.
+                Also raised if ``filter`` is not a dict (call ``.to_dict()`` on a
                 filter-builder :class:`~pinecone.utils.filter_builder.Condition`),
                 or ``include_fields`` is a bare ``str`` rather than a list.
                 Also raised if ``timeout`` is not a number.
@@ -579,24 +587,25 @@ class AsyncDocuments:
                 fetch. Mutually exclusive with ``ids``.
                 Which operators a predicate may use depends on the field it names:
 
-                - A data field, one the schema declares to be searched (a vector field, or
-                  a string declared with ``full_text_search``, ``embed`` or
-                  ``sparse_embed``), rejects comparison operators such as ``$eq`` with a
-                  ``400``. Of these, a string whose text is stored and searchable takes
-                  the text-match operators: one declared with ``full_text_search``, or
-                  with ``embed`` or ``sparse_embed`` and the default ``store_text``
-                  (the server turns full-text search on for it). A ``store_text=False``
-                  string does not, and neither does a vector field. The operators are
-                  ``$match_phrase`` (the words as a contiguous, ordered phrase),
-                  ``$match_all`` (every word, in any order) and ``$match_any`` (at least
-                  one word).
-                - A metadata field, one the schema does not declare or declares only for
-                  filtering (an integer, float, boolean, string list, or a string with no
-                  search configuration), takes the comparison, set and logical operators
-                  (``$eq``, ``$in``, ``$gte`` and so on). A text-match operator on it is
-                  rejected with a ``400``.
+                - A data field is one the schema declares to be searched: a vector field,
+                  or a string declared with ``full_text_search``, ``embed`` or
+                  ``sparse_embed``. It rejects comparison operators such as ``$eq`` with
+                  a ``400``.
+                - A string whose text is stored and searchable takes the text-match
+                  operators: one declared with ``full_text_search``, or with ``embed`` or
+                  ``sparse_embed`` and the default ``store_text`` (the server turns
+                  full-text search on for it). A ``store_text=False`` string does not,
+                  and neither does a vector field.
+                - A metadata field is one the schema does not declare or declares only
+                  for filtering: an integer, float, boolean, string list, or a string
+                  with no search configuration. It takes the comparison, set and logical
+                  operators (``$eq``, ``$in``, ``$gte`` and so on). A text-match operator
+                  on it is rejected with a ``400``.
 
-                The two kinds combine under ``$and``.
+                Data fields and metadata fields combine under ``$and``. The text-match
+                operators are ``$match_phrase`` (the words as a contiguous, ordered phrase),
+                ``$match_all`` (every word, in any order) and ``$match_any`` (at least
+                one word).
             include_fields: Document fields to include in each document.
                 Omitting it (the default), ``[]``, or ``["*"]`` each return
                 every field; a list of names returns just those.
@@ -837,10 +846,12 @@ class AsyncDocuments:
 
         Documents are selected either per ID with ``documents``, or in bulk
         with ``filter`` plus ``set_fields`` and/or ``remove_fields``. The two
-        shapes are mutually exclusive. Fields that are not mentioned are left
-        unchanged, and an update naming a document that does not exist is
-        accepted as a no-op rather than raising. An update in a namespace
-        that has never been written raises :exc:`NotFoundError`.
+        shapes are mutually exclusive.
+
+        Fields that are not mentioned are left unchanged, and an update naming
+        a document that does not exist is accepted as a no-op rather than
+        raising. An update in a namespace that has never been written raises
+        :exc:`NotFoundError`.
 
         Pinecone applies the update asynchronously. For a filtered update,
         ``response.matched_records`` is the point-in-time count of matching
@@ -882,12 +893,14 @@ class AsyncDocuments:
 
         Raises:
             :exc:`PineconeValueError`: If ``namespace`` is empty,
-                ``documents`` is combined with any by-filter field, neither
-                ``documents`` nor ``filter`` is given, ``set_fields`` or
-                ``remove_fields`` is passed without ``filter``, ``filter`` is
-                an empty dict or carries no patch, ``documents`` is empty or
-                longer than one request accepts, or a patch is malformed; the
-                message names the offending position.
+                ``documents`` is combined with any by-filter field, or neither
+                ``documents`` nor ``filter`` is given.
+                Also raised if ``set_fields`` or ``remove_fields`` is passed
+                without ``filter``, or ``filter`` is an empty dict or carries no
+                patch.
+                Also raised if ``documents`` is empty or longer than one request
+                accepts, or a patch is malformed; the message names the
+                offending position.
                 Also raised if ``timeout`` is zero, negative or NaN.
                 Also raised if the request holds NaN or infinity, or a dict or list
                 that contains itself or nests too deeply to encode; nothing is

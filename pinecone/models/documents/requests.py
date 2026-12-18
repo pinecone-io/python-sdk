@@ -2,8 +2,8 @@
 
 You rarely build these yourself: the methods on ``index.documents`` assemble them from
 their arguments. They are worth reading when you want to know exactly which combinations
-of arguments are legal, because each one checks its selectors and sizes on construction,
-so an illegal combination is rejected at the call site rather than by the server.
+of arguments are legal. Each one checks its selectors and sizes on construction, so an
+illegal combination is rejected at the call site rather than by the server.
 
 An unset optional field is left off the request entirely rather than sent as null, which
 is why "omitted" and "explicitly empty" can mean different things below.
@@ -205,7 +205,8 @@ class SearchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
             vector field do not. A
             metadata field, one the schema does not declare or declares only for filtering,
             takes the comparison, set and logical operators and rejects a text-match
-            operator with a ``400``. The two kinds combine under ``$and``.
+            operator with a ``400``. Data fields and metadata fields combine under
+            ``$and``.
 
     Raises:
         PineconeTypeError: If a ``score_by`` item is neither a dict nor a clause type,
@@ -269,7 +270,8 @@ class FetchDocumentsRequest(Struct, kw_only=True, omit_defaults=True):
             default ``store_text``. A ``store_text=False`` string and a vector field do not. A
             metadata field, one the schema does not declare or declares only for filtering,
             takes the comparison, set and logical operators and rejects a text-match
-            operator with a ``400``. The two kinds combine under ``$and``.
+            operator with a ``400``. Data fields and metadata fields combine under
+            ``$and``.
         include_fields: Which of your fields to return. Omitting it, passing ``[]``, and
             passing ``["*"]`` all return every field, the opposite of the default on a
             search, which returns none of them. Every field here means every field the

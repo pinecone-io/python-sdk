@@ -1,11 +1,15 @@
 """The six ways a document search can score a document, and the union over them.
 
 Every ``score_by`` clause is one of these six, told apart by its ``type`` tag:
-``text`` for BM25 keyword scoring, ``query_string`` for a Lucene expression,
-``dense_vector`` for similarity to an embedding, ``sparse_vector`` for similarity to
-a sparse vector, and ``embed`` and ``sparse_embed`` for similarity to query text that
-Pinecone embeds with the model of a ``string`` field declared with that aspect. Pass
-them as typed instances or as plain dicts with a ``type`` key. Either way each one
+
+- ``text``: BM25 keyword scoring.
+- ``query_string``: a Lucene expression.
+- ``dense_vector``: similarity to an embedding.
+- ``sparse_vector``: similarity to a sparse vector.
+- ``embed`` and ``sparse_embed``: similarity to query text that Pinecone embeds with
+  the model of a ``string`` field declared with that aspect.
+
+Pass them as typed instances or as plain dicts with a ``type`` key. Either way each one
 checks its required fields on construction, so a malformed clause is rejected at the
 call site. A dict clause with a key the clause does not define, such as ``boost``, is
 rejected rather than dropped, so an option that has no effect cannot go unnoticed.
@@ -86,9 +90,10 @@ class TextQuery(
 
     The clause to reach for when the words themselves matter (exact terms, names, codes)
     rather than meaning. Scoring is per field, so name every field you want searched.
-    A document matches if the query matches in any one of the named fields, and its score
-    is the sum of its BM25 scores in the fields that matched, so naming another field
-    widens the results and can raise scores. The text is matched literally, so a ``^N``
+
+    A document matches if the query matches in any one of the named fields. Its score is
+    the sum of its BM25 scores in the fields that matched, so naming another field widens
+    the results and can raise scores. The text is matched literally, so a ``^N``
     inside ``query`` is not a boost; to weight a term, use :class:`QueryStringQuery`.
 
     Attributes:
