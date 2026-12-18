@@ -370,12 +370,13 @@ class GrpcIndex:
     host for you, or construct it directly when you already know the host.
 
     It offers the vector, namespace and import methods of
-    :class:`~pinecone.index.Index` (a document index needs
-    :attr:`Index.documents <pinecone.Index.documents>` on the REST client) and
-    is the one to reach for when throughput on a long ingest matters; on
-    everything else :class:`~pinecone.index.Index` is the better default,
-    because gRPC has no asyncio twin and needs a compiled extension. Three
-    differences are visible in the code you write:
+    :class:`~pinecone.index.Index`. A document index needs
+    :attr:`Index.documents <pinecone.Index.documents>` on the REST client.
+
+    Reach for it when throughput on a long ingest matters. For everything else,
+    :class:`~pinecone.index.Index` is the better default, because gRPC has no
+    asyncio twin and needs a compiled extension. Three differences are visible
+    in the code you write:
 
     - The ``*_async`` methods here return a
       :class:`~pinecone.grpc.future.PineconeFuture` rather than something you
@@ -457,26 +458,33 @@ class GrpcIndex:
     client's ``additional_headers``, ``proxy_headers``, ``ssl_ca_certs``,
     ``ssl_verify`` and ``connection_pool_maxsize``, which have no keyword here.
     The REST calls get all five, as an :class:`~pinecone.index.Index` from the
-    same client does. The gRPC channel sends ``additional_headers`` as metadata
-    (except ``user-agent``, ``content-type``, ``te`` and ``grpc-status``,
-    ``grpc-message`` and ``grpc-message-type``, which the transport reserves; a
-    name ending in ``-bin`` goes as binary metadata, base64-encoded on the wire),
-    sends ``proxy_headers`` on the proxy's CONNECT request, and trusts exactly the
-    ``ssl_ca_certs`` bundle in place of the system roots. Two have no gRPC
-    equivalent and apply to the REST calls only: ``ssl_verify=False``, since the
-    channel always verifies the server's certificate, and
-    ``connection_pool_maxsize``, since the channel is one HTTP/2 connection.
+    same client does. The gRPC channel uses three of them:
+
+    - It sends ``additional_headers`` as metadata, except the names the transport
+      reserves: ``user-agent``, ``content-type``, ``te``, ``grpc-status``,
+      ``grpc-message`` and ``grpc-message-type``. A name ending in ``-bin`` goes as
+      binary metadata, base64-encoded on the wire.
+    - It sends ``proxy_headers`` on the proxy's CONNECT request.
+    - It trusts exactly the ``ssl_ca_certs`` bundle in place of the system roots.
+
+    Two have no gRPC equivalent and apply to the REST calls only:
+
+    - ``ssl_verify=False`` does not reach the channel, which always verifies the
+      server's certificate.
+    - ``connection_pool_maxsize`` does not reach the channel, which is one HTTP/2
+      connection.
 
     Raises:
-        :exc:`PineconeValueError`: If no API key can be resolved, the key is blank or
-            contains a control or non-ASCII character (leading and trailing spaces and
-            tabs are allowed and sent as given), the host is invalid,
-            ``grpc_scheme`` names a scheme other than ``http`` or ``https``, or
-            ``grpc_scheme="https"`` is combined with ``secure=False``, or
-            ``proxy_url`` is not an ``http://`` URL (gRPC does not support
-            ``https://`` or SOCKS proxies; REST does), has no host or an invalid port,
-            has surrounding whitespace, or has an unencoded ``#``, ``/`` or ``?`` in
-            the username or password.
+        :exc:`PineconeValueError`: If no API key can be resolved, or the key is blank
+            or contains a control or non-ASCII character. Leading and trailing spaces
+            and tabs are allowed and sent as given.
+        :exc:`PineconeValueError`: If the host is invalid, ``grpc_scheme`` names a
+            scheme other than ``http`` or ``https``, or ``grpc_scheme="https"`` is
+            combined with ``secure=False``.
+        :exc:`PineconeValueError`: If ``proxy_url`` is not an ``http://`` URL (gRPC
+            does not support ``https://`` or SOCKS proxies; REST does), has no host or
+            an invalid port, has surrounding whitespace, or has an unencoded ``#``,
+            ``/`` or ``?`` in the username or password.
 
     Examples:
 
@@ -699,8 +707,10 @@ class GrpcIndex:
         """Entry point for namespace alias operations on this index.
 
         An alias is a second name for a namespace. Reads that use it are served from the
-        namespace it points at. The returned resource creates, describes, repoints,
-        deletes and lists aliases. The same instance is returned on every access.
+        namespace it points at.
+
+        The returned resource creates, describes, repoints, deletes and lists aliases.
+        The same instance is returned on every access.
 
         Returns:
             :class:`~pinecone.grpc.namespace_aliases.GrpcNamespaceAliases` instance.
@@ -744,10 +754,11 @@ class GrpcIndex:
         Serves indexes created with ``dimension``/``metric`` and legacy integrated
         indexes; on a document index use :attr:`Index.documents
         <pinecone.Index.documents>` on the REST client instead. A vector whose ID
-        already exists in the namespace is overwritten. Each request is capped on both
-        vector count and encoded size, and wide vectors or large metadata usually hit
-        the size cap first, so pass ``batch_size`` to split a long sequence into
-        requests that stay under both.
+        already exists in the namespace is overwritten.
+
+        Each request is capped on both vector count and encoded size. Wide vectors or
+        large metadata usually hit the size cap first, so pass ``batch_size`` to split
+        a long sequence into requests that stay under both.
 
         Args:
             vectors: Vectors to upsert. Each element can be a
@@ -1343,7 +1354,7 @@ class GrpcIndex:
                 to delete, e.g. ``{"status": {"$eq": "retracted"}}``. Must carry at
                 least one condition. The client refuses *ids* alongside *filter*, because
                 the server would apply the filter alone and delete everything it matches
-                rather than the intersection; to delete the intersection, :meth:`query`
+                rather than the intersection. To delete the intersection, :meth:`query`
                 with the filter first and delete the IDs you get back.
             namespace (str): Namespace to delete from, e.g. ``"articles-en"``. Defaults
                 to the index's default namespace.
@@ -1420,12 +1431,14 @@ class GrpcIndex:
 
         Serves indexes created with ``dimension``/``metric`` and legacy integrated
         indexes; on a document index use :attr:`Index.documents
-        <pinecone.Index.documents>` on the REST client instead. A partial update: fields
-        you do not mention keep the values they had, so ``set_metadata={"year": 2021}``
-        leaves every other metadata key in place. Pass exactly one selector, *id* or
-        *filter*; a by-filter update is metadata-only, since *values* and
-        *sparse_values* belong to one record. The write applies asynchronously, so a
-        read straight afterwards can still see the old value.
+        <pinecone.Index.documents>` on the REST client instead.
+
+        A partial update: fields you do not mention keep the values they had, so
+        ``set_metadata={"year": 2021}`` leaves every other metadata key in place.
+        Pass exactly one selector, *id* or *filter*; a by-filter update is
+        metadata-only, since *values* and *sparse_values* belong to one record. The
+        write applies asynchronously, so a read straight afterwards can still see the
+        old value.
 
         Args:
             id (str | None): ID of the one vector to patch, e.g. ``"article-101"``.
@@ -1630,9 +1643,11 @@ class GrpcIndex:
 
         Serves indexes created with ``dimension``/``metric`` and legacy integrated indexes;
         on a document index use :attr:`Index.documents <pinecone.Index.documents>` on the
-        REST client instead. Returns IDs only, without values or metadata. Yields one page
-        per iteration and follows the pagination tokens itself. Nothing is requested until
-        you iterate, so a bad *prefix* or *limit* is not reported until then either.
+        REST client instead. Returns IDs only, without values or metadata.
+
+        Yields one page per iteration and follows the pagination tokens itself. Nothing
+        is requested until you iterate, so a bad *prefix* or *limit* is not reported
+        until then either.
 
         Args:
             prefix (str | None): Return only IDs starting with this prefix, e.g.
@@ -1793,12 +1808,13 @@ class GrpcIndex:
 
         Serves indexes created with ``dimension``/``metric`` and legacy integrated
         indexes; on a document index use :attr:`Index.documents
-        <pinecone.Index.documents>` on the REST client instead. Each row becomes one
-        vector, and every row is validated before the first batch is sent, so a
-        malformed row cannot leave part of the frame ingested. A batch that fails is
-        reported on the response rather than raised unless you pass
-        ``on_error="raise"``. ``pandas`` is not an SDK dependency; install it
-        yourself.
+        <pinecone.Index.documents>` on the REST client instead. Install ``pandas``
+        yourself; it is not an SDK dependency.
+
+        Each row becomes one vector. Every row is validated before the first batch is
+        sent, so a malformed row cannot leave part of the frame ingested. A batch that
+        fails is reported on the response rather than raised unless you pass
+        ``on_error="raise"``.
 
         Args:
             df: A ``pandas.DataFrame`` with ``id`` and ``values`` columns and, optionally,
@@ -1814,7 +1830,7 @@ class GrpcIndex:
                 display a progress bar that advances as batches complete.
             timeout (float | None): Deadline in seconds for one attempt of one batch,
                 e.g. ``120.0``. A batch that keeps failing on a retryable code is
-                retried, so its wall-clock time can exceed this, but an attempt that runs
+                retried, so its wall-clock time can exceed this. An attempt that runs
                 out of time is not retried: raise *timeout*, not ``max_retries``, to fix
                 a timeout. ``None`` (default) uses the ``timeout`` the index was
                 constructed with. See the timeout layers on
@@ -2383,9 +2399,11 @@ class GrpcIndex:
         Give exactly one query source. Text in *inputs* needs a legacy integrated
         index, created with
         :meth:`~pinecone.client.indexes.Indexes.create_for_model`, whose model
-        embeds it server-side. A *vector* or *id* query also works on an index
-        created with ``dimension``/``metric``, though :meth:`query` is the usual
-        call there. On a document index use the REST client's
+        embeds it server-side.
+
+        A *vector* or *id* query also works on an index created with
+        ``dimension``/``metric``, though :meth:`query` is the usual call there. On a
+        document index use the REST client's
         :attr:`Index.documents <pinecone.index.Index.documents>` instead.
 
         ``GrpcIndex`` sends this call over REST, because the gRPC API has no records
