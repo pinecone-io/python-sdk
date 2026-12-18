@@ -636,9 +636,10 @@ class FailedPreconditionError(ApiError):
     Search without ``fusion`` and without clause aliases, using one ``score_by``
     clause or only ``text`` and ``query_string`` clauses.
 
-    A Dedicated index that has scaled to zero, or is scaling up from zero, raises it
-    too. That one clears, so retry once describing the index reports
-    ``read_capacity.status.state`` as ``"Ready"``.
+    A Dedicated index scaling up from zero replicas raises it too. That one clears,
+    so retry once describing the index reports ``read_capacity.status.state`` as
+    ``"Ready"``. A Dedicated index set to zero replicas instead rejects searches
+    with an :exc:`ApiError` that lasts until you scale it up.
     """
 
     def __init__(

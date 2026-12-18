@@ -127,7 +127,7 @@ from pinecone import EmbedQuery, RrfFusion, TextQuery
 results = index.documents.search(
     namespace="en",
     top_k=5,
-    score_by=[TextQuery(query="aqueduct", fields=["body"]), EmbedQuery(field="body", query="how did Rome move water")],
+    score_by=[TextQuery(query="aqueducts", fields=["body"]), EmbedQuery(field="body", query="how did Rome move water")],
     fusion=RrfFusion(),
 )
 ```

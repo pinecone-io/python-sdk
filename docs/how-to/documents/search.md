@@ -264,9 +264,10 @@ one of two reasons, and only its `message` tells them apart:
   no single-request form of a hybrid search without fusion: rank by one clause and
   narrow the results with a text-match filter, as in
   [Filter the search](#filter-the-search).
-- A Dedicated index that has scaled to zero, or is scaling up from zero, raises the same
-  error for any search. It clears: retry once `pc.indexes.describe()` reports
-  `read_capacity.status.state` as `"Ready"`.
+- A Dedicated index scaling up from zero replicas raises the same error for any
+  search. It clears: retry once `pc.indexes.describe()` reports
+  `read_capacity.status.state` as `"Ready"`. An index set to zero replicas instead
+  fails every search with an `ApiError` until you scale it up.
 
 ## Choose what comes back
 

@@ -42,7 +42,7 @@ class FusionClause(Struct, kw_only=True, omit_defaults=True, forbid_unknown_fiel
             ``2``. Unset on every clause weights them equally.
         window: How many of this clause's top-ranked documents take part, e.g. ``50``; at
             least the search's ``top_k``. Unset falls back to :attr:`RrfFusion.window`,
-            then the server default.
+            then a server default that depends on ``top_k``.
 
     Raises:
         PineconeTypeError: If ``weight`` is not a number or ``window`` is not an integer;
@@ -84,13 +84,15 @@ class RrfFusion(
     Pass as ``fusion=`` to ``index.documents.search``; ``RrfFusion()`` alone fuses the
     clauses with equal weights. A document's fused score is the sum, over the clauses that
     ranked it, of ``weight / (rank_constant + rank)``: it orders results but is not
-    comparable to a cosine or BM25 score. Fusion takes 2 to 3 clauses by default; when any
-    clause has an ``alias``, every clause needs one, each different, and a weight or window
-    set on one clause must be set on all.
+    comparable to a cosine or BM25 score. By default, fusion takes up to 5 clauses on an
+    On-Demand index and up to 10 on a Dedicated index. When any clause has an ``alias``,
+    every clause needs one, each different, and a weight or window set on one clause must
+    be set on all.
 
     Attributes:
         window: How many top-ranked documents each clause contributes, e.g. ``200``; at
-            least the search's ``top_k``. Unset lets the server choose. For different
+            least the search's ``top_k``. Unset uses a server default that depends on
+            ``top_k``, so changing ``top_k`` can change the fused ranking. For different
             windows per clause, set them in ``clauses`` instead; the server rejects both.
         rank_constant: The ``rank_constant`` in the formula above, a positive integer.
             A larger value flattens the gap between top and lower ranks. Unset uses the

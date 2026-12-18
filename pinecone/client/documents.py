@@ -546,10 +546,11 @@ class Documents:
                 fusion is not enabled, ``fusion`` was set where rank fusion is
                 off, and retrying does not help: remove ``fusion`` and every
                 clause ``alias``, then search with one clause, or with only
-                ``text`` and ``query_string`` clauses. A Dedicated index that is
-                scaled to zero, or scaling up from zero, also raises it; retry
-                once describing the index reports
-                ``read_capacity.status.state`` as ``"Ready"``.
+                ``text`` and ``query_string`` clauses. A Dedicated index scaling
+                up from zero replicas also raises it; retry once describing the
+                index reports ``read_capacity.status.state`` as ``"Ready"``.
+                At zero replicas the search fails with an ``ApiError`` until
+                the index is scaled up.
 
         Examples:
             >>> from pinecone import Pinecone, TextQuery
