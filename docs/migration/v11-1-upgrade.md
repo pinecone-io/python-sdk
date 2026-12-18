@@ -91,13 +91,15 @@ except ApiError as e:
 (v11-1-unencodable-values)=
 ## Values JSON can't encode raise `PineconeTypeError`
 
-A dict clause holding a value JSON can't encode raises `PineconeTypeError`
-before sending, and the message names where the value sits, such as
-`score_by[0].query`. `11.0.0` raised `PineconeValueError`, so a handler for
-`PineconeValueError` no longer catches it; `except PineconeError` catches both.
+A dict clause holding a value JSON can't encode, such as `bytes`, raises
+`PineconeTypeError` before sending, and the message names where the value
+sits, such as `score_by[0].query`. `11.0.0` raised `PineconeValueError`, so a
+handler for `PineconeValueError` no longer catches it; `except PineconeError`
+catches both.
 
-A `Decimal` is one such value. `11.0.0` sent it as a float; `11.1.0` raises.
-Convert it with `float()` before building the clause:
+A `Decimal` in a dict clause or a dict `fusion` is sent as a number: an int
+when it is a whole number, and a float otherwise. A vector read from a source
+that returns `Decimal` needs no conversion:
 
 ```python
 from decimal import Decimal
@@ -109,16 +111,11 @@ index.documents.search(
     top_k=5,
     score_by=[{"type": "dense_vector", "field": "embedding", "values": values}],
 )
-# PineconeTypeError: at score_by[0].values[0]: Request body cannot be JSON-encoded: value of type Decimal is not JSON-serializable.
-
-index.documents.search(
-    namespace="products",
-    top_k=5,
-    score_by=[
-        {"type": "dense_vector", "field": "embedding", "values": [float(v) for v in values]}
-    ],
-)
 ```
+
+A `Decimal` too large for a float is refused as a non-finite value, with
+`PineconeValueError` naming its path.
+A `Decimal` in `filter` still raises `PineconeTypeError`, as in `11.0.0`.
 
 (v11-1-search-request)=
 ## `SearchDocumentsRequest` keeps dict clauses as dicts

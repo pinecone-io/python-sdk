@@ -429,12 +429,15 @@ class AsyncDocuments:
                 :class:`~pinecone.models.documents.score_by.EmbedQuery`,
                 :class:`~pinecone.models.documents.score_by.SparseEmbedQuery`)
                 or a dict with a ``type`` key, which is sent as given. A
-                ``dense_vector``, ``sparse_vector``, ``embed`` or
-                ``sparse_embed`` clause combines with other clauses only
-                through ``fusion``. Without ``fusion``, combined clauses are
-                OR'd, not AND'd: a document that matches any clause is
-                returned, and one that matches several scores the sum of the
-                scores from each clause it matches. A ``text`` clause naming
+                numpy array or scalar in a dict clause is sent as a list or
+                number, and a ``Decimal`` as an int when it is a whole
+                number and as a float otherwise. A ``dense_vector``,
+                ``sparse_vector``, ``embed`` or ``sparse_embed`` clause
+                combines with other clauses only through ``fusion``. Without
+                ``fusion``, combined clauses are OR'd, not AND'd: a document
+                that matches any clause is returned, and one that matches
+                several scores the sum of the scores from each clause it
+                matches. A ``text`` clause naming
                 several ``fields`` works the same way across those fields.
                 Repeating a clause or naming a field twice scores it once, so
                 repeating a clause does not up-weight it. Writing one query as
@@ -512,9 +515,10 @@ class AsyncDocuments:
                 clause without ``fusion``. A dict clause is sent as written,
                 and the server rejects that case with ``INVALID_ARGUMENT``.
                 Also raised if ``timeout`` is zero, negative or NaN.
-                Also raised if the request holds NaN or infinity, or a dict or list
-                that contains itself or nests too deeply to encode; nothing is
-                sent.
+                Also raised if the request holds NaN or infinity (including a
+                ``Decimal`` in ``score_by`` or ``fusion`` too large for a float),
+                or a dict or list that contains itself or nests too deeply to
+                encode; nothing is sent.
             :exc:`PineconeTypeError`: If ``top_k`` is not an integer (a bool is
                 not accepted), or ``score_by`` is not a list of clauses (wrap a
                 single clause as ``[clause]``).
@@ -531,11 +535,11 @@ class AsyncDocuments:
                 a numpy value, a ``Decimal`` or ``bytes``; nothing is sent, and the
                 message names the value's field.
             :exc:`~pinecone.errors.exceptions.ApiError`: With error code
-                ``INVALID_ARGUMENT`` when the server rejects the search, such as
-                a ``fusion`` key that matches no clause's ``alias``, an
+                ``INVALID_ARGUMENT`` when the server rejects the search. Causes
+                include a ``fusion`` key matching no clause's ``alias``, an
                 ``alias`` on several clauses without ``fusion``, a dict vector
                 or embed clause combined with another clause without
-                ``fusion``, or a misspelled key in a dict clause. The message
+                ``fusion``, or a misspelled dict-clause key. The message
                 names the problem.
             :exc:`~pinecone.errors.exceptions.FailedPreconditionError`: With
                 error code ``FAILED_PRECONDITION``, for one of two reasons that

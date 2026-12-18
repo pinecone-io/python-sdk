@@ -16,6 +16,7 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import decimal
+import math
 import uuid
 import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -455,13 +456,48 @@ def _encode_array_like(value: Any) -> Any:
     raise PineconeTypeError(f"a value of type {type(value).__name__} is not JSON-serializable")
 
 
+def _decimal_as_number(value: decimal.Decimal) -> int | float:
+    if value.is_nan():
+        return math.nan
+    if value.is_finite() and value == value.to_integral_value() and abs(value) < 2**63:
+        return int(value)
+    return float(value)
+
+
+def _decimals_as_numbers(value: Any) -> None:
+    """Replace, in place, every ``Decimal`` in the builtins *value* with a number.
+
+    A whole number that fits in a signed 64-bit integer becomes an int, and any
+    other Decimal a float. A Decimal NaN or infinity, or one too large for a float,
+    becomes the float NaN or infinity, which the request encoder then refuses as it
+    refuses a float one. A list holding only scalars, such as a dense vector, is
+    skipped in C.
+    """
+    stack: list[Any] = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            entries: Iterable[tuple[Any, Any]] = item.items()
+        elif isinstance(item, list) and not set(map(type, item)) <= _SCALAR_TYPES:
+            entries = enumerate(item)
+        else:
+            continue
+        for key, child in list(entries):
+            if isinstance(child, decimal.Decimal):
+                item[key] = _decimal_as_number(child)
+            else:
+                stack.append(child)
+
+
 def _array_likes_as_lists(request: SearchDocumentsRequest) -> SearchDocumentsRequest:
-    """Return *request* with array-likes in ``score_by`` and ``fusion`` encoded as builtins.
+    """Return *request* with array-likes and Decimals in ``score_by`` and ``fusion`` as builtins.
 
     Only there does search take a value with a ``tolist()`` method, such as a numpy
-    array or scalar. The request is validated already, so the converted values are
-    assigned in place. A numpy value anywhere else, such as in ``filter``, is left
-    for the request encoder to refuse, as ``fetch``, ``delete`` and ``update`` do.
+    array or scalar, or a ``Decimal``, which is sent as an int when it is a whole
+    number and as a float otherwise. The request is
+    validated already, so the converted values are assigned in place. Such a value
+    anywhere else, such as in ``filter``, is left for the request encoder to refuse,
+    as ``fetch``, ``delete`` and ``update`` do.
     """
     try:
         score_by, fusion = msgspec.to_builtins(
@@ -471,6 +507,8 @@ def _array_likes_as_lists(request: SearchDocumentsRequest) -> SearchDocumentsReq
         )
     except (TypeError, RecursionError) as exc:
         raise _unencodable_request_error(request, exc) from exc
+    _decimals_as_numbers(score_by)
+    _decimals_as_numbers(fusion)
     request.score_by = score_by
     request.fusion = fusion
     return request
@@ -487,8 +525,9 @@ def _build_search_documents_body(
     """Build and validate a ``search_documents`` request body.
 
     Dict clauses and a dict ``fusion`` are sent as given; an array with a ``tolist()``
-    method inside one, such as a numpy array, is encoded as a list. A numpy value in
-    ``filter`` is refused, as on ``fetch``, ``delete`` and ``update``.
+    method inside one, such as a numpy array, is encoded as a list, and a ``Decimal``
+    as an int when it is a whole number and as a float otherwise. A numpy value or
+    ``Decimal`` in ``filter`` is refused, as on ``fetch``, ``delete`` and ``update``.
 
     Raises:
         :exc:`PineconeTypeError`: If ``top_k`` is not an integer (a bool is not
