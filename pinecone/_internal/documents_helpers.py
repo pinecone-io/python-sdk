@@ -455,6 +455,27 @@ def _encode_array_like(value: Any) -> Any:
     raise PineconeTypeError(f"a value of type {type(value).__name__} is not JSON-serializable")
 
 
+def _array_likes_as_lists(request: SearchDocumentsRequest) -> SearchDocumentsRequest:
+    """Return *request* with array-likes in ``score_by`` and ``fusion`` encoded as builtins.
+
+    Only there does search take a value with a ``tolist()`` method, such as a numpy
+    array or scalar. The request is validated already, so the converted values are
+    assigned in place. A numpy value anywhere else, such as in ``filter``, is left
+    for the request encoder to refuse, as ``fetch``, ``delete`` and ``update`` do.
+    """
+    try:
+        score_by, fusion = msgspec.to_builtins(
+            (request.score_by, request.fusion),
+            builtin_types=_PASSTHROUGH_TYPES,
+            enc_hook=_encode_array_like,
+        )
+    except (TypeError, RecursionError) as exc:
+        raise _unencodable_request_error(request, exc) from exc
+    request.score_by = score_by
+    request.fusion = fusion
+    return request
+
+
 def _build_search_documents_body(
     *,
     score_by: Sequence[DocumentScoringMethod | Mapping[str, Any]],
@@ -466,7 +487,8 @@ def _build_search_documents_body(
     """Build and validate a ``search_documents`` request body.
 
     Dict clauses and a dict ``fusion`` are sent as given; an array with a ``tolist()``
-    method inside one, such as a numpy array, is encoded as a list.
+    method inside one, such as a numpy array, is encoded as a list. A numpy value in
+    ``filter`` is refused, as on ``fetch``, ``delete`` and ``update``.
 
     Raises:
         :exc:`PineconeTypeError`: If ``top_k`` is not an integer (a bool is not
@@ -493,7 +515,7 @@ def _build_search_documents_body(
         raise PineconeTypeError(str(exc)) from exc
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
-    return _to_builtins(request, enc_hook=_encode_array_like)
+    return _to_builtins(_array_likes_as_lists(request))
 
 
 def _build_fetch_documents_body(
