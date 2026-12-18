@@ -2,7 +2,9 @@
 
 10.1 removes nothing and deprecates nothing. Most changes move an error
 earlier: calls that 10.0.0 sent to the server as given, or quietly reshaped,
-now raise before a request goes out. One change breaks working code without
+now raise before a request goes out.
+
+One change breaks working code without
 raising: a loop that polls `documents.fetch` to wait for a write never exits.
 If you wait for writes to become visible, start with
 [Waiting for a write to become visible](#v10-1-read-your-writes).
@@ -259,7 +261,9 @@ raise `PineconeTypeError` instead of a plain `TypeError`. It is a subclass of
 
 When the server rejects a `documents.batch_upsert` batch as too large
 (`PayloadTooLargeError`), 10.1.0 halves the batch and resends each half, down to single
-documents. 10.0.0 recorded the whole batch as failed. Code that retried
+documents. 10.0.0 recorded the whole batch as failed.
+
+Code that retried
 `result.failed_items` with a smaller `batch_size` can drop that step: a `PayloadTooLargeError`
 left in `failed_items` is a single document too large to send. One batch can
 now land in part, so several `result.errors` rows can share a

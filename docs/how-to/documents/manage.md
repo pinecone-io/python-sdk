@@ -129,7 +129,8 @@ for record in index.documents.list(namespace="articles-en", prefix="article-"):
     print(record.id)
 ```
 
-Each item carries only `id`. Pass a batch of IDs to `fetch` to read their fields. To
-checkpoint a long walk, iterate `.pages()` and save each page's `pagination_token`, then
+Each item carries only `id`. Pass a batch of IDs to `fetch` to read their fields.
+
+To checkpoint a long walk, iterate `.pages()` and save each page's `pagination_token`, then
 resume later with `list(..., pagination_token=token)`. See
 [Pagination](../../guides/pagination.md) for the paginator's other methods.

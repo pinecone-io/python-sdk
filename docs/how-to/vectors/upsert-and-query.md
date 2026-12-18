@@ -75,7 +75,9 @@ vector written to `"movies-en"` is invisible to a query that does not name it. S
 
 A single upsert request is capped on both vector count and encoded size. Wide vectors or
 heavy metadata usually reach the size cap first, so a vector count that worked for one
-dataset can be rejected for another. Pass `batch_size` to split the upload into requests;
+dataset can be rejected for another.
+
+Pass `batch_size` to split the upload into requests;
 a batch rejected for size is halved and each half resent, so it still lands. The client
 sends up to `max_concurrency` batches at once and retries transient failures per batch.
 
@@ -224,9 +226,9 @@ Naming a field once with several operators, as in `{"year": {"$gte": 2020, "$lte
 ### Building filters in code
 
 Reach for {class}`~pinecone.utils.filter_builder.Field` when your code *assembles* a filter rather than
-writing one out: it gives one method per operator, so your editor checks the operator
-names instead of you typing them into a string, and `&` / `|` compose clauses built in
-different places:
+writing one out. `&` / `|` compose clauses built in different places. `Field` gives one
+method per operator, so your editor checks the operator names instead of you typing them
+into a string:
 
 - `==` and `!=` build `$eq` and `$ne`.
 - `.gt()` / `.gte()` / `.lt()` / `.lte()` are numeric only.

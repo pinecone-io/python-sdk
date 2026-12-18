@@ -76,7 +76,9 @@ print(index_model.schema.fields["chunk_text"].model)
 
 `semantic_text` is read-only in a schema. You cannot declare one in a `schema=` you pass
 to {meth}`~pinecone.client.indexes.Indexes.create`: the server rejects it, and a single
-rejected field fails the whole schema. `create_for_model` is what produces the field.
+rejected field fails the whole schema.
+
+`create_for_model` is what produces the field.
 `create(schema=...)` creates a document index instead: `dense_vector`, `sparse_vector`,
 and `string` fields with full-text search or integrated embedding. See
 [Declare a schema and upsert documents](documents/schema-and-upsert.md).

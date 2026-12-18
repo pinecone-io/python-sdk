@@ -52,10 +52,14 @@ pc = Pinecone(api_key="your-api-key")
 | `pc.backup_schedules.history()`, `pc.backup_schedules.iter_history()` | `IncompatibleBackup` | `backup_id` |
 
 Every entry also has `resource_id`, which reads the identifier whatever the
-type calls it, and the fields the server sends: `minimum_api_version` (the
-earliest generally available API version that can describe it, or `None`),
-`preview_api_version` (the earliest early-access version, or `None`) and
-`message`. When both versions are `None`, no public API version can describe
+type calls it. It also has the fields the server sends: `message` and two API
+versions.
+
+- `minimum_api_version` is the earliest generally available API version that can
+  describe it, or `None`.
+- `preview_api_version` is the earliest early-access version, or `None`.
+
+When both versions are `None`, no public API version can describe
 the resource yet.
 
 For a call that returns a paginator, such as `pc.indexes.list()`, the

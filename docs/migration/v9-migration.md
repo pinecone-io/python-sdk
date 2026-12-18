@@ -1,7 +1,9 @@
 # Migrating from v8.x to v9.x
 
 v9 is a rewrite of the SDK. This guide shows the v9 equivalent of each v8 pattern that
-changed. Upgrading further? Continue with [Migrating to v10](v10-migration.md).
+changed.
+
+Upgrading further? Continue with [Migrating to v10](v10-migration.md).
 
 ## Key changes
 

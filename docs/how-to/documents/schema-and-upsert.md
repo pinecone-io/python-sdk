@@ -135,9 +135,11 @@ document and the field.
 
 Pinecone stores document numbers as 64-bit floats, which hold integers exactly only up
 to `2**53` in magnitude. A larger integer, such as a snowflake ID or a nanosecond
-timestamp, is stored and returned rounded, and a filter on it may also match documents
-whose values round to the same float; `upsert` and `update` warn when a document holds
-one. To keep such a value exact, store it as a string.
+timestamp, is stored and returned rounded. A filter on it may also match documents
+whose values round to the same float.
+
+`upsert` and `update` warn when a document holds an integer that large. To keep such a
+value exact, store it as a string.
 
 New index schemas have no numeric field types. On an older index, a field declared
 as `integer` or `float` rejects a string with a `400`. An `integer` field also rejects
@@ -199,7 +201,9 @@ for error in result.errors:
 
 A failed batch is recorded in the returned {class}`~pinecone.models.batch.BatchResult`
 instead of raised, so one bad batch does not stop the rest. Resend `result.failed_items`
-after fixing whatever `result.errors` reports. On an index with an `embed` or
+after fixing whatever `result.errors` reports.
+
+On an index with an `embed` or
 `sparse_embed` field, the server accepts fewer documents per request; the default
 `batch_size` fits, so raise it only on other indexes. See
 [How bulk ingest behaves](../../guides/bulk-ingest.md) for tuning `batch_size` and

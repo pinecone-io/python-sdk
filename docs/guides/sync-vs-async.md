@@ -32,9 +32,12 @@ The two clients carry the same methods with the same names and arguments. The on
 difference in shape is `index()`.
 
 `Pinecone.index()` is a plain call. `AsyncPinecone.index()` is a coroutine and must be
-awaited. Both resolve a host the same way: an explicit `host` is used as-is, a name is
-served from the client's host cache, and a name that misses the cache costs one describe
-request. Awaiting is what makes that request non-blocking.
+awaited. Both resolve a host the same way:
+
+- An explicit `host` is used as-is.
+- A name is served from the client's host cache.
+- A name that misses the cache costs one describe request. Awaiting is what makes that
+  request non-blocking.
 
 ::::{tabs}
 :::{tab} Sync
@@ -123,9 +126,10 @@ asyncio.run(main())
 ```
 
 `await pc.indexes.list()` raises `TypeError`. The same holds for `pc.indexes.list_backups()`,
-`index.documents.list()`, and the other paginator-returning methods. Methods that return a
-single page, such as `pc.backups.list()`, are coroutines and are awaited. See
-[Pagination](pagination.md).
+`index.documents.list()`, and the other paginator-returning methods.
+
+Methods that return a single page, such as `pc.backups.list()`, are coroutines and are
+awaited. See [Pagination](pagination.md).
 
 
 ## Closing clients
@@ -194,10 +198,11 @@ A closed client stays closed: any call on it raises `PineconeError`, so build a 
 rather than reusing one after `close()` or after its `with` block exits.
 
 Use one async client per event loop. Its connections belong to the loop that opened
-them, so a client shared by two loops running at once raises `PineconeError`. A client
-reused across successive `asyncio.run()` calls opens a fresh connection pool on each new
-loop. Entering the client inside the coroutine you pass to `asyncio.run()`, as above, avoids
-both.
+them, so a client shared by two loops running at once raises `PineconeError`.
+
+A client reused across successive `asyncio.run()` calls opens a fresh connection pool on
+each new loop. Entering the client inside the coroutine you pass to `asyncio.run()`, as
+above, avoids sharing a client across loops and reusing it across `asyncio.run()` calls.
 
 
 ## Other differences

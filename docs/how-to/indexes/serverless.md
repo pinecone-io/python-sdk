@@ -25,10 +25,11 @@ the server creates a managed index on AWS `us-east-1`.
 
 Only fields that get searched go in the schema: `dense_vector`, `sparse_vector`, or
 `string` with a `full_text_search`, `embed`, or `sparse_embed` config (the last two
-enable [integrated embedding](../../guides/concepts.md#integrated-embedding)). Leave out
-metadata you only filter on: put it on the records you upsert and the server indexes it
-for filtering automatically. The server rejects a schema that declares a metadata-only
-field. The schema can't change after the index exists, so a hybrid index has to declare
+enable [integrated embedding](../../guides/concepts.md#integrated-embedding)).
+
+Leave out metadata you only filter on: put it on the records you upsert and the server
+indexes it for filtering automatically. The server rejects a schema that declares a
+metadata-only field. The schema can't change after the index exists, so a hybrid index has to declare
 its `sparse_vector` field at create time.
 
 `create` polls until the index is ready, with no upper time bound. Pass a positive

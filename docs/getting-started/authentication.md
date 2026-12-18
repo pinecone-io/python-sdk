@@ -4,8 +4,10 @@ The SDK has two clients and they authenticate differently.
 {class}`~pinecone.Pinecone` (indexes, vectors, documents, inference) uses a
 project-scoped **API key**. {class}`~pinecone.admin.Admin` (organizations, projects,
 API keys, users, role bindings) uses **OAuth2 client credentials** belonging to a
-service account. An API key will not authenticate `Admin`, and client credentials
-will not authenticate `Pinecone`.
+service account.
+
+An API key will not authenticate `Admin`, and client credentials will not
+authenticate `Pinecone`.
 
 ## Getting an API key
 

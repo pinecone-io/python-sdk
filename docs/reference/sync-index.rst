@@ -1,12 +1,15 @@
 Index
 =====
 
-``Index`` is the synchronous data-plane client for one index. Which methods apply
-depends on how the index was created: a schema-based (document) index is read and
-written through :attr:`~pinecone.index.Index.documents`, an index created with
-top-level ``dimension``/``metric`` through the vector methods, and a legacy
-integrated index through the Legacy Records API. Get one from
-:meth:`pinecone.Pinecone.index`.
+``Index`` is the synchronous data-plane client for one index. Get one from
+:meth:`pinecone.Pinecone.index`. Which methods apply depends on how the index was
+created:
+
+- A schema-based (document) index is read and written through
+  :attr:`~pinecone.index.Index.documents`.
+- An index created with top-level ``dimension``/``metric`` is read and written through
+  the vector methods.
+- A legacy integrated index is read and written through the Legacy Records API.
 
 .. code-block:: python
 

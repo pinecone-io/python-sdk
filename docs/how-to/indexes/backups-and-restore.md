@@ -4,7 +4,9 @@ Backups are point-in-time snapshots of a managed (serverless) or BYOC index. Use
 protect against data loss, create copies of an index, or restore a previous state.
 
 Pod-based indexes cannot be backed up. Their snapshot mechanism is a collection, which has
-a different API. Restoring a collection needs an API version before `2026-07`, and this SDK
+a different API.
+
+Restoring a collection needs an API version before `2026-07`, and this SDK
 cannot do it. See [collections](../collections.md#create-an-index-from-a-collection).
 
 ## Create a backup
@@ -54,6 +56,7 @@ for backup in backups.values():
 
 The token names an offset, not a stable cursor. Backups created or deleted while you
 walk the pages shift later offsets, so a walk can skip a backup or return one twice.
+
 Keying by `backup_id`, as above, removes the duplicates. The token already carries the
 page size, so the SDK drops `limit` from any call that passes a token.
 
@@ -318,7 +321,9 @@ for run in pc.backup_schedules.iter_history(schedule_id="sched-abc123"):
 
 Each history row is a backup the schedule produced or has planned. The next run is
 listed as soon as it is planned, with status `"Initializing"` until it finishes, so filter
-on `run.status == "Ready"` for completed backups. Fields such as `record_count` and
+on `run.status == "Ready"` for completed backups.
+
+Fields such as `record_count` and
 `size_bytes` can be `None` on rows that are not finished.
 {meth}`~pinecone.client.backup_schedules.BackupSchedules.history` returns one page;
 `iter_history` walks all of them.

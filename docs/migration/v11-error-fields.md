@@ -102,10 +102,11 @@ From 11.0:
 - A number gRPC doesn't define reads as the body's `status` string when it has
   one, otherwise `"UNKNOWN"`, and stays in `body["code"]`.
 
-A `FAILED_PRECONDITION` status (`9`) arrives as HTTP 412 from the documents API
-(`index.documents`), which already raised `FailedPreconditionError` in 10.x, and
-as HTTP 400 from every other REST endpoint. The 400 now raises `FailedPreconditionError` with `status_code` 400,
-where 10.x raised a plain `ApiError`; `except ApiError` still catches it.
+A `FAILED_PRECONDITION` status (`9`) arrives with `status_code` 412 from the documents API
+(`index.documents`), which already raised `FailedPreconditionError` in 10.x. Every other
+REST endpoint sends it with `status_code` 400. That response now raises
+`FailedPreconditionError` with `status_code` 400, where 10.x raised a plain `ApiError`;
+`except ApiError` still catches it.
 
 Deleting a namespace an alias points at raises `FailedPreconditionError` with
 `code="FAILED_PRECONDITION"` and `reason="NAMESPACE_TARGETED_BY_ALIAS"` on both

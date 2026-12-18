@@ -34,7 +34,9 @@ print(assistant.status)  # "Ready"
 
 {meth}`~pinecone.client.assistants.Assistants.create` polls until the assistant is
 `"Ready"`, so you can upload files as soon as it returns. Pass `timeout=-1` to return
-immediately and check on it later with `describe`. If the assistant fails to initialize,
+immediately and check on it later with `describe`.
+
+If the assistant fails to initialize,
 polling stops with {exc}`~pinecone.errors.exceptions.PineconeError` instead of waiting
 forever. The region cannot be changed later; an assistant in the wrong one has to be
 recreated.
@@ -138,7 +140,9 @@ if operation.status == "Failed":
 
 `status` is `"Processing"`, `"Completed"` or `"Failed"`. Check `status` rather than
 `error`: a retried operation can still carry an earlier attempt's error message. The
-server keeps finished operations for a limited time. For page-at-a-time listing, see
+server keeps finished operations for a limited time.
+
+For page-at-a-time listing, see
 {meth}`~pinecone.client.assistants.Assistants.list_operations_page` and
 [Pagination](../guides/pagination.md).
 
@@ -291,9 +295,11 @@ for chunk in stream:
 : Arrives last. `finish_reason` tells a complete answer from one cut short, and `usage`
   holds the token counts.
 
-`stream=True` cannot be combined with `json_response=True`. On a streaming request,
-`timeout` bounds the gap between chunks rather than the whole response, and when you do
-not pass it the SDK uses a longer default so a model that pauses to reason is not taken
+`stream=True` cannot be combined with `json_response=True`.
+
+On a streaming request,
+`timeout` bounds the gap between chunks rather than the whole response. When you do
+not pass it, the SDK uses a longer default so a model that pauses to reason is not taken
 for a dead connection. A stream that times out raises
 {exc}`~pinecone.errors.exceptions.PineconeTimeoutError` partway through iteration, after
 earlier chunks have been yielded.

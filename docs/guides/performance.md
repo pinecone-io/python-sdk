@@ -144,8 +144,10 @@ which skips per-batch HTTP overhead entirely.
 A query is one round trip, so parallel batching does not apply. On REST,
 decoding the response is a large share of the latency for big results: a
 `top_k` in the hundreds with `include_values=True` costs far more than the same
-query returning only IDs and scores. Request values and metadata only when you
-use them. gRPC responses are protobuf, so large results decode faster there.
+query returning only IDs and scores.
+
+Request values and metadata only when you use them. gRPC responses are protobuf, so
+large results decode faster there.
 
 ## Async concurrency
 

@@ -1,7 +1,7 @@
 # Pagination
 
 Listings that can grow without bound come back a page at a time. Which page you
-get is decided by an opaque **pagination token**, and the SDK offers two ways to
+get is decided by an opaque **pagination token**. The SDK offers two ways to
 work with it: a paginator that follows the token for you, or a single-page call
 that hands you the token to drive yourself.
 

@@ -118,7 +118,9 @@ latency-sensitive query traffic. Raise it only after measuring; see
 
 This bounds a single request attempt. The SDK retries a batch that times out like any
 other transient failure, so one batch can take several multiples of `timeout` before it
-is reported as failed. Raise `timeout` when batches are large or the network is slow.
+is reported as failed.
+
+Raise `timeout` when batches are large or the network is slow.
 {doc}`/guides/retries` explains what is retried and which retry settings reach the data
 plane.
 

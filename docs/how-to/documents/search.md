@@ -85,7 +85,9 @@ response = index.documents.search(
 #### Optional: set the task type for `EmbedQuery`
 
 `EmbedQuery` embeds the query with the field's `read_parameters`. To override them for one
-search, pass `parameters`. Only `task_type` can be set, and only on a field whose model
+search, pass `parameters`.
+
+Only `task_type` can be set, and only on a field whose model
 accepts it; {meth}`pc.inference.list_models() <pinecone.client.inference.Inference.list_models>`
 lists the models. See {class}`~pinecone.models.documents.score_by.EmbedQuery` for the
 parameter reference.
@@ -192,9 +194,13 @@ To weight terms or combine several full-text clauses, see [Combine clauses](#com
 
 `text` and `query_string` clauses can share one `score_by` list. They are OR'd: a
 document that matches any clause is returned, and one that matches several scores the
-sum of its scores. Repeating a clause does not up-weight it, but one query written as
+sum of its scores.
+
+Repeating a clause does not up-weight it, but one query written as
 both a `text` and a `query_string` clause is not a repeat: a document matching both
-scores the sum of the two. To weight a term, give it a `^N` boost inside a
+scores the sum of the two.
+
+To weight a term, give it a `^N` boost inside a
 `QueryStringQuery`, such as `title:aqueduct^3`. To require terms
 together, use `AND` inside one `QueryStringQuery`.
 
@@ -227,7 +233,9 @@ is a {class}`~pinecone.models.documents.document.Document`: read `doc.id` and
 `doc.score`, then your own fields as attributes (`doc.title`) or by key (`doc["title"]`).
 
 By default a match carries only its ID and score. Name the fields you will read in
-`include_fields`, or pass `["*"]` for every stored field. Use `doc.get("year")` for a
+`include_fields`, or pass `["*"]` for every stored field.
+
+Use `doc.get("year")` for a
 field some documents lack, or check `"year" in doc` first, since attribute and key access
 raise `AttributeError` and `KeyError` when the field is absent. A string field declared
 with `store_text=False` has no stored text to return, and naming it in `include_fields`

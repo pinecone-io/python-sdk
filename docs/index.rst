@@ -3,8 +3,10 @@ Pinecone Python SDK
 
 The Pinecone Python SDK manages indexes with :class:`~pinecone.Pinecone` and
 reads and writes data with the :class:`~pinecone.Index` that ``pc.index("name")``
-returns. New here? Start with the quickstart. Looking up a method? Go to the
-reference section.
+returns.
+
+New here? Start with the quickstart, or go to the reference section to look up
+a method.
 
 .. toctree::
    :maxdepth: 1

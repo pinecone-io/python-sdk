@@ -180,7 +180,9 @@ out.
 Branch on `code`, and on `reason` where it is set, never on the message
 text. `ErrorReason` names the reasons the API documents, except those of the
 namespace-alias endpoints; its members are strings, so they compare equal to
-`reason`. Compare `reason` to a plain string for a reason it doesn't name. New
+`reason`.
+
+Compare `reason` to a plain string for a reason it doesn't name. New
 reasons may be added, so treat a value you don't recognize as if `reason` were
 `None` and act on `code`.
 

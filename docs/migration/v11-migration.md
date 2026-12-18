@@ -1331,10 +1331,10 @@ A `CANCELLED` from the client's own timeout still raises `PineconeTimeoutError`.
 `PineconeTimeoutError` over gRPC, where REST raises `ServiceError` (503, 504).
 
 Over REST, a data-plane
-`FAILED_PRECONDITION` from an endpoint other than the documents API arrives as HTTP
-400 and raises `FailedPreconditionError` where `10.x` raised a plain `ApiError`. The
-documents API (`index.documents`) sends it as HTTP 412, which already raised
-`FailedPreconditionError` in `10.x`.
+`FAILED_PRECONDITION` from an endpoint other than the documents API arrives with
+`status_code` 400. It raises `FailedPreconditionError` where `10.x` raised a plain
+`ApiError`. The documents API (`index.documents`) sends it with `status_code` 412, which
+already raised `FailedPreconditionError` in `10.x`.
 
 Every one of these classes is an `ApiError`, so `except PineconeError` and
 `except ApiError` still catch them. A handler that catches `ApiError` before
