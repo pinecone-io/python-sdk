@@ -14,11 +14,12 @@ class ResponseInfo(StructDictMixin, Struct, kw_only=True, gc=False):
 
     Every data-plane response carries one as ``response_info``, and there are
     two reasons to reach for it. :attr:`request_id` is what a Pinecone support
-    conversation asks you for, when the server sends one. The two LSN
-    properties are how you check read-your-writes: an upsert reports the log
-    position it committed at, and a search reports how far the index has
-    caught up, so you can tell whether a search was allowed to see your write
-    yet.
+    conversation asks you for, when the server sends one.
+
+    The two LSN properties are how you check read-your-writes. An upsert
+    reports the log position it committed at, and a search reports how far the
+    index has caught up. Together they tell you whether a search was allowed
+    to see your write yet.
 
     Reads are eventually consistent, so a query issued immediately after a
     write can legitimately miss it. :meth:`is_reconciled` is the check that
@@ -81,8 +82,10 @@ class ResponseInfo(StructDictMixin, Struct, kw_only=True, gc=False):
     .. versionchanged:: 10.1.0
        Documents API responses now fill both LSN properties: writes report
        :attr:`lsn_committed` and searches report :attr:`lsn_reconciled`. In
-       10.0.0 both were ``None`` there. The 10.0.0 example polled
-       ``documents.fetch`` until :meth:`is_reconciled`, and since a fetch
+       10.0.0 both were ``None`` there.
+
+       The 10.0.0 example polled ``documents.fetch`` until
+       :meth:`is_reconciled`, and since a fetch
        never reports a reconciled position, that loop now never exits. Poll
        ``search`` with a deadline, as above.
 
@@ -164,9 +167,10 @@ class ResponseInfo(StructDictMixin, Struct, kw_only=True, gc=False):
            The v10.0.0 example for this method polled ``fetch``. A fetch
            response never reports a reconciled position, and 10.0.0 never
            read the LSN headers at all, so that loop now runs forever. Poll
-           ``search`` instead, or bound the loop with a timeout. Code that
-           skipped waiting because :attr:`lsn_committed` was ``None`` now
-           waits.
+           ``search`` instead, or bound the loop with a timeout.
+
+           Code that skipped waiting because :attr:`lsn_committed` was
+           ``None`` now waits.
 
         Args:
             target (int): Log position to compare against, normally the
@@ -205,8 +209,10 @@ class BatchResponseInfo(StructDictMixin, Struct, kw_only=True, gc=False):
     A bulk method makes many requests, each with its own headers, and reports
     one of these as its result's ``response_info``. Check it against a
     ``search`` response's ``is_reconciled``, not a fetch: only search reports
-    how far the index has caught up. For a documents ``batch_upsert``,
-    ``lsn_reconciled`` stays ``None``; only ``lsn_committed`` is set. It
+    how far the index has caught up.
+
+    For a documents ``batch_upsert``, ``lsn_reconciled`` stays ``None``; only
+    ``lsn_committed`` is set. It
     keeps the highest log position any successful sub-request reported, which
     is the position the whole batch is durable through.
 

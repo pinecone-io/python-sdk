@@ -1,9 +1,13 @@
 """Every exception the Pinecone SDK raises.
 
-Two families live here. :class:`ApiError` and its subclasses mean the server
-answered with an HTTP error status. The rest are raised by the client with no
-round trip: argument validation, transport failures, and responses the SDK
-could not decode. All of them derive from :class:`PineconeError`.
+Two families live here:
+
+- :class:`ApiError` and its subclasses mean the server answered with an HTTP
+  error status.
+- The rest are raised by the client with no round trip: argument validation,
+  transport failures, and responses the SDK could not decode.
+
+All of them derive from :class:`PineconeError`.
 """
 
 from __future__ import annotations
@@ -62,7 +66,7 @@ def _restore_error(cls: type[PineconeError], args: tuple[Any, ...]) -> PineconeE
 
 
 class ErrorReason(str, Enum):
-    """Reasons the 2026-10 API documents for :attr:`ApiError.reason`.
+    """Reasons the API documents for :attr:`ApiError.reason`.
 
     Each member is a ``str``, so ``exc.reason == ErrorReason.TOO_MANY_DOCUMENTS``
     compares the plain string the server sent. ``reason`` itself stays a
@@ -236,17 +240,22 @@ class ApiError(PineconeError):
     subclass reaches the caller as a bare ``ApiError`` — ``400`` and ``422``,
     which are what a request the server considers malformed produces.
 
-    The attributes mirror the API's error object. ``status_code`` says which
-    class of failure it was, and ``code`` is the server's error code, such as
-    ``"INVALID_ARGUMENT"``. ``reason`` names the exact cause, such as
-    ``"TOO_MANY_DOCUMENTS"``, when the server names one. Only some errors set
-    it, so it is often ``None``. New reasons may be added; treat one you don't
-    recognize as if it were ``None`` and act on ``code``. ``details`` is the
-    dict of machine-readable facts that goes with the reason, or ``None``;
-    :attr:`typed_details` reads its documented keys as typed attributes.
+    The attributes mirror the API's error object:
+
+    - ``status_code`` says which class of failure it was.
+    - ``code`` is the server's error code, such as ``"INVALID_ARGUMENT"``.
+    - ``reason`` names the exact cause, such as ``"TOO_MANY_DOCUMENTS"``,
+      when the server names one. Only some errors set it, so it is often
+      ``None``. New reasons may be added; treat one you don't recognize as if
+      it were ``None`` and act on ``code``.
+    - ``details`` is the dict of machine-readable facts that goes with the
+      reason, or ``None``. :attr:`typed_details` reads its documented keys as
+      typed attributes.
+
     ``details`` holds only a JSON object. When the server sends another shape,
     such as a list or a string, ``details`` is ``None`` and the value stays in
     ``body["error"]["details"]``.
+
     Branch on ``code`` and ``reason``, never on the message text.
 
     ``body`` is the parsed JSON response, or ``None`` when the response is
@@ -520,11 +529,14 @@ class UnauthorizedError(ApiError):
 class ForbiddenError(ApiError):
     """403 — the credential is valid but the operation is not permitted.
 
-    Three causes account for most of these: the key's roles do not cover the
-    operation, a quota on the project or organization has been reached, or a
-    protection setting on the resource forbids it — deletion protection makes
-    :meth:`~pinecone.client.indexes.Indexes.delete` answer ``403`` until you
-    turn it off with :meth:`~pinecone.client.indexes.Indexes.configure`.
+    Three causes account for most of these:
+
+    - The key's roles do not cover the operation.
+    - A quota on the project or organization has been reached.
+    - A protection setting on the resource forbids it. Deletion protection
+      makes :meth:`~pinecone.client.indexes.Indexes.delete` answer ``403``
+      until you turn it off with
+      :meth:`~pinecone.client.indexes.Indexes.configure`.
 
     Retrying never helps. ``message`` carries the server's explanation, which
     is what distinguishes the three.
@@ -611,8 +623,7 @@ class FailedPreconditionError(ApiError):
     An index data-plane ``FAILED_PRECONDITION`` status raises it on both
     transports, such as deleting a namespace an alias still points at
     (``reason`` ``NAMESPACE_TARGETED_BY_ALIAS``). Its ``status_code`` is 412 over
-    gRPC and from the documents API, and 400 from the other REST endpoints, the
-    status the gateway sends.
+    gRPC and from the documents API, and 400 from the other REST endpoints.
     """
 
     def __init__(
@@ -647,9 +658,11 @@ class PayloadTooLargeError(ApiError):
     The cap is on the encoded body, not on a count of items, so a count that
     fits one time can exceed it the next when the items are larger. The
     request was well-formed and a retry unchanged answers ``413`` again; send
-    fewer items per request. A batch of one that still raises this cannot be
-    shrunk further. Only the REST clients raise it; the gRPC transport reports
-    an oversize message with its own status.
+    fewer items per request.
+
+    A batch of one that still raises this cannot be shrunk further. Only the
+    REST clients raise it; the gRPC transport reports an oversize message with
+    its own status.
 
     The class keys on the status code alone. A proxy in front of the service
     rejects the largest bodies with a bare ``413`` and no JSON error code, so
@@ -693,12 +706,15 @@ class RateLimitError(ApiError):
 
     Check ``reason`` first. ``MONTHLY_LIMIT_EXCEEDED`` means a monthly quota
     is spent: no retry succeeds until it resets, so the SDK raises it on the
-    first response without retrying. Any other ``429``, including one whose
-    body names no reason, is retried with backoff under the client's retry
-    settings and raised once those retries run out, or at once if retries
-    are turned off or ``429`` is not in ``RetryConfig.retryable_status_codes``.
-    A ``429`` whose body cannot be read is retried the same way, but when no
-    retry is left it raises ``PineconeConnectionError`` instead, or
+    first response without retrying.
+
+    Any other ``429``, including one whose body names no reason, is retried
+    with backoff under the client's retry settings. The SDK raises it once
+    those retries run out, or at once if retries are turned off or ``429`` is
+    not in ``RetryConfig.retryable_status_codes``.
+
+    A ``429`` whose body cannot be read is retried the same way. When no retry
+    is left, it raises ``PineconeConnectionError`` instead, or
     ``PineconeTimeoutError`` if reading the body timed out. Wait before
     sending it again.
 
@@ -806,8 +822,9 @@ class IndexTerminatedError(PineconeError):
     The terminal states are ``Failed``, ``Terminating`` and ``Disabled``.
     ``Failed`` means the index broke and will not become ready; the other two
     mean something outside this call deleted or disabled the index mid-wait.
-    Either way, waiting longer cannot succeed. ``name`` and ``state`` say
-    which index and which state;
+    Either way, waiting longer cannot succeed.
+
+    ``name`` and ``state`` say which index and which state;
     :meth:`~pinecone.client.indexes.Indexes.describe` confirms whether it
     still exists.
 
@@ -987,7 +1004,7 @@ class IncompatibleResourceWarning(UserWarning):
 
     Emitted once per resource type (indexes, collections, backups, restore
     jobs, backup schedules) per process, the first time a list response
-    includes one; changing the warning filters lets it show again, as with
+    includes one. Changing the warning filters lets it show again, as with
     Python's own once-only warnings. Silence it with
     ``warnings.simplefilter("ignore", IncompatibleResourceWarning)``, or make
     every such list call raise with

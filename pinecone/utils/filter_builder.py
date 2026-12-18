@@ -2,11 +2,12 @@
 
 A ``filter`` argument is a plain dict, and writing that dict out by hand is
 fully supported: ``{"genre": {"$eq": "drama"}}`` is what every method
-accepts, and what :meth:`Condition.to_dict` produces. This module is for
-filters your code assembles rather than writes: :class:`Field` exposes a
-method for each operator (comparison, set, existence and text match), so
-the operator names are checked by your editor instead of typed into a
-string, and ``&`` / ``|`` compose conditions built in
+accepts, and what :meth:`Condition.to_dict` produces.
+
+This module is for filters your code assembles rather than writes.
+:class:`Field` exposes a method for each operator (comparison, set,
+existence and text match), so the operator names are checked by your editor
+instead of typed into a string. ``&`` / ``|`` compose conditions built in
 different places.
 
 Either route produces the same filter, so mixing them is fine.

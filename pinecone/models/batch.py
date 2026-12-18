@@ -41,11 +41,11 @@ class BatchError(Struct, kw_only=True):
             tells you whether a retry could double-write. ``"rejected"`` means
             the attempt reached the server and came back with an error, so the
             write may have landed anyway. ``"unsent"`` means a deadline
-            expired before it was submitted. ``"abandoned"`` means the backend
-            looked down and the rest of the operation was dropped without
-            sending. Treat the set as open — match the values you care about
-            and let the rest fall through, because new ones can appear in a
-            minor release.
+            expired before it was submitted. ``"abandoned"`` means the SDK
+            judged the index unavailable and dropped the rest of the operation
+            without sending it. Treat the set as open — match the values you
+            care about and let the rest fall through, because new ones can
+            appear in a minor release.
         retryable: Whether resending these items could plausibly work.
             ``False`` marks a failure that an immediate resend cannot fix — a
             validation error, a 4xx rejection, or a ``429`` whose reason is
@@ -107,7 +107,7 @@ class BatchResult(Struct, kw_only=True):
 
     The last five attributes are backpressure telemetry rather than results.
     Read them when a bulk write was slower than expected: they say whether the
-    backend was throttling you, and whether the SDK gave up on it.
+    index was throttling your writes, and whether the SDK gave up on it.
 
     Attributes:
         total_item_count: How many items you passed in.
@@ -146,7 +146,7 @@ class BatchResult(Struct, kw_only=True):
         stalled: Whether the host gate's stall detector fired during this
             operation — the adaptive limit was at the floor with consecutive
             all-failed settles, so the remainder was abandoned rather than
-            queued against an apparently-dead backend. Abandoned batches
+            queued against an index that had stopped responding. Abandoned batches
             appear in ``errors`` with ``disposition="abandoned"``; the gate
             itself re-probes after a cool-down.
 

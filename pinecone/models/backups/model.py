@@ -1,4 +1,4 @@
-"""Backup and restore models (2026-07 API)."""
+"""Backup and restore models."""
 
 from __future__ import annotations
 

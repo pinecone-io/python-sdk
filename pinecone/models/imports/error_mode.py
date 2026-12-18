@@ -9,10 +9,12 @@ class ImportErrorMode(str, Enum):
     """What a bulk import does when one record fails: skip it, or stop.
 
     Pass this as ``error_mode`` on ``start_import``. The choice is about how you would
-    rather find out about bad data: ``ABORT`` surfaces the first bad record immediately
-    and imports nothing, which suits data you expect to be clean; ``CONTINUE`` loads
-    everything else and leaves you to reconcile what is missing, which suits a large
-    source you would rather not restart.
+    rather find out about bad data:
+
+    - ``ABORT`` surfaces the first bad record immediately and imports nothing, which
+      suits data you expect to be clean.
+    - ``CONTINUE`` loads everything else and leaves you to reconcile what is missing,
+      which suits a large source you would rather not restart.
 
     Attributes:
         CONTINUE: Skip the failing record and keep importing the rest.

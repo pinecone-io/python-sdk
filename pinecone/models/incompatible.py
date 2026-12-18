@@ -1,11 +1,11 @@
-"""Resources that exist in the project but that API version 2026-10 cannot describe.
+"""Resources that exist in the project but that this SDK version cannot describe.
 
-A resource created with features a newer API version added still counts
-toward the project, but a 2026-10 client cannot show it: list responses leave
+A resource created with features a later API version added still counts
+toward the project, but this SDK version cannot show it. List responses leave
 it out of their items and report only its identifier, the API versions that
-can describe it, and a message. Using this API version to describe or change
-it raises :exc:`~pinecone.errors.FailedPreconditionError` whose ``reason`` is
-``RESOURCE_INCOMPATIBLE_WITH_API_VERSION``.
+can describe it, and a message. Describing or changing it with this SDK
+version raises :exc:`~pinecone.errors.FailedPreconditionError` whose
+``reason`` is ``RESOURCE_INCOMPATIBLE_WITH_API_VERSION``.
 
 Every class here carries the same three fields after its identifier:
 

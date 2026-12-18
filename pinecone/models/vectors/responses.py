@@ -19,10 +19,12 @@ class UpsertResponse(DictLikeStruct, Struct, rename="camel", kw_only=True, gc=Fa
 
     Which fields carry information depends on how you called upsert. Without
     ``batch_size`` the client sends one request, so ``upserted_count`` is the whole
-    answer and every batch counter is ``0``. With ``batch_size`` the client splits the
-    vectors into requests and sends them one at a time; a later request can fail after
-    earlier ones succeeded, so the batch counters and ``errors`` describe a partial
-    success and ``upserted_count`` covers only the batches that landed.
+    answer and every batch counter is ``0``.
+
+    With ``batch_size`` the client splits the vectors into requests and sends them one
+    at a time. A later request can fail after earlier ones succeeded, so the batch
+    counters and ``errors`` describe a partial success and ``upserted_count`` covers
+    only the batches that landed.
 
     Attributes:
         upserted_count (int): Vectors the server accepted. Equals ``total_item_count``

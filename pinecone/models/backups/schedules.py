@@ -1,4 +1,4 @@
-"""Backup schedule models (2026-07 API).
+"""Backup schedule models.
 
 A backup schedule backs up one index on a fixed cadence (``daily``,
 ``weekly`` or ``monthly``). The server picks the run time and reports it
@@ -261,15 +261,16 @@ class BackupScheduleHistoryItem(Struct, kw_only=True):
         source_index_id: Identifier of the index that was backed up.
         source_index_name: Name of the index that was backed up.
         status: ``"Initializing"`` (planned or in progress), ``"Ready"``, or
-            ``"InitializationFailed"``. The 2026-07 API reports a planned
-            run that has not started as ``"Initializing"``. Left as a plain
+            ``"InitializationFailed"``. A planned run that has not started
+            is reported as ``"Initializing"`` too. Left as a plain
             ``str`` so a value the SDK has not seen before still decodes.
         cloud: Cloud provider where the backup is stored.
         region: Cloud region where the backup is stored.
         created_at: When the backup record was created. For a planned run
             that is when the run was planned, not when data was captured.
-        scheduled_execution_at: When a planned run will start, if the server
-            reports it. The 2026-07 API does not, so this is ``None``.
+        scheduled_execution_at: When a planned run will start, or ``None``
+            when the server leaves it out. The server does not report it
+            for any row yet.
         name: Name of the backup, generated as
             ``"{schedule name}-{run timestamp}"``.
         description: Description of the backup, or ``None``.
@@ -311,8 +312,8 @@ class BackupScheduleHistoryItem(Struct, kw_only=True):
     def is_scheduled(self) -> bool:
         """Whether the server reports this row's status as ``"Scheduled"``.
 
-        The 2026-07 API reports a planned run as ``"Initializing"``, so this
-        is ``False`` for every row it returns.
+        The server reports a planned run as ``"Initializing"``, so this is
+        ``False`` for every row.
         """
         return self.status == "Scheduled"
 

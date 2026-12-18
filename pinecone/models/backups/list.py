@@ -482,9 +482,10 @@ class BackupScheduleHistoryList(IncompatibleDisplay):
     def scheduled(self) -> list[BackupScheduleHistoryItem]:
         """Return the rows on this page whose status is ``"Scheduled"``.
 
-        The 2026-07 API reports a planned run as ``"Initializing"``, so this
-        returns an empty list for its responses. To find finished backups,
-        filter on ``status == "Ready"``.
+        The server reports a planned run that has not started as
+        ``"Initializing"``, the same status as a run in progress, so this
+        returns an empty list. To find finished backups, filter on
+        ``status == "Ready"``.
         """
         return [item for item in self._items if item.is_scheduled]
 
