@@ -54,6 +54,10 @@ jobs:
       - name: ruff format --check
         run: uv run --no-sync ruff format --check
 
+      - name: No code comments
+        if: success() || failure()
+        run: uv run --no-sync python scripts/check_comments.py
+
   # ---------------------------------------------------------------------------
   # Prose lint (Vale)
   #
