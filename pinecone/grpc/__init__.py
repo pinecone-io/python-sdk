@@ -151,7 +151,7 @@ def _build_grpc_endpoint(host: str, *, secure: bool, scheme: str | None) -> str:
         PineconeValueError: If *scheme* is ``"https"`` while *secure* is
             ``False``, or names anything other than ``http`` or ``https``.
     """
-    if scheme is not None and scheme not in GRPC_SCHEMES:
+    if scheme is not None and scheme not in GRPC_SCHEMES:  # sdk-lint: allow value-list - SDK option
         raise PineconeValueError(
             f"Invalid gRPC scheme {scheme!r}. Must be one of: {', '.join(GRPC_SCHEMES)}."
         )
@@ -1140,7 +1140,7 @@ class GrpcIndex:
             raise ValidationError("at least one of 'vector' or 'sparse_vector' must be provided")
 
         valid_metrics = {"cosine", "euclidean", "dotproduct"}
-        if metric not in valid_metrics:
+        if metric not in valid_metrics:  # sdk-lint: allow value-list - it sets the merge order
             raise ValidationError(
                 f"Invalid metric {metric!r}. Must be one of: {', '.join(sorted(valid_metrics))}"
             )

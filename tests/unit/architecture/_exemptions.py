@@ -19,7 +19,14 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 MARKER_NAMES = frozenset(
-    {"api-version-literal", "import-layer", "pinecone-host", "raise-builtin", "url-scheme"}
+    {
+        "api-version-literal",
+        "import-layer",
+        "pinecone-host",
+        "raise-builtin",
+        "url-scheme",
+        "value-list",
+    }
 )
 """Every name a marker may allow. A check that adds a marker adds its name here."""
 

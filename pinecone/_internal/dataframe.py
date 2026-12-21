@@ -117,7 +117,7 @@ def _resolve_on_error(on_error: str | None) -> str:
     """Validate an ``on_error`` argument, treating absence as ``"collect"``."""
     if on_error is None:
         return "collect"
-    if on_error not in _ON_ERROR_VALUES:
+    if on_error not in _ON_ERROR_VALUES:  # sdk-lint: allow value-list - an SDK option
         raise PineconeValueError(
             f"on_error must be one of {list(_ON_ERROR_VALUES)}, got {on_error!r}"
         )

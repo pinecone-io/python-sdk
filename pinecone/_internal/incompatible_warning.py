@@ -37,7 +37,7 @@ def warn_incompatible(resource_type: str, incompatible: Sized) -> None:
     turns on ``simplefilter("error", IncompatibleResourceWarning)`` after a
     warning was shown still gets the exception, on every such list call.
     """
-    if resource_type not in _RESOURCE_TYPES:
+    if resource_type not in _RESOURCE_TYPES:  # sdk-lint: allow value-list - SDK code picks it
         raise PineconeValueError(f"unknown resource type {resource_type!r}")
     if not len(incompatible):
         return
