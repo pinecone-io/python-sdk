@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from pinecone import Index
-from pinecone.errors.exceptions import ValidationError
+from pinecone.errors.exceptions import PineconeError, ValidationError
 from pinecone.models.vectors.responses import QueryResponse
 from pinecone.models.vectors.usage import Usage
 from pinecone.models.vectors.vector import ScoredVector
@@ -117,6 +117,12 @@ class TestQueryNamespacesMerge:
 
 
 class TestQueryNamespacesValidation:
+    def test_top_k_below_one_raises_a_pinecone_error(self) -> None:
+        idx = _make_index()
+        with pytest.raises(PineconeError, match="Invalid top_k value 0") as excinfo:
+            idx.query_namespaces(vector=[0.1], namespaces=["a"], metric="cosine", top_k=0)
+        assert isinstance(excinfo.value, ValueError)
+
     def test_query_namespaces_empty_namespaces_raises(self) -> None:
         idx = _make_index()
         with pytest.raises(ValidationError, match="namespaces must be a non-empty list"):

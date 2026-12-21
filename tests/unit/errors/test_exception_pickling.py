@@ -28,6 +28,7 @@ from pinecone.errors.exceptions import (
     ServiceError,
     UnauthorizedError,
 )
+from pinecone.models.vectors.query_aggregator import QueryResultsAggregatorInvalidTopKError
 
 
 def _round_trip(error: PineconeError) -> Any:
@@ -62,6 +63,7 @@ _ERRORS = [
     PineconeTypeError("expected a list", "records[2].your_vector"),
     PineconeRuntimeError("pandas is required for upsert_from_dataframe"),
     ResponseParsingError("could not decode", cause=KeyError("matches")),
+    QueryResultsAggregatorInvalidTopKError(0),
 ]
 
 
