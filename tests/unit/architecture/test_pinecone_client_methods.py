@@ -16,27 +16,13 @@ import pytest
 
 from pinecone import AsyncPinecone, Pinecone
 from pinecone.grpc import PineconeGRPC
-from tests.unit.architecture._rules import RULES, enforce, where
+from tests.unit.architecture._exemptions import allowed_on, without_listed
+from tests.unit.architecture._rules import REPO_ROOT, RULES, enforce, where
 
 RULE = RULES["1"]
 
 ALLOWLIST = Path(__file__).with_name("pinecone_client_methods.txt")
 CLASSES = (Pinecone, AsyncPinecone, PineconeGRPC)
-
-
-def _allowed() -> dict[str, set[str]]:
-    allowed: dict[str, set[str]] = {cls.__name__: set() for cls in CLASSES}
-    for raw in ALLOWLIST.read_text().splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        if ":" in line:
-            cls_name, name = (part.strip() for part in line.split(":", 1))
-            allowed[cls_name].add(name)
-        else:
-            for names in allowed.values():
-                names.add(line)
-    return allowed
 
 
 def _public_methods(cls: type) -> set[str]:
@@ -53,26 +39,22 @@ def _public_methods(cls: type) -> set[str]:
 
 @pytest.mark.parametrize("cls", CLASSES, ids=lambda c: c.__name__)
 def test_no_new_top_level_methods(cls: type) -> None:
-    unexpected = sorted(_public_methods(cls) - _allowed()[cls.__name__])
+    unexpected, stale = without_listed(
+        ALLOWLIST.relative_to(REPO_ROOT).as_posix(),
+        allowed_on(cls.__name__, ALLOWLIST.read_text(encoding="utf-8")),
+        [
+            (
+                name,
+                f"{where(getattr(cls, name))}  {cls.__name__}.{name} is a new top-level method",
+            )
+            for name in sorted(_public_methods(cls))
+        ],
+    )
     enforce(
         RULE,
-        [
-            f"{where(getattr(cls, name))}  {cls.__name__}.{name} is a new top-level method"
-            for name in unexpected
-        ],
+        unexpected,
         change="move the operation under a resource property (pc.indexes, pc.collections, pc.backups, pc.restore_jobs, pc.backup_schedules, pc.inference, pc.assistants, or a new one), on every "
         "client in the same change",
-        exemption="add the name to tests/unit/architecture/pinecone_client_methods.txt",
-    )
-
-
-@pytest.mark.parametrize("cls", CLASSES, ids=lambda c: c.__name__)
-def test_allowlist_has_no_stale_names(cls: type) -> None:
-    enforce(
-        RULE,
-        stale=[
-            f"tests/unit/architecture/pinecone_client_methods.txt  lists {name}, which "
-            f"{cls.__name__} no longer has"
-            for name in sorted(_allowed()[cls.__name__] - _public_methods(cls))
-        ],
+        exemption="add the name and a reason to tests/unit/architecture/pinecone_client_methods.txt",
+        stale=stale,
     )
