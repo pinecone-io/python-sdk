@@ -15,7 +15,7 @@ from typing import Any, TypeAlias
 from msgspec import Struct
 
 from pinecone.models._display import HtmlBuilder, safe_display, truncate_text
-from pinecone.models.assistant._mixin import StructDictMixin
+from pinecone.models._mixin import StructDictMixin
 from pinecone.models.assistant.chat import ChatCitation, ChatUsage
 
 

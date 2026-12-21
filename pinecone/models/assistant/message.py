@@ -8,7 +8,7 @@ from typing import Any
 from msgspec import Struct
 
 from pinecone.models._display import HtmlBuilder, safe_display, truncate_text
-from pinecone.models.assistant._mixin import StructDictMixin
+from pinecone.models._mixin import StructDictMixin
 
 
 class Message(StructDictMixin, Struct, kw_only=True):

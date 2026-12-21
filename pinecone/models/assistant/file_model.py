@@ -7,7 +7,7 @@ from typing import Any
 from msgspec import Struct
 
 from pinecone.models._display import HtmlBuilder, abbreviate_dict, safe_display, truncate_text
-from pinecone.models.assistant._mixin import StructDictMixin
+from pinecone.models._mixin import StructDictMixin
 
 _REMOVED_FIELD_HINTS: dict[str, str] = {
     "percent_done": (

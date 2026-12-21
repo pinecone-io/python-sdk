@@ -114,8 +114,7 @@ A deprecated or legacy method calls its replacement and returns the result. It h
 
 - **Why:** Logic in a forward becomes a second implementation that drifts from the first.
 - **Copy this:** `Pinecone.delete_index`, which is one call to `pc.indexes.delete`.
-- **Enforced by:** `test_flat_shim_no_translation_logic.py`.
-- **Not covered yet:** No check finds current code that imports from a backwards-compatibility package.
+- **Enforced by:** `test_flat_shim_no_translation_logic.py` and `test_import_layers.py` (contract C11).
 
 ### Rule 10: list() on a new resource returns a paginator over every item
 

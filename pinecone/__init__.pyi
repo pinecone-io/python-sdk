@@ -12,7 +12,6 @@ from pinecone.errors.exceptions import ApiError as ApiError, ConflictError as Co
 from pinecone.grpc import GrpcIndex as GrpcIndex
 from pinecone.grpc.future import PineconeFuture as PineconeFuture
 from pinecone.index import Index as Index
-from pinecone.inference.models.index_embed import IndexEmbed as IndexEmbed
 from pinecone.models.admin.api_key import APIKeyList as APIKeyList, APIKeyModel as APIKeyModel, APIKeyRole as APIKeyRole, APIKeyWithSecret as APIKeyWithSecret
 from pinecone.models.admin.invite import InviteList as InviteList, InviteModel as InviteModel, InviteStatus as InviteStatus
 from pinecone.models.admin.organization import OrganizationList as OrganizationList, OrganizationModel as OrganizationModel
@@ -51,6 +50,7 @@ from pinecone.models.imports.model import ImportModel as ImportModel, ImportVali
 from pinecone.models.incompatible import IncompatibleBackup as IncompatibleBackup, IncompatibleBackupSchedule as IncompatibleBackupSchedule, IncompatibleCollection as IncompatibleCollection, IncompatibleIndex as IncompatibleIndex, IncompatibleResource as IncompatibleResource, IncompatibleRestoreJob as IncompatibleRestoreJob
 from pinecone.models.indexes.deployment import ByocDeployment as ByocDeployment, IndexDeployment as IndexDeployment, ManagedDeployment as ManagedDeployment, PodDeployment as PodDeployment
 from pinecone.models.indexes.index import ByocSpecInfo as ByocSpecInfo, IndexModel as IndexModel, IndexSpec as IndexSpec, IndexStatus as IndexStatus, IndexTags as IndexTags, ModelIndexEmbed as ModelIndexEmbed, PodSpecInfo as PodSpecInfo, ServerlessSpecInfo as ServerlessSpecInfo
+from pinecone.models.indexes.index_embed import IndexEmbed as IndexEmbed
 from pinecone.models.indexes.list import IndexList as IndexList
 from pinecone.models.indexes.read_capacity import ReadCapacityAutoScaling as ReadCapacityAutoScaling, ReadCapacityDedicatedConfig as ReadCapacityDedicatedConfig, ReadCapacityDedicatedParams as ReadCapacityDedicatedParams, ReadCapacityDedicatedResponse as ReadCapacityDedicatedResponse, ReadCapacityManualScaling as ReadCapacityManualScaling, ReadCapacityOnDemandResponse as ReadCapacityOnDemandResponse, ReadCapacityParams as ReadCapacityParams, ReadCapacityResponse as ReadCapacityResponse, ReadCapacityStatus as ReadCapacityStatus, ScalingConfigAuto as ScalingConfigAuto, ScalingConfigManual as ScalingConfigManual
 from pinecone.models.indexes.requests import ConfigureIndexRequest as ConfigureIndexRequest, CreateIndexRequest as CreateIndexRequest
