@@ -7,6 +7,7 @@ import inspect
 import threading
 from concurrent.futures import Future
 from types import ModuleType
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -143,6 +144,18 @@ class TestGrpcDataframeUpsert:
 
         for call in mock_channel.upsert.call_args_list:
             assert call[0][1] == "my-ns"
+
+    @pytest.mark.parametrize("kwargs", [{}, {"namespace": None}, {"namespace": ""}])
+    def test_no_namespace_sends_the_default_one(
+        self, grpc_index: GrpcIndex, mock_channel: MagicMock, kwargs: dict[str, Any]
+    ) -> None:
+        pd = pytest.importorskip("pandas")
+        df = pd.DataFrame({"id": ["v1"], "values": [[0.1, 0.2]]})
+        mock_channel.upsert.return_value = {"upserted_count": 1}
+
+        grpc_index.upsert_from_dataframe(df, show_progress=False, **kwargs)
+
+        assert mock_channel.upsert.call_args[0][1] is None
 
     def test_single_batch_when_rows_fit(
         self, grpc_index: GrpcIndex, mock_channel: MagicMock

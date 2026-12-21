@@ -6,12 +6,13 @@ context bodies with the same code and decode them through the same
 These tests hold them to that on the axes a transport port can quietly break:
 identical request snapshots on the wire (method, the ``/assistant``-prefixed
 path, query, body, and the 2026-07 version header) for identical arguments;
-identical signatures, defaults and return annotations modulo the
-``Async*Stream`` return types; identical exception types and messages for the
+identical exception types and messages for the
 client-side rejection matrix and for a backend 400; identical parsed chunk
 sequences out of the streaming wrappers; and — the 2026-07 delta this ticket
 carries — identical documented model lists in the two docstrings, so the enum
 churn cannot land on one transport only.
+
+``tests/unit/architecture/test_client_parity.py`` compares the signatures.
 
 The control-plane and evaluation surface has its own module,
 ``tests/unit/test_async_assistants_parity.py``; this one follows the request
@@ -203,15 +204,6 @@ BACKEND_400_MESSAGE = (
     "Invalid model `claude-3-5-sonnet`. Expected one of: gpt-4o, gpt-4.1, o4-mini, "
     "gpt-5, claude-sonnet-4-5, gemini-2.5-pro."
 )
-
-
-def _comparable(annotation: Any) -> str:
-    """Erase the one difference the two transports are allowed to have."""
-    return (
-        str(annotation)
-        .replace("AsyncChatCompletionStream", "ChatCompletionStream")
-        .replace("AsyncChatStream", "ChatStream")
-    )
 
 
 def _model_doc_block(method: Any) -> str:
@@ -481,42 +473,6 @@ async def test_non_streaming_response_parity(
     assert async_result.context_snippet_count == 16
     assert async_result.content_filter_results == CHAT_RESPONSE["content_filter_results"]
     assert async_result.finish_reason == "tool_calls"
-
-
-@pytest.mark.parametrize("method_name", _METHODS)
-def test_parameter_parity(method_name: str) -> None:
-    sync_params = dict(inspect.signature(getattr(Assistants, method_name)).parameters)
-    async_params = dict(inspect.signature(getattr(AsyncAssistants, method_name)).parameters)
-
-    assert set(sync_params) == set(async_params), (
-        f"{method_name}: parameter names differ — "
-        f"sync-only={set(sync_params) - set(async_params)}, "
-        f"async-only={set(async_params) - set(sync_params)}"
-    )
-
-    for name, sync_param in sync_params.items():
-        async_param = async_params[name]
-        assert sync_param.kind == async_param.kind, (
-            f"{method_name}.{name}: kind differs (sync={sync_param.kind}, async={async_param.kind})"
-        )
-        assert sync_param.default == async_param.default, (
-            f"{method_name}.{name}: default differs "
-            f"(sync={sync_param.default!r}, async={async_param.default!r})"
-        )
-        assert _comparable(sync_param.annotation) == _comparable(async_param.annotation), (
-            f"{method_name}.{name}: annotation differs "
-            f"(sync={sync_param.annotation}, async={async_param.annotation})"
-        )
-
-
-@pytest.mark.parametrize("method_name", _METHODS)
-def test_return_annotation_parity(method_name: str) -> None:
-    sync_return = inspect.signature(getattr(Assistants, method_name)).return_annotation
-    async_return = inspect.signature(getattr(AsyncAssistants, method_name)).return_annotation
-
-    assert _comparable(sync_return) == _comparable(async_return), (
-        f"{method_name}: return annotation differs (sync={sync_return}, async={async_return})"
-    )
 
 
 @pytest.mark.parametrize("method_name", _METHODS)

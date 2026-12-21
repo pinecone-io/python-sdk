@@ -9,14 +9,14 @@ axes a transport port can quietly break:
   path (#173), query string, multipart field set, and the version header — for
   identical arguments, across upload, upsert, delete, describe, list and both
   operations reads;
-* identical signatures, defaults and return annotations modulo
-  ``AsyncPaginator``;
 * identical exception types and message *text* for the failures a caller can
   provoke: the sealed ``operation_type``/``status`` filters, a ``202`` that names
   no file, a ``"Failed"`` operation, and a polling timeout;
 * the same graduated polling shape — the operation record is what gets polled,
   at the same cadence, and the per-call ``2026-04`` client helpers are gone from
   both.
+
+``tests/unit/architecture/test_client_parity.py`` compares the signatures.
 
 The control-plane and evaluation surface has its own module,
 ``tests/unit/test_async_assistants_parity.py``, and the chat/context data plane
@@ -26,7 +26,6 @@ request-snapshot pattern.
 
 from __future__ import annotations
 
-import inspect
 import io
 import json
 import re
@@ -97,16 +96,6 @@ OPERATION_LIST: dict[str, Any] = {
 
 FILE_LIST: dict[str, Any] = {"files": [FILE], "pagination": {"next": "next-token"}}
 
-METHODS = [
-    "delete_file",
-    "describe_file",
-    "describe_operation",
-    "list_files",
-    "list_files_page",
-    "list_operations",
-    "list_operations_page",
-    "upload_file",
-]
 
 REMOVED_HELPERS = ["_list_files_http", "_upsert_http", "_poll_file_until_processed"]
 
@@ -152,11 +141,6 @@ CALLS: dict[str, dict[str, Any]] = {
 WRITE_METHOD = {"upload_file": "upload_file", "upsert_file": "upload_file"}
 
 FAILURE_MESSAGE = "Uploaded file can only currently be either a pdf or txt file"
-
-
-def _comparable(annotation: Any) -> str:
-    """Erase the one difference the two transports are allowed to have."""
-    return str(annotation).replace("AsyncPaginator[", "Paginator[")
 
 
 def _multipart_fields(request: httpx.Request) -> dict[str, bytes] | None:
@@ -270,42 +254,6 @@ def _kwargs(operation_name: str) -> dict[str, Any]:
     if "file_stream" in kwargs:
         kwargs["file_stream"] = io.BytesIO(b"%PDF-1.7 parity")
     return kwargs
-
-
-@pytest.mark.parametrize("method_name", METHODS)
-def test_parameter_parity(method_name: str) -> None:
-    sync_params = dict(inspect.signature(getattr(Assistants, method_name)).parameters)
-    async_params = dict(inspect.signature(getattr(AsyncAssistants, method_name)).parameters)
-
-    assert set(sync_params) == set(async_params), (
-        f"{method_name}: parameter names differ — "
-        f"sync-only={set(sync_params) - set(async_params)}, "
-        f"async-only={set(async_params) - set(sync_params)}"
-    )
-
-    for name, sync_param in sync_params.items():
-        async_param = async_params[name]
-        assert sync_param.kind == async_param.kind, (
-            f"{method_name}.{name}: kind differs (sync={sync_param.kind}, async={async_param.kind})"
-        )
-        assert sync_param.default == async_param.default, (
-            f"{method_name}.{name}: default differs "
-            f"(sync={sync_param.default!r}, async={async_param.default!r})"
-        )
-        assert _comparable(sync_param.annotation) == _comparable(async_param.annotation), (
-            f"{method_name}.{name}: annotation differs "
-            f"(sync={sync_param.annotation}, async={async_param.annotation})"
-        )
-
-
-@pytest.mark.parametrize("method_name", METHODS)
-def test_return_annotation_parity(method_name: str) -> None:
-    sync_return = inspect.signature(getattr(Assistants, method_name)).return_annotation
-    async_return = inspect.signature(getattr(AsyncAssistants, method_name)).return_annotation
-
-    assert _comparable(sync_return) == _comparable(async_return), (
-        f"{method_name}: return annotation differs (sync={sync_return}, async={async_return})"
-    )
 
 
 @pytest.mark.parametrize("helper", REMOVED_HELPERS)

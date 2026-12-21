@@ -59,7 +59,8 @@ Add a method to the sync class, its `Async` twin and, where the operation has a 
 
 - **Why:** People switch clients by adding `await`. A method missing from one client is found by a user.
 - **Copy this:** `Backups` in `pinecone/client/backups.py` and `AsyncBackups` in `pinecone/async_client/backups.py`.
-- **Enforced by:** nothing yet. Follow it anyway.
+- **Exceptions:** The `EXEMPT` table in the test lists each deliberate difference, such as `documents`, which has no gRPC form.
+- **Enforced by:** `test_client_parity.py`. It pairs classes by name, so a new resource needs no entry.
 
 ### Rule 4: imports point one way
 

@@ -7,8 +7,10 @@ adapters, so the pairs should differ only in ``await``. #118's second
 acceptance criterion is that this parity is *preserved*, so it is asserted
 here rather than eyeballed, on the axes a transport port can quietly break:
 identical request snapshots on the wire (method, path, query, body and the
-version header), identical signatures and docstring contracts, and identical
-exception types and messages for client-side rejections.
+version header), identical docstring contracts, and identical exception types
+and messages for client-side rejections.
+
+``tests/unit/architecture/test_client_parity.py`` compares the signatures.
 
 Follows ``tests/unit/test_async_backups_parity.py`` (#113 ∥ #114). Both
 namespaces share one module because each is small — four methods and two —
@@ -238,67 +240,6 @@ async def test_restore_jobs_list_query_string_parity(
     async_snapshot = _snapshot(respx.calls.last.request)
 
     assert async_snapshot == sync_snapshot
-
-
-@pytest.mark.parametrize(("namespace", "method_name"), _METHOD_IDS)
-def test_parameter_parity(namespace: str, method_name: str) -> None:
-    sync_cls, async_cls = _classes(namespace)
-    sync_params = dict(inspect.signature(getattr(sync_cls, method_name)).parameters)
-    async_params = dict(inspect.signature(getattr(async_cls, method_name)).parameters)
-
-    assert set(sync_params) == set(async_params), (
-        f"{namespace}.{method_name}: parameter names differ — "
-        f"sync-only={set(sync_params) - set(async_params)}, "
-        f"async-only={set(async_params) - set(sync_params)}"
-    )
-
-    for name, sync_param in sync_params.items():
-        async_param = async_params[name]
-        assert sync_param.kind == async_param.kind, (
-            f"{namespace}.{method_name}.{name}: kind differs "
-            f"(sync={sync_param.kind}, async={async_param.kind})"
-        )
-        assert sync_param.default == async_param.default, (
-            f"{namespace}.{method_name}.{name}: default differs "
-            f"(sync={sync_param.default!r}, async={async_param.default!r})"
-        )
-        assert str(sync_param.annotation) == str(async_param.annotation), (
-            f"{namespace}.{method_name}.{name}: annotation differs "
-            f"(sync={sync_param.annotation}, async={async_param.annotation})"
-        )
-
-
-@pytest.mark.parametrize(("namespace", "method_name"), _METHOD_IDS)
-def test_return_annotation_parity(namespace: str, method_name: str) -> None:
-    sync_cls, async_cls = _classes(namespace)
-    sync_return = str(inspect.signature(getattr(sync_cls, method_name)).return_annotation)
-    async_return = str(inspect.signature(getattr(async_cls, method_name)).return_annotation)
-
-    assert async_return == sync_return, (
-        f"{namespace}.{method_name}: return annotation differs "
-        f"(sync={sync_return}, async={async_return})"
-    )
-
-
-@pytest.mark.parametrize(("namespace", "method_name"), _METHOD_IDS)
-def test_sync_is_blocking_and_async_is_a_coroutine(namespace: str, method_name: str) -> None:
-    sync_cls, async_cls = _classes(namespace)
-    assert inspect.iscoroutinefunction(getattr(async_cls, method_name))
-    assert not inspect.iscoroutinefunction(getattr(sync_cls, method_name))
-
-
-@pytest.mark.parametrize("namespace", [name for name, _, _, _ in _PAIRS])
-def test_no_public_method_drift(namespace: str) -> None:
-    sync_cls, async_cls = _classes(namespace)
-
-    def public(cls: type) -> set[str]:
-        return {
-            name
-            for name, _ in inspect.getmembers(cls, callable)
-            if not name.startswith("_") or name == "__repr__"
-        }
-
-    assert public(sync_cls) == public(async_cls)
 
 
 @pytest.mark.parametrize("heading", ["Args", "Returns"])
