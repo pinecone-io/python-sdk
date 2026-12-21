@@ -4,6 +4,10 @@ Each test here holds one design rule of the SDK. They are separate from the unit
 
 **If one fails, your change breaks the design. Change your code, not the test.**
 
+A failure marked `DESIGN CONSTRAINT` names the rule it breaks by number. Find it below.
+
+A failure marked `CHECKER ERROR` means the check stopped before it could judge the design. Fix the error it prints.
+
 Run them with:
 
 ```bash

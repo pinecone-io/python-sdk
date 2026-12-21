@@ -4,10 +4,28 @@ from __future__ import annotations
 
 import importlib
 import sys
+from collections.abc import Iterable
+from pathlib import Path
+from types import ModuleType
 
-from tests.unit.architecture._rules import RULES
+from tests.unit.architecture._rules import RULES, enforce, where_text
 
 RULE = RULES["11"]
+
+
+def _enforce_dir_lists(module: ModuleType, expected: Iterable[str]) -> None:
+    listed = dir(module)
+    at = where_text(Path(str(module.__file__)), r"^def __dir__\b")
+    enforce(
+        RULE,
+        [
+            f"{at}  dir({module.__name__}) does not list {name!r}"
+            for name in sorted(expected)
+            if name not in listed
+        ],
+        change=f"export the name through _LAZY_IMPORTS in {module.__name__}, and return those "
+        "names from its __dir__, the way pinecone/models/__init__.py does",
+    )
 
 
 def _fresh_import(module_name: str) -> object:
@@ -25,7 +43,6 @@ def test_pinecone_dir_includes_lazy_names() -> None:
     """dir(pinecone) should list lazy-loaded classes even before they are accessed."""
     import pinecone
 
-    names = dir(pinecone)
     lazy_names = {
         "Pinecone",
         "AsyncPinecone",
@@ -39,15 +56,13 @@ def test_pinecone_dir_includes_lazy_names() -> None:
         "PodSpec",
         "QueryResponse",
     }
-    for name in lazy_names:
-        assert name in names, f"{name!r} missing from dir(pinecone)"
+    _enforce_dir_lists(pinecone, lazy_names)
 
 
 def test_pinecone_dir_includes_eagerly_loaded() -> None:
     """dir(pinecone) should also include eagerly-loaded names."""
     import pinecone
 
-    names = dir(pinecone)
     eager_names = {
         "PineconeConfig",
         "ApiError",
@@ -56,23 +71,19 @@ def test_pinecone_dir_includes_eagerly_loaded() -> None:
         "CloudProvider",
         "__version__",
     }
-    for name in eager_names:
-        assert name in names, f"{name!r} missing from dir(pinecone)"
+    _enforce_dir_lists(pinecone, eager_names)
 
 
 def test_indexes_subpackage_dir() -> None:
     from pinecone.models import indexes
 
-    names = dir(indexes)
     expected = {"IndexModel", "IndexStatus", "IndexList", "ServerlessSpec", "PodSpec", "ByocSpec"}
-    for name in expected:
-        assert name in names, f"{name!r} missing from dir(pinecone.models.indexes)"
+    _enforce_dir_lists(indexes, expected)
 
 
 def test_vectors_subpackage_dir() -> None:
     from pinecone.models import vectors
 
-    names = dir(vectors)
     expected = {
         "SparseValues",
         "Usage",
@@ -88,14 +99,11 @@ def test_vectors_subpackage_dir() -> None:
         "Pagination",
         "UpdateResponse",
     }
-    for name in expected:
-        assert name in names, f"{name!r} missing from dir(pinecone.models.vectors)"
+    _enforce_dir_lists(vectors, expected)
 
 
 def test_collections_subpackage_dir() -> None:
     from pinecone.models import collections
 
-    names = dir(collections)
     expected = {"CollectionModel", "CollectionList"}
-    for name in expected:
-        assert name in names, f"{name!r} missing from dir(pinecone.models.collections)"
+    _enforce_dir_lists(collections, expected)

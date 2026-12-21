@@ -14,7 +14,7 @@ from pathlib import Path
 from pinecone import AsyncIndex, Index
 from pinecone.grpc import GrpcIndex
 from tests.unit.architecture._exemptions import without_listed
-from tests.unit.architecture._rules import REPO_ROOT, RULES, enforce, where
+from tests.unit.architecture._rules import RULES, enforce, where
 from tests.unit.architecture._subjects import client_classes, family_name, public_methods
 
 RULE = RULES["8"]
@@ -50,7 +50,7 @@ def without_timeout(classes: Iterable[type]) -> Iterator[tuple[str, str]]:
 
 def test_every_data_plane_method_accepts_timeout() -> None:
     violations, stale = without_listed(
-        f"{Path(__file__).relative_to(REPO_ROOT).as_posix()} EXEMPT",
+        Path(__file__),
         EXEMPT,
         without_timeout(data_plane_classes()),
     )
