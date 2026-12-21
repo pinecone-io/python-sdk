@@ -161,12 +161,12 @@ Don't write a sleep loop in a resource. Compute each sleep with `poll_sleep_seco
 
 ### Rule 15: unit tests are sealed, and every API operation has a conformance test
 
-A unit test never reads a `PINECONE_*` variable or reaches the network. Each operation in the API spec has a test in `tests/unit/conformance/` that claims it with `@pytest.mark.api_op`.
+A unit test never reads a `PINECONE_*` variable or reaches the network. Each operation in the API spec has a test in `tests/unit/conformance/` that claims it with `@api_op`.
 
 - **Why:** A test that depends on a live service or a local key fails for the wrong reason.
 - **Copy this:** `tests/unit/conformance/test_db_control_backups_2026_07.py`.
-- **Enforced by:** `tests/unit/conftest.py`, which refuses network access in every unit test.
-- **Not covered yet:** No check finds an operation without a conformance test.
+- **Enforced by:** `tests/unit/conftest.py`, which refuses network access in every unit test, and `test_conformance_claims.py`.
+- **Not covered yet:** A new API operation is seen only after `scripts/api_coverage.py --write-manifest` has run.
 
 ## Supporting rules
 
