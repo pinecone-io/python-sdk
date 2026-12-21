@@ -9,6 +9,7 @@ the module's ``RULE``. A checker that cannot do its job raises
 from __future__ import annotations
 
 import inspect
+import re
 import textwrap
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -98,7 +99,8 @@ RULES: dict[str, Rule] = {
         Rule(
             "11",
             "import pinecone stays cheap",
-            "move the import into the function that needs it, or export the name through "
+            "move the import into the function that needs it, the way "
+            "pinecone/_internal/dataframe.py imports pandas, or export the name through "
             "_LAZY_IMPORTS in pinecone/__init__.py",
         ),
         Rule(
@@ -111,7 +113,8 @@ RULES: dict[str, Rule] = {
             "13",
             "API versions, hosts and paths come from one place",
             "import the version or host from pinecone/_internal/constants.py, build URLs "
-            "with normalize_host(), and encode each path value with quote(value, safe='')",
+            "with normalize_host(), and encode each path value with quote(value, safe=''), the "
+            "way pinecone/client/backups.py does",
         ),
         Rule(
             "14",
@@ -129,7 +132,8 @@ RULES: dict[str, Rule] = {
         Rule(
             "S1",
             "every internal helper has a caller",
-            "delete the helper and its test, or call it from the code it was written for",
+            "delete the helper and its test, or call it from the code it was written for, the way "
+            "Indexes.delete calls poll_sleep_seconds",
         ),
         Rule(
             "S2",
@@ -140,10 +144,16 @@ RULES: dict[str, Rule] = {
         Rule(
             "S3",
             "every check in this directory explains its failure",
-            "give the test module a RULE from _rules.py and report findings with enforce()",
+            "give the test module a RULE from _rules.py and report findings with enforce(), "
+            "the way test_no_orjson.py does",
         ),
     )
 }
+
+BREAK_THE_CYCLE = (
+    "break the import cycle: move one import under `if TYPE_CHECKING:` or into the "
+    "function that needs it, the way pinecone/_internal/indexes_helpers.py imports IndexModel"
+)
 
 
 class DesignViolationError(AssertionError):
@@ -228,8 +238,26 @@ def where(obj: Any) -> str:
     """``path:line`` of a function, class or property, relative to the repository root."""
     target: Any = obj.fget if isinstance(obj, property) else obj
     target = inspect.unwrap(target)
-    path = Path(inspect.getsourcefile(target) or "").resolve()
-    line = inspect.getsourcelines(target)[1]
-    if path.is_relative_to(REPO_ROOT):
-        return f"{path.relative_to(REPO_ROOT).as_posix()}:{line}"
-    return f"{path}:{line}"
+    path = Path(inspect.getsourcefile(target) or "")
+    return _shown(path, inspect.getsourcelines(target)[1])
+
+
+def where_member(cls: type, name: str) -> str:
+    """``path:line`` of a class member, or of the class if the member has no source of its own."""
+    try:
+        return where(getattr(cls, name))
+    except (TypeError, OSError):
+        return where(cls)
+
+
+def where_text(path: Path, pattern: str) -> str:
+    """``path:line`` of the first line in *path* that matches *pattern*, or of line 1."""
+    text = path.read_text(encoding="utf-8")
+    match = re.search(pattern, text, re.MULTILINE)
+    return _shown(path, text.count("\n", 0, match.start()) + 1 if match else 1)
+
+
+def _shown(path: Path, line: int) -> str:
+    path = path.resolve()
+    shown = path.relative_to(REPO_ROOT) if path.is_relative_to(REPO_ROOT) else path
+    return f"{shown.as_posix()}:{line}"
