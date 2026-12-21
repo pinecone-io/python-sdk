@@ -7,6 +7,7 @@ through the real reporting hook in ``conftest.py`` and read what pytest prints.
 
 from __future__ import annotations
 
+import functools
 import importlib
 import os
 import re
@@ -27,6 +28,8 @@ from tests.unit.architecture._rules import (
     Rule,
     enforce,
     failure_message,
+    where,
+    where_member,
 )
 
 RULE = RULES["S3"]
@@ -165,6 +168,16 @@ def test_enforce_passes_with_nothing_to_report() -> None:
     enforce(RULES["4"], [], stale=[])
     with pytest.raises(DesignViolationError):
         enforce(RULES["4"], [], stale=["pinecone/x.py:1  excuses nothing"])
+
+
+def test_a_member_without_source_is_located_at_its_class() -> None:
+    class Client:
+        generated = functools.partial(print)
+
+        def written(self) -> None: ...
+
+    assert where_member(Client, "generated") == where(Client)
+    assert where_member(Client, "written") == where(Client.written)
 
 
 def test_a_child_reports_what_it_prints() -> None:

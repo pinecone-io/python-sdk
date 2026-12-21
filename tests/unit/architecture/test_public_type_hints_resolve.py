@@ -37,7 +37,10 @@ def _public_callables() -> list[tuple[str, typing.Any]]:
 def _resolved_hints(label: str, func: typing.Any) -> dict[str, typing.Any]:
     try:
         return typing.get_type_hints(func)
-    except (NameError, AttributeError, TypeError) as exc:
+    except Exception as exc:
+        broken_source_file = isinstance(exc, SyntaxError) and exc.filename
+        if broken_source_file:
+            raise
         finding = f"{where(func)}  {label}: {exc}"
         raise DesignViolationError(failure_message(RULE, [finding])) from exc
 
@@ -49,10 +52,12 @@ def test_get_type_hints_resolves(label: str, func: typing.Any) -> None:
     _resolved_hints(label, func)
 
 
-def test_an_annotation_missing_from_its_module_is_reported() -> None:
-    def broken(value: typing.Missing) -> None: ...  # type: ignore[name-defined]
+@pytest.mark.parametrize("annotation", ["typing.Missing", "Missing", "not an expression"])
+def test_an_annotation_that_does_not_resolve_is_reported(annotation: str) -> None:
+    def broken(value: typing.Any) -> None: ...
 
-    with pytest.raises(DesignViolationError, match=r"broken: .*Missing"):
+    broken.__annotations__["value"] = annotation
+    with pytest.raises(DesignViolationError, match="broken: "):
         _resolved_hints("broken", broken)
 
 
@@ -67,7 +72,7 @@ def test_add_string_field_embed_hints_name_the_config_classes() -> None:
         [
             f"{where(func)}  the hint of {name} does not name {config.__name__}"
             for name, config in expected.items()
-            if config not in typing.get_args(hints[name])
+            if config not in typing.get_args(hints.get(name))
         ],
         change="name the config class in the annotation of the parameter that takes it, the "
         "way _embed_aspect in pinecone/schema_builder.py does",

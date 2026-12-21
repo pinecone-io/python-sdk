@@ -18,7 +18,7 @@ import pytest
 
 from pinecone import AsyncIndex, Index
 from pinecone.grpc import GrpcIndex
-from tests.unit.architecture._rules import RULES, enforce, where, where_text
+from tests.unit.architecture._rules import RULES, enforce, where_member, where_text
 
 RULE = RULES["1"]
 
@@ -59,7 +59,7 @@ def test_no_new_top_level_methods(cls: type) -> None:
     enforce(
         RULE,
         [
-            f"{where(getattr(cls, name))}  {cls.__name__}.{name} is a new top-level method"
+            f"{where_member(cls, name)}  {cls.__name__}.{name} is a new top-level method"
             for name in unexpected
         ],
         change="move the operation under a resource property (index.documents, index.namespaces, index.namespace_aliases, or a new one), on every "

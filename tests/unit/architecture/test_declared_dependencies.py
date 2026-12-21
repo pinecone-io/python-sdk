@@ -263,8 +263,10 @@ def test_public_surface_imports_without_undeclared_typing_extensions() -> None:
     """
     program = """
         import sys
+        from pathlib import Path
 
         from tests.unit.architecture._child import raised_at
+        from tests.unit.architecture._rules import where_text
 
         class _Refuse:
             def find_spec(self, fullname, path=None, target=None):
@@ -288,9 +290,10 @@ def test_public_surface_imports_without_undeclared_typing_extensions() -> None:
             print(f"{refused_at(exc)}  needs typing_extensions, so import pinecone fails")
             raise SystemExit
 
-        names = sorted(pinecone._LAZY_IMPORTS)
+        names = sorted(getattr(pinecone, "_LAZY_IMPORTS", ()))
         if len(names) < 100:
-            raise SystemExit(f"only {len(names)} lazy exports found")
+            at = where_text(Path("pinecone/__init__.py"), "^_LAZY_IMPORTS")
+            print(f"{at}  only {len(names)} names are exported lazily, expected 100 or more")
 
         first_broken = {}
         for name in names:

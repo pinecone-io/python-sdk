@@ -93,12 +93,16 @@ def test_lazy_models_getattr_unknown_raises_attribute_error(
 )
 def test_lazy_models_dir_includes_lazy_names(module_path: str) -> None:
     mod = importlib.import_module(module_path)
+    lazy_names = set(getattr(mod, "_LAZY_IMPORTS", ()))
+    found = [
+        f"{_at(mod, r'^def __dir__')}  dir({module_path}) does not list {name!r}"
+        for name in sorted(lazy_names - set(dir(mod)))
+    ]
+    if not lazy_names:
+        found.append(f"{_at(mod, r'^_LAZY_IMPORTS')}  {module_path} exports nothing lazily")
     enforce(
         RULE,
-        [
-            f"{_at(mod, r'^def __dir__')}  dir({module_path}) does not list {name!r}"
-            for name in sorted(set(mod._LAZY_IMPORTS) - set(dir(mod)))
-        ],
-        change="return the _LAZY_IMPORTS names from the module's __dir__, the way "
+        found,
+        change="list the exports in _LAZY_IMPORTS and return them from the module's __dir__, the way "
         "pinecone/models/__init__.py does",
     )

@@ -87,27 +87,35 @@ _PROGRAM = textwrap.dedent(
 
     before = set(sys.modules)
     sys.meta_path.insert(0, RecordImporter())
-    exec(compile(sys.argv[1], "<entry point>", "exec"))
-    loaded = sorted(set(sys.modules) - before)
+    statement, *forbidden = sys.argv[1:]
+    missing = set()
+    try:
+        exec(compile(statement, "<entry point>", "exec"))
+    except ModuleNotFoundError as exc:
+        if not {exc.name, (exc.name or "").split(".")[0]} & set(forbidden):
+            raise
+        missing.add(exc.name)
+    loaded = sorted(set(sys.modules) - before | missing)
     print(json.dumps({name: importers.get(name, "pinecone/__init__.py:1") for name in loaded}))
     """
 )
 
 
-def loaded_by(statement: str) -> dict[str, str]:
-    """Modules a fresh interpreter loads to run *statement*, with the import that loads each.
+def loaded_by(budget: Budget) -> dict[str, str]:
+    """Modules a fresh interpreter loads to run the statement, with the import that loads each.
 
-    The import is the ``path:line`` of the nearest ``pinecone/`` frame.
+    The import is the ``path:line`` of the nearest ``pinecone/`` frame. A forbidden
+    module that is not installed counts as loaded, because the statement asks for it.
     """
     result = subprocess.run(  # noqa: S603 — fixed argv; statement comes from the table above
-        [sys.executable, "-E", "-s", "-c", _PROGRAM, statement],
+        [sys.executable, "-E", "-s", "-c", _PROGRAM, budget.statement, *budget.forbidden],
         capture_output=True,
         text=True,
         cwd=REPO_ROOT,
         timeout=60,
     )
     if result.returncode != 0:
-        raise CheckerError(f"{statement!r} failed:\n{result.stderr[-3000:]}")
+        raise CheckerError(f"{budget.statement!r} failed:\n{result.stderr[-3000:]}")
     loaded: dict[str, str] = json.loads(result.stdout.strip().splitlines()[-1])
     return loaded
 
@@ -126,7 +134,7 @@ def over_budget(budget: Budget, loaded: dict[str, str]) -> dict[str, str]:
 @pytest.mark.parametrize("budget", BUDGETS, ids=[b.statement for b in BUDGETS])
 def test_entry_point_stays_within_its_import_budget(budget: Budget) -> None:
     entry = f"{where_text(Path(__file__), '^BUDGETS')}  {budget.statement!r}"
-    reached = over_budget(budget, loaded_by(budget.statement))
+    reached = over_budget(budget, loaded_by(budget))
     enforce(
         RULE,
         [
@@ -156,6 +164,13 @@ def test_budget_catches_a_deliberate_violation() -> None:
     budget = Budget(
         'from pinecone import Pinecone; Pinecone(api_key="x").indexes', ("pinecone.client",)
     )
-    reached = over_budget(budget, loaded_by(budget.statement))
+    reached = over_budget(budget, loaded_by(budget))
     assert list(reached) == ["pinecone.client"]
     assert reached["pinecone.client"].startswith("pinecone/_client.py:")
+
+
+def test_a_forbidden_module_that_is_not_installed_is_still_over_budget() -> None:
+    statement = "import zz_not_installed"
+    assert list(loaded_by(Budget(statement, ("zz_not_installed",)))) == ["zz_not_installed"]
+    with pytest.raises(CheckerError, match="zz_not_installed"):
+        loaded_by(Budget(statement, ("pandas",)))

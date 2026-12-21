@@ -23,7 +23,6 @@ import pytest
 import pinecone
 from pinecone._internal.adapters._decode import decode_response
 from pinecone._internal.adapters.inference_adapter import InferenceAdapter
-from pinecone.errors.exceptions import ResponseParsingError
 from pinecone.models.inference.embed import EmbeddingsList
 from tests.unit.architecture._rules import (
     RULES,
@@ -133,8 +132,10 @@ def _decode_from_newer_server(payload: Any, model: type[msgspec.Struct]) -> Any:
     """Decode *payload*, which holds something this SDK version does not know."""
     try:
         return _decode(payload, model)
-    except ResponseParsingError as exc:
-        finding = f"{where(model)}  {model.__name__} rejects a response from a newer server: {exc}"
+    except Exception as exc:
+        finding = (
+            f"{where(model)}  {model.__name__} rejects a response from a newer server: {exc!r}"
+        )
         raise DesignViolationError(failure_message(RULE, [finding])) from exc
 
 
@@ -203,3 +204,14 @@ def test_a_closed_enum_is_reported_as_a_design_violation() -> None:
         _decode_from_newer_server(with_unknown_value(payload, path), _ClosedModel)
 
     assert f"  {where(_ClosedModel)}  _ClosedModel rejects a response" in str(caught.value)
+
+
+def test_an_adapter_that_looks_up_an_unknown_value_is_reported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    known = {"Ready": _ClosedModel(_ClosedStatus.READY)}
+    monkeypatch.setitem(
+        ADAPTER_DECODED, _ClosedModel, lambda data: known[json.loads(data)["status"]]
+    )
+    with pytest.raises(DesignViolationError, match="KeyError"):
+        _decode_from_newer_server({"status": "Paused"}, _ClosedModel)

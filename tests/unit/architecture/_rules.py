@@ -237,6 +237,14 @@ def where(obj: Any) -> str:
     return _shown(path, inspect.getsourcelines(target)[1])
 
 
+def where_member(cls: type, name: str) -> str:
+    """``path:line`` of a class member, or of the class if the member has no source of its own."""
+    try:
+        return where(getattr(cls, name))
+    except (TypeError, OSError):
+        return where(cls)
+
+
 def where_text(path: Path, pattern: str) -> str:
     """``path:line`` of the first line in *path* that matches *pattern*, or of line 1."""
     text = path.read_text(encoding="utf-8")
