@@ -1990,6 +1990,7 @@ class Index:
         *,
         error_mode: str | None = None,
         integration_id: str | None = None,
+        timeout: float | None = None,
     ) -> StartImportResponse:
         """Start a server-side bulk import of vectors from cloud storage.
 
@@ -2013,6 +2014,8 @@ class Index:
             integration_id (str | None): ID of a storage integration in your
                 project that grants Pinecone read access to a private bucket. Its
                 cloud provider must match the scheme of *uri*.
+            timeout (float | None): Per-request timeout in seconds, e.g. ``10.0``.
+                Overrides the client-level default for this call only.
 
         Returns:
             :class:`~pinecone.models.imports.model.StartImportResponse` with ``id``, the
@@ -2083,16 +2086,18 @@ class Index:
         from pinecone._internal.http_client import NO_RETRY_AFTER_SEND
 
         response = self._http.post(
-            "/bulk/imports", json=body, extensions={NO_RETRY_AFTER_SEND: True}
+            "/bulk/imports", timeout=timeout, json=body, extensions={NO_RETRY_AFTER_SEND: True}
         )
         return self._imports_adapter.to_start_import_response(response.content)
 
-    def describe_import(self, id: str | int) -> ImportModel:
+    def describe_import(self, id: str | int, *, timeout: float | None = None) -> ImportModel:
         """Describe a bulk import operation by ID.
 
         Args:
             id: The ``id`` :meth:`start_import` returned, e.g. ``"1"``. An
                 ``int`` is accepted and converted to a string.
+            timeout (float | None): Per-request timeout in seconds, e.g. ``10.0``.
+                Overrides the client-level default for this call only.
 
         Returns:
             :class:`~pinecone.models.imports.model.ImportModel` with ``status``
@@ -2128,15 +2133,17 @@ class Index:
         """
         str_id = self._validate_import_id(id)
         logger.info("Describing import %s", str_id)
-        response = self._http.get(f"/bulk/imports/{quote(str_id, safe='')}")
+        response = self._http.get(f"/bulk/imports/{quote(str_id, safe='')}", timeout=timeout)
         return self._imports_adapter.to_import_model(response.content)
 
-    def cancel_import(self, id: str | int) -> None:
+    def cancel_import(self, id: str | int, *, timeout: float | None = None) -> None:
         """Cancel a bulk import operation by ID.
 
         Args:
             id: The ``id`` :meth:`start_import` returned, e.g. ``"1"``. An
                 ``int`` is accepted and converted to a string.
+            timeout (float | None): Per-request timeout in seconds, e.g. ``10.0``.
+                Overrides the client-level default for this call only.
 
         Returns:
             None. Poll :meth:`describe_import` to see the import reach
@@ -2159,13 +2166,14 @@ class Index:
         """
         str_id = self._validate_import_id(id)
         logger.info("Cancelling import %s", str_id)
-        self._http.delete(f"/bulk/imports/{quote(str_id, safe='')}")
+        self._http.delete(f"/bulk/imports/{quote(str_id, safe='')}", timeout=timeout)
 
     def list_imports(
         self,
         *,
         limit: int | None = None,
         pagination_token: str | None = None,
+        timeout: float | None = None,
     ) -> Iterator[ImportModel]:
         """List every bulk import on this index, following pagination.
 
@@ -2179,6 +2187,9 @@ class Index:
                 Omit to let the server choose the page size.
             pagination_token (str | None): Token to resume from, when you are
                 continuing a listing rather than starting one.
+            timeout (float | None): Per-request timeout in seconds, e.g. ``10.0``.
+                Applies to each page request, not to the whole listing. Overrides the
+                client-level default for this call only.
 
         Yields:
             :class:`~pinecone.models.imports.model.ImportModel` for each import
@@ -2205,7 +2216,7 @@ class Index:
             params["paginationToken"] = pagination_token
 
         while True:
-            response = self._http.get("/bulk/imports", params=params)
+            response = self._http.get("/bulk/imports", timeout=timeout, params=params)
             import_list = self._imports_adapter.to_import_list(response.content)
             yield from import_list
             next_token = import_list.pagination.next if import_list.pagination else None
@@ -2218,6 +2229,7 @@ class Index:
         *,
         limit: int | None = None,
         pagination_token: str | None = None,
+        timeout: float | None = None,
     ) -> ImportList:
         """Fetch one page of bulk imports, holding the token yourself.
 
@@ -2230,6 +2242,8 @@ class Index:
                 ``10``.
             pagination_token (str | None): ``pagination.next`` from the previous
                 response. ``None`` (default) fetches the first page.
+            timeout (float | None): Per-request timeout in seconds, e.g. ``10.0``.
+                Overrides the client-level default for this call only.
 
         Returns:
             :class:`~pinecone.models.imports.list.ImportList` you can iterate for this
@@ -2258,7 +2272,7 @@ class Index:
         if pagination_token is not None:
             params["paginationToken"] = pagination_token
 
-        response = self._http.get("/bulk/imports", params=params)
+        response = self._http.get("/bulk/imports", timeout=timeout, params=params)
         return self._imports_adapter.to_import_list(response.content)
 
     def close(self) -> None:

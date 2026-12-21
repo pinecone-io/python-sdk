@@ -103,8 +103,7 @@ A public method takes keyword arguments, except that one leading identifier, suc
 - **Why:** Parameters can then be added or reordered without breaking callers, and a caller can bound any request.
 - **Copy this:** `Documents` in `pinecone/client/documents.py`.
 - **Exceptions:** The 9.x methods, `Inference.embed`, `Inference.rerank` and `upsert_from_dataframe` keep their positional order. The test lists them.
-- **Enforced by:** `test_keyword_only_methods.py`.
-- **Not covered yet:** No check finds a data-plane method without `timeout=`.
+- **Enforced by:** `test_keyword_only_methods.py`, `test_data_plane_timeout.py`.
 
 ### Rule 9: old names forward to their replacement and do nothing else
 
