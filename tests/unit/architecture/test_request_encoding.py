@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from tests.unit.architecture._exemptions import without_listed
-from tests.unit.architecture._names import uses_of
+from tests.unit.architecture._names import source_files, uses_of
 from tests.unit.architecture._rules import REPO_ROOT, RULES, enforce
 
 RULE = RULES["5"]
@@ -44,17 +44,12 @@ EXEMPT = {
 
 def other_encoders(root: Path) -> list[tuple[str, str]]:
     """``(path: function, path:line  problem)`` for each encoder used outside the transport."""
-    found = []
-    for path in sorted((root / "pinecone").rglob("*.py")):
-        rel = path.relative_to(root)
-        if rel.as_posix() in OWNERS:
-            continue
-        is_package = path.stem == "__init__"
-        module = ".".join((rel.parent if is_package else rel.with_suffix("")).parts)
-        for owner, line, name in uses_of(ENCODERS, path.read_text("utf-8"), module, is_package):
-            place = f"{rel.as_posix()}: {owner or 'module level'}"
-            found.append((place, f"{rel.as_posix()}:{line}  uses {name}"))
-    return found
+    return [
+        (f"{source.path}: {owner or 'module level'}", f"{source.path}:{line}  uses {name}")
+        for source in source_files(root)
+        if source.path not in OWNERS
+        for owner, line, name in uses_of(ENCODERS, source)
+    ]
 
 
 def test_only_the_transport_encodes_a_request_body() -> None:

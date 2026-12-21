@@ -8,8 +8,29 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
 
 from tests.unit.architecture._import_scan import resolve_from
+
+
+@dataclass(frozen=True)
+class SourceFile:
+    """One module of ``pinecone/``. *path* is relative to the repository."""
+
+    path: str
+    module: str
+    is_package: bool
+    text: str
+
+
+def source_files(root: Path) -> Iterator[SourceFile]:
+    """Every Python file under ``root/pinecone``."""
+    for path in sorted((root / "pinecone").rglob("*.py")):
+        rel = path.relative_to(root)
+        is_package = path.stem == "__init__"
+        module = ".".join((rel.parent if is_package else rel.with_suffix("")).parts)
+        yield SourceFile(rel.as_posix(), module, is_package, path.read_text(encoding="utf-8"))
 
 
 def imported_names(tree: ast.Module, module: str, is_package: bool) -> dict[str, str]:
@@ -47,16 +68,11 @@ def walk_with_owner(tree: ast.AST, owner: str = "") -> Iterator[tuple[str, ast.A
         yield from walk_with_owner(node, inner)
 
 
-def uses_of(
-    wanted: frozenset[str], source: str, module: str, is_package: bool
-) -> list[tuple[str, int, str]]:
+def uses_of(wanted: frozenset[str], source: SourceFile) -> Iterator[tuple[str, int, str]]:
     """``(owner, line, full name)`` for each place *source* refers to a name in *wanted*."""
-    tree = ast.parse(source)
-    names = imported_names(tree, module, is_package)
-    return [
-        (owner, node.lineno, full)
-        for owner, node in walk_with_owner(tree)
-        if isinstance(node, ast.Name | ast.Attribute)
-        and (full := dotted_name(node, names)) in wanted
-        and full is not None
-    ]
+    tree = ast.parse(source.text)
+    names = imported_names(tree, source.module, source.is_package)
+    for owner, node in walk_with_owner(tree):
+        full = dotted_name(node, names)
+        if full in wanted and isinstance(node, ast.Name | ast.Attribute):
+            yield owner, node.lineno, full
