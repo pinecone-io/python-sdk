@@ -12,7 +12,7 @@ literal in the header of a compound statement, to the end of the header::
 
     client = HTTPClient(config, "2025-10")  # sdk-lint: allow api-version-literal - must differ from current
 
-Exempt without a marker: the constants module, generated code, and
+Exempt without a marker: the constants module, and
 error-detail fixtures, i.e. values keyed by
 ``minimum_api_version`` or ``preview_api_version`` in a dict literal, passed as the ``minimum_api_version``/``preview_api_version`` keyword,
 or compared with an attribute of that name.
@@ -31,16 +31,15 @@ RULE = RULES["13"]
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCANNED = ("pinecone", "tests")
-CONSTANTS = REPO_ROOT / "pinecone" / "_internal" / "constants.py"
-GENERATED = (REPO_ROOT / "pinecone" / "core" / "openapi",)
+CONSTANTS = Path("pinecone/_internal/constants.py")
 
 VERSION = re.compile(r"^20\d\d-(01|04|07|10)$")
 DETAIL_KEYS = frozenset({"minimum_api_version", "preview_api_version"})
 
 
-def _sources() -> list[Path]:
-    files = sorted(p for d in SCANNED for p in (REPO_ROOT / d).rglob("*.py"))
-    return [p for p in files if p != CONSTANTS and not any(p.is_relative_to(g) for g in GENERATED)]
+def _sources(root: Path) -> list[Path]:
+    files = sorted(p for d in SCANNED for p in (root / d).rglob("*.py"))
+    return [p for p in files if p != root / CONSTANTS]
 
 
 def _detail_fixture_ids(tree: ast.AST) -> set[int]:
@@ -93,13 +92,20 @@ def find_violations(source: str, label: str) -> tuple[list[Finding], list[str]]:
     return without_marked("api-version-literal", label, source, found)
 
 
-def test_api_version_literals_come_from_constants() -> None:
+def check_tree(root: Path) -> tuple[list[Finding], list[str]]:
+    """Each version literal under *root* no marker excuses, and problems with markers."""
     violations: list[Finding] = []
     marker_problems: list[str] = []
-    for path in _sources():
-        found, problems = find_violations(path.read_text(), str(path.relative_to(REPO_ROOT)))
+    for path in _sources(root):
+        found, problems = find_violations(path.read_text(), path.relative_to(root).as_posix())
         violations += found
         marker_problems += problems
+    return violations, marker_problems
+
+
+def test_api_version_literals_come_from_constants() -> None:
+    violations, marker_problems = check_tree(REPO_ROOT)
+    assert len(_sources(REPO_ROOT)) > 500
     enforce(
         RULE,
         [f"{violation} is a hard-coded API version" for violation in violations],
@@ -169,3 +175,13 @@ def test_check_accepts_a_marker_on_a_compound_header() -> None:
 def test_check_flags_a_marker_that_excuses_nothing() -> None:
     src = "v = 1  # sdk-lint: allow api-version-literal - left over\n"
     assert _check(src) == ["x.py:1  this api-version-literal marker excuses nothing"]
+
+
+def test_check_reads_every_file_but_the_constants_module(tmp_path: Path) -> None:
+    source = 'API_VERSION = "2026-10"\n'
+    for name in ("pinecone/core/openapi/db_data/models.py", str(CONSTANTS)):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True)
+        path.write_text(source)
+    violations, _ = check_tree(tmp_path)
+    assert [str(v) for v in violations] == ["pinecone/core/openapi/db_data/models.py:1  '2026-10'"]
