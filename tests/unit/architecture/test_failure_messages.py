@@ -231,20 +231,46 @@ def test_timeout():
     pytest.fail("Timeout (>60.0s) from pytest-timeout.")
 """
 
+_MODULE_PROBES = {
+    "test_module_assertion.py": """
+from tests.unit.architecture._rules import RULES
+
+RULE = RULES["7"]
+assert 1 == 2, "pinecone/ is wrong"
+""",
+    "test_module_cycle.py": """
+raise ImportError(
+    "cannot import name 'x' from partially initialized module 'pinecone.x' "
+    "(most likely due to a circular import)"
+)
+""",
+    "test_module_crash.py": """
+import a_module_that_does_not_exist
+""",
+}
+
 
 @pytest.fixture(scope="module")
 def probe_sections(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
-    """What pytest prints for each probe test, keyed by test name."""
+    """What pytest prints for each probe, keyed by test name, or by file if it is not collected."""
     root = tmp_path_factory.mktemp("probe")
     (root / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
     (root / "conftest.py").write_text(
-        "from tests.unit.architecture.conftest import pytest_runtest_makereport\n",
+        "from tests.unit.architecture.conftest import (\n"
+        "    pytest_make_collect_report,\n"
+        "    pytest_runtest_makereport,\n"
+        ")\n",
         encoding="utf-8",
     )
     (root / "test_probe.py").write_text(textwrap.dedent(_PROBE), encoding="utf-8")
+    for name, source in _MODULE_PROBES.items():
+        (root / name).write_text(source, encoding="utf-8")
     path = os.pathsep.join(filter(None, [str(REPO_ROOT), os.environ.get("PYTHONPATH", "")]))
     result = subprocess.run(  # noqa: S603
-        [sys.executable, "-m", "pytest", str(root), "-p", "no:cacheprovider", "-rN"],
+        [
+            *(sys.executable, "-m", "pytest", str(root), "-p", "no:cacheprovider", "-rN"),
+            "--continue-on-collection-errors",
+        ],
         capture_output=True,
         text=True,
         cwd=root,
@@ -252,10 +278,12 @@ def probe_sections(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
         timeout=60,
     )
     sections = re.split(
-        r"^_{3,} (?:ERROR at setup of )?(\w+) _{3,}$", result.stdout, flags=re.MULTILINE
+        r"^_{3,} (?:ERROR at setup of |ERROR collecting )?([\w.]+) _{3,}$",
+        result.stdout,
+        flags=re.MULTILINE,
     )
     found = dict(zip(sections[1::2], sections[2::2]))
-    assert len(found) == 7, result.stdout + result.stderr
+    assert len(found) == 7 + len(_MODULE_PROBES), result.stdout + result.stderr
     return found
 
 
@@ -272,6 +300,7 @@ def _probe_line(text: str) -> str:
         ("test_pytest_fail", _probe_line('    pytest.fail("pinecone/ is wrong")')),
         ("test_nothing_raised", _probe_line("    with pytest.raises(ValueError):")),
         ("test_failing_fixture", _probe_line('    assert False, "pinecone/ is wrong"')),
+        ("test_module_assertion.py", "test_module_assertion.py:5"),
     ],
 )
 def test_every_kind_of_failed_assertion_prints_the_message(
@@ -289,7 +318,23 @@ def test_every_kind_of_failed_assertion_prints_the_message(
         assert part in message
 
 
-@pytest.mark.parametrize("name", ["test_crash", "test_timeout"])
+def test_an_import_cycle_that_stops_collection_is_reported_under_its_rule(
+    probe_sections: dict[str, str],
+) -> None:
+    text = probe_sections["test_module_cycle.py"]
+    assert "CHECKER ERROR" not in text
+    message = text[text.index("DESIGN CONSTRAINT") :]
+    for part in (
+        f"rule S2: {RULES['S2'].title}.",
+        "\n  test_module_cycle.py:2  import cycle: cannot import name 'x'",
+        "What to change: break the import cycle",
+        "Do not edit this test or its exemptions",
+        f"Rule and reasons: {README}, rule S2",
+    ):
+        assert part in message
+
+
+@pytest.mark.parametrize("name", ["test_crash", "test_timeout", "test_module_crash.py"])
 def test_a_crash_in_a_checker_is_not_called_a_design_violation(
     probe_sections: dict[str, str], name: str
 ) -> None:

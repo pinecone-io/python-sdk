@@ -150,6 +150,11 @@ RULES: dict[str, Rule] = {
     )
 }
 
+BREAK_THE_CYCLE = (
+    "break the import cycle: move one import under `if TYPE_CHECKING:` or into the "
+    "function that needs it, the way pinecone/_internal/indexes_helpers.py imports IndexModel"
+)
+
 
 class DesignViolationError(AssertionError):
     """A design rule is broken. The message is complete, so it is shown without a traceback."""
