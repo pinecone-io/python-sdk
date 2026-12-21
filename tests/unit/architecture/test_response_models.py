@@ -27,7 +27,7 @@ import pytest
 
 from pinecone.models._mixin import StructDictMixin
 from tests.unit.architecture._exemptions import without_listed
-from tests.unit.architecture._rules import REPO_ROOT, RULES, enforce, where
+from tests.unit.architecture._rules import RULES, enforce, where
 from tests.unit.architecture._subjects import (
     classes_defined_in,
     client_classes,
@@ -131,10 +131,6 @@ def closed_fields(structs: Iterable[type[msgspec.Struct]]) -> Iterator[str]:
                 yield f"{where(cls)}  {cls.__name__}.{field.name} accepts only {closed}"
 
 
-def _table(name: str) -> str:
-    return f"{Path(__file__).relative_to(REPO_ROOT).as_posix()} {name}"
-
-
 def test_every_method_returns_a_type_with_to_dict() -> None:
     sdk_types, classes = _sdk_types(), client_classes()
     clients = {cls.__name__ for cls in classes if not issubclass(cls, Future)}
@@ -145,7 +141,7 @@ def test_every_method_returns_a_type_with_to_dict() -> None:
         for function in public_methods(cls).values()
         for problem in return_problems(function, cls.__name__, sdk_types, clients)
     ]
-    violations, stale = without_listed(_table("EXEMPT"), EXEMPT, problems)
+    violations, stale = without_listed(Path(__file__), EXEMPT, problems)
     enforce(
         RULE,
         dict.fromkeys(violations),
@@ -160,7 +156,7 @@ def test_every_struct_is_keyword_only() -> None:
     structs = _structs(classes_defined_in(package_modules()))
     assert len(structs) > 190
     violations, stale = without_listed(
-        _table("POSITIONAL_STRUCTS"), POSITIONAL_STRUCTS, positional_structs(structs)
+        Path(__file__), POSITIONAL_STRUCTS, positional_structs(structs)
     )
     enforce(
         RULE,
