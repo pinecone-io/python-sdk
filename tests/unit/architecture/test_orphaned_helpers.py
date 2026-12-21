@@ -7,24 +7,24 @@ outside `pinecone/_internal/`. Ticket #337 found `build_create_body` in
 that state; this test is the mechanism it built to keep finding the next
 one, rather than a one-time list of today's findings.
 
-`ACKNOWLEDGED_ORPHANS` is the known, already-filed backlog (issue #479) —
-not a growing allowlist. `PENDING_CONSUMERS` is the opposite direction: a
-helper landed deliberately ahead of the ticket that calls it. Equality (not
-subset) is asserted both ways over the two sets together: a name outside them
-fails the test as a newly discovered orphan, and a name in either of them that
-the detector no longer reports (because someone deleted or wired it up) also
-fails, so no set can go stale silently.
+`EXPECTED_ORPHANS` maps each helper that may stay unused to the reason: an entry in
+the backlog of issue #479, or a helper merged ahead of the ticket that will call it.
+A name outside it fails as a newly found orphan. A name in it that the detector no
+longer reports fails too, because someone deleted the helper or gave it a caller.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from scripts.find_orphaned_helpers import find_orphaned_helpers
+from tests.unit.architecture._exemptions import without_listed
 from tests.unit.architecture._rules import REPO_ROOT, RULES, enforce
 
 RULE = RULES["S1"]
 
-ACKNOWLEDGED_ORPHANS = frozenset(
-    {
+EXPECTED_ORPHANS = dict.fromkeys(
+    (
         "build_integrated_body",
         "_normalize_schema",
         "chunked",
@@ -32,35 +32,28 @@ ACKNOWLEDGED_ORPHANS = frozenset(
         "validate_byoc_inputs",
         "validate_integrated_inputs",
         "_validate_deletion_protection",
-    }
+    ),
+    "found when this check was added, tracked in issue #479",
 )
-
-#: Helpers merged before their caller exists, each with the ticket that will
-#: consume them. #498 landed the legacy-to-2026-07 translation module as pure
-#: functions so #500 (create) and #501 (configure) could share one
-#: implementation across the sync and async surfaces; wiring it in is those
-#: tickets' work, and this set is what forces these names off it when they do.
-PENDING_CONSUMERS: frozenset[str] = frozenset()
-
-EXPECTED_ORPHANS = ACKNOWLEDGED_ORPHANS | PENDING_CONSUMERS
 
 
 def test_no_new_orphaned_helpers() -> None:
     report = find_orphaned_helpers()
     found = {**report.orphaned, **report.unreferenced}
+    table = f"{Path(__file__).relative_to(REPO_ROOT).as_posix()} EXPECTED_ORPHANS"
+    violations, stale = without_listed(
+        table,
+        EXPECTED_ORPHANS,
+        [
+            (name, f"{path.relative_to(REPO_ROOT)}  {name} has no caller outside its own tests")
+            for name, path in sorted(found.items())
+        ],
+    )
     enforce(
         RULE,
-        [
-            f"{path.relative_to(REPO_ROOT)}  {name} has no caller outside its own tests"
-            for name, path in sorted(found.items())
-            if name not in EXPECTED_ORPHANS
-        ],
-        exemption="add the name to ACKNOWLEDGED_ORPHANS in this file with a tracking issue",
-        stale=[
-            f"tests/unit/architecture/test_orphaned_helpers.py  lists {name}, which is no "
-            "longer an unused helper"
-            for name in sorted(EXPECTED_ORPHANS - set(found))
-        ],
+        violations,
+        exemption="add the name and a reason to EXPECTED_ORPHANS in this file",
+        stale=stale,
     )
 
 
@@ -68,8 +61,8 @@ def test_detector_flags_a_known_dead_function() -> None:
     """Self-test: the detector must flag a real no-caller function.
 
     Guards against the detector accidentally treating everything as live
-    (e.g. an overbroad "live" seed) by asserting on one of the acknowledged
-    orphans directly, independent of the acknowledged-set bookkeeping above.
+    (e.g. an overbroad "live" seed) by asserting on one of the listed
+    orphans directly, independent of the table above.
     """
     report = find_orphaned_helpers()
     assert "chunked" in report.orphaned

@@ -25,6 +25,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.architecture._exemptions import without_listed
 from tests.unit.architecture._rules import RULES, CheckerError, enforce
 
 RULE = RULES["11"]
@@ -107,22 +108,19 @@ def over_budget(budget: Budget, loaded: set[str]) -> set[str]:
 def test_entry_point_stays_within_its_import_budget(budget: Budget) -> None:
     here = f"{Path(__file__).relative_to(REPO_ROOT).as_posix()}  {budget.statement!r}"
     reached = over_budget(budget, loaded_by(budget.statement))
+    violations, stale = without_listed(
+        here,
+        budget.excused,
+        [(module, f"{here} now loads {module}") for module in sorted(reached)],
+    )
     enforce(
         RULE,
-        [f"{here} now loads {module}" for module in sorted(reached - set(budget.excused))],
+        violations,
         change="move the import that loads the module into the function that needs it, or under "
         f"`if TYPE_CHECKING:`; `python -X importtime -c '{budget.statement}'` shows which module "
         "did it",
         exemption="add the module to this entry's `excused` with the reason",
-        stale=[
-            f"{here} excuses {module}, but no longer loads it"
-            for module in sorted(set(budget.excused) - reached)
-        ]
-        + [
-            f"{here} excuses {module} without a reason"
-            for module, reason in budget.excused.items()
-            if not reason.strip()
-        ],
+        stale=stale,
     )
 
 

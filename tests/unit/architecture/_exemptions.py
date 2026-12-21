@@ -83,24 +83,26 @@ def without_marked(
 
 
 def without_listed(
-    table: str, exemptions: Mapping[str, str], findings: Mapping[str, str]
+    table: str, exemptions: Mapping[str, str], findings: Iterable[tuple[str, str]]
 ) -> tuple[list[str], list[str]]:
     """The findings no entry of *exemptions* excuses, and what is wrong with its entries.
 
     Args:
         table: Where the table is, as ``path`` or ``path NAME``, for the messages.
         exemptions: Exempt name to reason.
-        findings: Name that breaks the rule to its ``path:line  problem`` text.
+        findings: The name that breaks the rule and its ``path:line  problem`` text. A
+            name may break the rule in several places.
     """
-    remaining = [text for name, text in findings.items() if name not in exemptions]
+    found = list(findings)
+    broken = {name for name, _ in found}
     problems = [
         f"{table}  {name} is exempt but no longer breaks the rule"
-        if name not in findings
+        if name not in broken
         else f"{table}  {name} is exempt without a reason"
         for name, reason in exemptions.items()
-        if name not in findings or not reason.strip()
+        if name not in broken or not reason.strip()
     ]
-    return remaining, problems
+    return [text for name, text in found if name not in exemptions], problems
 
 
 def names_listed_in(text: str) -> list[tuple[str, str]]:
@@ -112,3 +114,16 @@ def names_listed_in(text: str) -> list[tuple[str, str]]:
             name, _, reason = line.partition(" - ")
             entries.append((name.strip().removesuffix(" -"), reason.strip()))
     return entries
+
+
+def allowed_on(class_name: str, text: str) -> dict[str, str]:
+    """``{name: reason}`` for one class of an allowlist file.
+
+    A bare ``name`` is allowed on every class, ``Class: name`` on that class only.
+    """
+    allowed = {}
+    for entry, reason in names_listed_in(text):
+        owner, _, name = entry.rpartition(":")
+        if owner.strip() in ("", class_name):
+            allowed[name.strip()] = reason
+    return allowed

@@ -20,8 +20,17 @@ uv run pytest tests/unit/architecture -q
 
 - Declare `RULE = RULES["<key>"]` in the test module, and report findings with `enforce()` from `_rules.py`. It builds the failure message.
 - Find subjects by walking the package, so ordinary feature work never needs an edit here.
-- Give every exemption a reason, and fail when one no longer applies.
+- Read exemptions with the helpers in `_exemptions.py`, as described below.
 - Include a deliberate violation that the check must catch, and fail when a scan finds nothing to check.
+
+## Exemptions
+
+An exemption takes one of two forms. Both need a reason, and both fail the check once they excuse nothing.
+
+- **A line of code:** a marker on that line, `# sdk-lint: allow <name> - <reason>`. `MARKER_NAMES` in `_exemptions.py` lists the names.
+- **A name, such as a method or a class:** an entry in the check's table, written as `{name: reason}` in the test or as `name - reason` in a `.txt` file.
+
+`# docs-lint: allow <Rule>` is a different marker. It silences a prose rule in `scripts/lint_docstrings.py`.
 
 ## Design rules
 
@@ -173,7 +182,7 @@ A helper in `pinecone/_internal/` has a caller outside its own tests.
 
 ### Rule S3: every check in this directory explains its failure
 
-Every test module here declares its rule, and every failure prints the shared message.
+Every test module here declares its rule, and every failure prints the shared message. Every exemption has a reason and still applies.
 
 - **Why:** A reader who sees an ordinary assertion error may edit the test instead of the code.
-- **Enforced by:** `test_failure_messages.py`.
+- **Enforced by:** `test_failure_messages.py`, `test_exemptions.py`.
