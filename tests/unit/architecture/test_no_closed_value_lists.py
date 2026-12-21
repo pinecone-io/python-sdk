@@ -102,7 +102,7 @@ def test_request_values_are_not_checked_against_a_fixed_list() -> None:
         found += left
         marker_problems += problems
     violations, stale = without_listed(
-        f"{Path(__file__).relative_to(REPO_ROOT).as_posix()} KNOWN_VIOLATIONS",
+        Path(__file__),
         KNOWN_VIOLATIONS,
         found,
     )
