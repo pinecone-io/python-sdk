@@ -8,6 +8,7 @@ from tests.unit.architecture._exemptions import (
     MARKER_NAMES,
     Finding,
     Marker,
+    allowed_on,
     markers_in,
     names_listed_in,
     without_listed,
@@ -99,7 +100,7 @@ def test_a_table_entry_needs_a_reason_and_a_finding() -> None:
     remaining, problems = without_listed(
         "t.py TABLE",
         {"kept": "why", "bare": " ", "gone": "why"},
-        {"kept": "x.py:1  a", "bare": "x.py:2  b", "new": "x.py:3  c"},
+        [("kept", "x.py:1  a"), ("bare", "x.py:2  b"), ("new", "x.py:3  c")],
     )
     assert remaining == ["x.py:3  c"]
     assert problems == [
@@ -114,3 +115,8 @@ def test_an_allowlist_line_is_a_name_and_a_reason() -> None:
         ("A: b", "x - y"),
         ("bare", ""),
     ]
+
+
+def test_an_allowlist_line_can_name_one_class() -> None:
+    text = "query - a\nIndex: ping - b\nGrpcIndex: pong - c\n"
+    assert allowed_on("Index", text) == {"query": "a", "ping": "b"}

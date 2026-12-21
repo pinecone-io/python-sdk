@@ -6,28 +6,29 @@
 # pc.assistants), not here. Add a name only when the task explicitly asks for
 # a new top-level method.
 #
+# Write each entry as "name - reason".
 # A bare name is allowed on Pinecone, AsyncPinecone and PineconeGRPC.
 # "Class: name" is allowed on that class only.
-IndexAsyncio
-close
-configure_index
-create_backup
-create_collection
-create_index
-create_index_for_model
-create_index_from_backup
-delete_backup
-delete_collection
-delete_index
-describe_backup
-describe_collection
-describe_index
-describe_restore_job
-has_index
-index
-list_backups
-list_collections
-list_indexes
-list_restore_jobs
-Pinecone: Index
-PineconeGRPC: Index
+IndexAsyncio - older name for AsyncPinecone.index
+close - client lifecycle
+configure_index - older name for pc.indexes.configure
+create_backup - older name for pc.backups.create
+create_collection - older name for pc.collections.create
+create_index - older name for pc.indexes.create
+create_index_for_model - older name for pc.indexes.create_for_model
+create_index_from_backup - restore from a backup, not yet on a resource
+delete_backup - older name for pc.backups.delete
+delete_collection - older name for pc.collections.delete
+delete_index - older name for pc.indexes.delete
+describe_backup - older name for pc.backups.describe
+describe_collection - older name for pc.collections.describe
+describe_index - older name for pc.indexes.describe
+describe_restore_job - older name for pc.restore_jobs.describe
+has_index - older name for pc.indexes.exists
+index - builds an index client
+list_backups - older name for pc.backups.list
+list_collections - older name for pc.collections.list
+list_indexes - older name for pc.indexes.list
+list_restore_jobs - older name for pc.restore_jobs.list
+Pinecone: Index - older name for pc.index
+PineconeGRPC: Index - older name for pc.index
