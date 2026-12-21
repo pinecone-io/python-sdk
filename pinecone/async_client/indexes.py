@@ -26,6 +26,7 @@ from pinecone._internal.indexes_helpers import (
     resolve_enum_value,
     validate_wait_timeout,
 )
+from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.legacy_index_translation import (
     legacy_pod_scaling,
     legacy_vector_schema,
@@ -68,6 +69,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+@keyword_only_methods
 class AsyncIndexes:
     """Async control-plane operations for Pinecone indexes.
 

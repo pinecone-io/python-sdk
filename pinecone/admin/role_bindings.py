@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from pinecone._internal.adapters.admin_adapter import AdminAdapter
+from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.role_bindings import binding_to_payload
 from pinecone._internal.validation import require_non_empty
 from pinecone.errors.exceptions import ValidationError
@@ -28,6 +29,7 @@ _VALID_PRINCIPAL_TYPES = [p.value for p in PrincipalType]
 _VALID_RESOURCE_TYPES = [r.value for r in ResourceType]
 
 
+@keyword_only_methods
 class RoleBindings:
     """The whole of Pinecone's authorization model.
 

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from pinecone._internal.adapters.admin_adapter import AdminAdapter
+from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.validation import require_in_range, require_non_empty
 from pinecone.models.admin.user import UserModel
 from pinecone.models.pagination import Page, Paginator
@@ -20,6 +21,7 @@ _LIMIT_MIN = 1
 _LIMIT_MAX = 100
 
 
+@keyword_only_methods
 class Users:
     """The human members of a Pinecone organization.
 

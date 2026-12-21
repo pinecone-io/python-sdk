@@ -470,16 +470,16 @@ def test_exists_requires_one_param(projects: Projects) -> None:
 
 
 def test_all_methods_keyword_only(projects: Projects) -> None:
-    with pytest.raises(TypeError):
+    with pytest.raises(PineconeValueError, match="keyword-only method"):
         projects.describe("proj-abc123")  # type: ignore[call-arg]
 
-    with pytest.raises(TypeError):
+    with pytest.raises(PineconeValueError, match="keyword-only method"):
         projects.create("new-proj")  # type: ignore[call-arg]
 
-    with pytest.raises(TypeError):
+    with pytest.raises(PineconeValueError, match="keyword-only method"):
         projects.update("proj-abc123")  # type: ignore[call-arg]
 
-    with pytest.raises(TypeError):
+    with pytest.raises(PineconeValueError, match="keyword-only method"):
         projects.delete("proj-abc123")  # type: ignore[call-arg]
 
 

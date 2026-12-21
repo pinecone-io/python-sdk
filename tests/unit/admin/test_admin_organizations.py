@@ -13,7 +13,7 @@ from pinecone._internal.config import PineconeConfig
 from pinecone._internal.constants import ADMIN_API_VERSION
 from pinecone._internal.http_client import HTTPClient
 from pinecone.admin.organizations import Organizations
-from pinecone.errors.exceptions import ValidationError
+from pinecone.errors.exceptions import PineconeValueError, ValidationError
 from pinecone.models.admin.organization import OrganizationList, OrganizationModel
 
 BASE_URL = "https://api.test.pinecone.io"
@@ -186,13 +186,13 @@ def test_delete_requires_organization_id(organizations: Organizations) -> None:
 
 
 def test_all_methods_keyword_only(organizations: Organizations) -> None:
-    with pytest.raises(TypeError):
+    with pytest.raises(PineconeValueError, match="keyword-only method"):
         organizations.describe("org-abc123")  # type: ignore[call-arg]
 
-    with pytest.raises(TypeError):
+    with pytest.raises(PineconeValueError, match="keyword-only method"):
         organizations.update("org-abc123", "New Name")  # type: ignore[call-arg]
 
-    with pytest.raises(TypeError):
+    with pytest.raises(PineconeValueError, match="keyword-only method"):
         organizations.delete("org-abc123")  # type: ignore[call-arg]
 
 

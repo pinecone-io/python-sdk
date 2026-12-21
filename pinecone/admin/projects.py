@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 from pinecone._internal.adapters.admin_adapter import AdminAdapter
 from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
+from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.validation import require_non_empty
 from pinecone.errors.exceptions import (
     ForbiddenError,
@@ -138,6 +139,7 @@ def _delete_incompatible_index(pc: Pinecone, entry: IncompatibleIndex) -> None:
         ) from exc
 
 
+@keyword_only_methods
 class Projects:
     """Operations on Pinecone projects.
 

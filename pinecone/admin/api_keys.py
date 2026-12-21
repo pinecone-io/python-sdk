@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 from pinecone._internal.adapters.admin_adapter import AdminAdapter
+from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.validation import require_max_length, require_non_empty
 from pinecone.errors.exceptions import PineconeTypeError
 from pinecone.models.admin.api_key import APIKeyList, APIKeyModel, APIKeyRole, APIKeyWithSecret
@@ -35,6 +36,7 @@ def _validate_roles(roles: Sequence[APIKeyRole | str]) -> list[APIKeyRole | str]
     return result
 
 
+@keyword_only_methods
 class ApiKeys:
     """Operations on Pinecone API keys.
 

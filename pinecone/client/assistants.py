@@ -20,6 +20,7 @@ from pinecone._internal.constants import (
     DEFAULT_BASE_URL,
 )
 from pinecone._internal.json_codec import loads
+from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.validation import (
     RequestTimeout,
     require_non_empty,
@@ -131,6 +132,7 @@ def _operation_failure_message(action: str, file_id: str | None, operation: Oper
     )
 
 
+@keyword_only_methods
 class Assistants(AssistantsLegacyNamespaceMixin):
     """Control-plane operations for Pinecone assistants.
 

@@ -110,9 +110,9 @@ def test_resource_namespaces_stay_keyword_only() -> None:
     for method in (pc.indexes.create, pc.backups.describe):
         kinds = {p.kind for p in inspect.signature(method).parameters.values()}
         assert inspect.Parameter.POSITIONAL_OR_KEYWORD not in kinds
-    with pytest.raises(TypeError):
+    with pytest.raises(PineconeValueError, match="keyword-only method"):
         pc.indexes.create("movies")  # type: ignore[call-arg, arg-type]  # positional on purpose
-    with pytest.raises(TypeError):
+    with pytest.raises(PineconeValueError, match="keyword-only method"):
         pc.backups.describe("bk-123")  # type: ignore[call-arg]
 
 
