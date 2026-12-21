@@ -6,6 +6,10 @@ import importlib
 
 import pytest
 
+from tests.unit.architecture._rules import RULES
+
+RULE = RULES["11"]
+
 
 @pytest.mark.parametrize(
     "module_path, known_attr, expected_origin",

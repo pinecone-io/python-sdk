@@ -38,6 +38,10 @@ from pathlib import Path
 import pytest
 
 from tests.unit.architecture._import_scan import ImportKind, iter_import_sites
+from tests.unit.architecture._rules import RULES, Rule, enforce
+
+RULE = RULES["4"]
+LAZY_RULE = RULES["2"]
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -63,6 +67,7 @@ class Contract:
     summary: str
     instead: str
     breaks: Callable[[str, str, ImportKind], bool]
+    rule: Rule = RULE
 
 
 CONTRACTS = (
@@ -107,6 +112,7 @@ CONTRACTS = (
                 dst, "pinecone.async_client.pinecone", "pinecone.async_client.async_index"
             )
         ),
+        LAZY_RULE,
     ),
 )
 
@@ -120,8 +126,8 @@ class Violation:
 
     def __str__(self) -> str:
         return (
-            f"{self.path}:{self.lineno}: {self.contract.key} ({self.contract.summary}) "
-            f"broken by an import of {self.target}. Instead, {self.contract.instead}."
+            f"{self.path}:{self.lineno}  imports {self.target}, which breaks "
+            f"{self.contract.key}: {self.contract.summary}"
         )
 
 
@@ -173,23 +179,24 @@ def check_layers(root: Path) -> tuple[list[Violation], list[str]]:
         for lineno, reason in markers.items():
             if not reason:
                 marker_problems.append(
-                    f"{rel}:{lineno}: the import-layer marker needs a reason: "
+                    f"{rel}:{lineno}  the import-layer marker needs a reason: "
                     "`# sdk-lint: allow import-layer - <why this import must cross the layer>`"
                 )
             elif lineno not in excused:
-                marker_problems.append(
-                    f"{rel}:{lineno}: this import-layer marker excuses nothing; delete it"
-                )
+                marker_problems.append(f"{rel}:{lineno}  this import-layer marker excuses nothing")
     return violations, marker_problems
 
 
-def test_import_layer_contracts_hold() -> None:
+@pytest.mark.parametrize("rule", [RULE, LAZY_RULE], ids=lambda rule: f"rule {rule.key}")
+def test_import_layer_contracts_hold(rule: Rule) -> None:
     violations, marker_problems = check_layers(REPO_ROOT)
-    problems = [str(v) for v in violations] + marker_problems
-    assert not problems, (
-        "import-layer contracts broken (see tests/unit/architecture/test_import_layers.py). "
-        "If the import truly has to cross the layer, append "
-        "`# sdk-lint: allow import-layer - <reason>` to the import line.\n" + "\n".join(problems)
+    broken = [v for v in violations if v.contract.rule is rule]
+    enforce(
+        rule,
+        [str(v) for v in broken],
+        change="; ".join(dict.fromkeys(v.contract.instead for v in broken)),
+        exemption="append `# sdk-lint: allow import-layer - <reason>` to the import line",
+        stale=marker_problems if rule is RULE else (),
     )
 
 
@@ -242,7 +249,7 @@ def test_check_catches_a_deliberate_violation(
     _write(tmp_path, rel, "from __future__ import annotations\n" + source)
     violations, _ = check_layers(tmp_path)
     assert [v.contract.key for v in violations] == [key]
-    assert "Instead," in str(violations[0])
+    assert str(violations[0]).startswith(f"{rel}:")
 
 
 @pytest.mark.parametrize(

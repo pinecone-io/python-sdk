@@ -25,6 +25,10 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.architecture._rules import RULES, CheckerError, enforce
+
+RULE = RULES["11"]
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 OPTIONAL = ("pandas", "numpy", "tqdm", "multiprocessing", "pinecone._grpc")
@@ -84,7 +88,8 @@ def loaded_by(statement: str) -> set[str]:
         cwd=REPO_ROOT,
         timeout=60,
     )
-    assert result.returncode == 0, f"{statement!r} failed:\n{result.stderr[-3000:]}"
+    if result.returncode != 0:
+        raise CheckerError(f"{statement!r} failed:\n{result.stderr[-3000:]}")
     return set(json.loads(result.stdout.strip().splitlines()[-1]))
 
 
@@ -100,22 +105,24 @@ def over_budget(budget: Budget, loaded: set[str]) -> set[str]:
 @pytest.mark.timeout(120)
 @pytest.mark.parametrize("budget", BUDGETS, ids=[b.statement for b in BUDGETS])
 def test_entry_point_stays_within_its_import_budget(budget: Budget) -> None:
-    assert all(reason.strip() for reason in budget.excused.values()), (
-        f"every excused module for {budget.statement!r} needs a reason"
-    )
+    here = f"{Path(__file__).relative_to(REPO_ROOT).as_posix()}  {budget.statement!r}"
     reached = over_budget(budget, loaded_by(budget.statement))
-    stale = set(budget.excused) - reached
-    assert not stale, (
-        f"{budget.statement!r} no longer loads {sorted(stale)}; "
-        "delete the excuse in tests/unit/architecture/test_import_budget.py"
-    )
-    unexpected = reached - set(budget.excused)
-    assert not unexpected, (
-        f"{budget.statement!r} now loads {sorted(unexpected)}, which it must not. "
-        "Move the import that pulls it in into the function that needs it, or "
-        "under `if TYPE_CHECKING:`; "
-        f'`python -X importtime -c "{budget.statement}"` shows which module did it. '
-        "If the load is truly required, add it to this entry's `excused` with the reason."
+    enforce(
+        RULE,
+        [f"{here} now loads {module}" for module in sorted(reached - set(budget.excused))],
+        change="move the import that loads the module into the function that needs it, or under "
+        f"`if TYPE_CHECKING:`; `python -X importtime -c '{budget.statement}'` shows which module "
+        "did it",
+        exemption="add the module to this entry's `excused` with the reason",
+        stale=[
+            f"{here} excuses {module}, but no longer loads it"
+            for module in sorted(set(budget.excused) - reached)
+        ]
+        + [
+            f"{here} excuses {module} without a reason"
+            for module, reason in budget.excused.items()
+            if not reason.strip()
+        ],
     )
 
 

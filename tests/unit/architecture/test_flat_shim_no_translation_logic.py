@@ -21,6 +21,9 @@ from typing import Any
 import pytest
 
 from pinecone import AsyncPinecone, Pinecone
+from tests.unit.architecture._rules import RULES
+
+RULE = RULES["9"]
 
 SHIM_METHOD_NAMES = ["create_index", "configure_index", "list_indexes", "create_index_for_model"]
 

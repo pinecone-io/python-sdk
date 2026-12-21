@@ -16,13 +16,22 @@ import sys
 import textwrap
 from pathlib import Path
 
+from tests.unit.architecture._rules import RULES, enforce
 from tests.unit.architecture.test_declared_dependencies import declared_runtime_dependencies
+
+RULE = RULES["5"]
+_USE_THE_CODEC = "use dumps and loads from pinecone/_internal/json_codec.py"
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 def test_orjson_is_not_a_declared_dependency() -> None:
-    assert "orjson" not in declared_runtime_dependencies()
+    if "orjson" in declared_runtime_dependencies():
+        enforce(
+            RULE,
+            ["pyproject.toml  [project].dependencies declares orjson"],
+            change=_USE_THE_CODEC,
+        )
 
 
 _WITHOUT_ORJSON = textwrap.dedent(
@@ -53,4 +62,9 @@ def test_sdk_works_where_orjson_cannot_be_imported() -> None:
         cwd=REPO_ROOT,
         timeout=60,
     )
-    assert result.returncode == 0, result.stderr[-3000:]
+    if result.returncode != 0:
+        enforce(
+            RULE,
+            [f"pinecone/  stops working when orjson cannot be imported: {result.stderr[-3000:]}"],
+            change=_USE_THE_CODEC,
+        )

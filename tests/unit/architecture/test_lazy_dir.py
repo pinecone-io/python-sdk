@@ -5,6 +5,10 @@ from __future__ import annotations
 import importlib
 import sys
 
+from tests.unit.architecture._rules import RULES
+
+RULE = RULES["11"]
+
 
 def _fresh_import(module_name: str) -> object:
     """Import a module after removing it (and sub-modules) from sys.modules."""

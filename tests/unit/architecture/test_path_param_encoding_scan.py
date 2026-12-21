@@ -19,8 +19,13 @@ from collections import Counter
 
 import pytest
 
+from tests.unit.architecture._rules import RULES, enforce
+
+RULE = RULES["13"]
+
 PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[3] / "pinecone"
 
+_ENCODE = "encode the value with quote(value, safe='')"
 _ENCODER_NAMES = frozenset({"quote", "_encode_document_namespace"})
 
 Site = tuple[str, str, str]
@@ -59,16 +64,14 @@ def _template(node: ast.JoinedStr) -> str:
     )
 
 
-def raw_path_param_sites(source: str, module: str) -> Counter[Site]:
-    """Every interpolation into a path-shaped f-string that is not encoded.
+def _raw_interpolations(source: str) -> list[tuple[int, str, str]]:
+    """``(line, path template, value expression)`` of each unencoded interpolation.
 
     A path-shaped f-string is one whose first literal chunk starts with ``/``.
-    Counted rather than collected into a set, so a second site carrying a
-    template already on the books is still a new site.
     """
     tree = ast.parse(source)
     encoder_locals = _names_bound_to_an_encoder(tree)
-    found: Counter[Site] = Counter()
+    found = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.JoinedStr):
             continue
@@ -77,16 +80,27 @@ def raw_path_param_sites(source: str, module: str) -> Counter[Site]:
             continue
         for part in node.values:
             if isinstance(part, ast.FormattedValue) and not _is_encoded(part.value, encoder_locals):
-                found[(module, _template(node), ast.unparse(part.value))] += 1
+                found.append((node.lineno, _template(node), ast.unparse(part.value)))
     return found
 
 
-def scan_package() -> Counter[Site]:
-    found: Counter[Site] = Counter()
-    for path in sorted(PACKAGE_ROOT.rglob("*.py")):
-        module = path.relative_to(PACKAGE_ROOT.parent).as_posix()
-        found += raw_path_param_sites(path.read_text(), module)
-    return found
+def raw_path_param_sites(source: str, module: str) -> Counter[Site]:
+    """Every interpolation into a path-shaped f-string that is not encoded.
+
+    Counted rather than collected into a set, so a second site carrying a
+    template already on the books is still a new site.
+    """
+    return Counter((module, template, value) for _, template, value in _raw_interpolations(source))
+
+
+def scan_package() -> list[str]:
+    """One ``path:line  problem`` entry per unencoded site in the package."""
+    return [
+        f"{path.relative_to(PACKAGE_ROOT.parent).as_posix()}:{line}  {template} takes {value} "
+        "without encoding it"
+        for path in sorted(PACKAGE_ROOT.rglob("*.py"))
+        for line, template, value in _raw_interpolations(path.read_text())
+    ]
 
 
 CONVERTED_MODULES = (
@@ -120,18 +134,13 @@ def test_no_unencoded_path_param_site_anywhere() -> None:
     #417 left an inventory of known-raw sites for #460 to work through. That
     inventory is empty, so the assertion is now the flat one: no exceptions.
     """
-    found = scan_package()
-    assert not found, (
-        f"unencoded path-parameter site(s); encode with quote(value, safe=''): {sorted(found)}"
-    )
+    enforce(RULE, scan_package(), change=_ENCODE)
 
 
 @pytest.mark.parametrize("module", CONVERTED_MODULES)
 def test_converted_module_has_no_unencoded_site_left(module: str) -> None:
-    found = scan_package()
-    assert not [site for site in found if site[0] == module], (
-        f"{module} was converted by #417 but still has raw sites: "
-        f"{sorted(s for s in found if s[0] == module)}"
+    enforce(
+        RULE, [site for site in scan_package() if site.startswith(f"{module}:")], change=_ENCODE
     )
 
 

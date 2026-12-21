@@ -23,6 +23,7 @@ import pinecone
 from pinecone._internal.adapters._decode import decode_response
 from pinecone._internal.adapters.inference_adapter import InferenceAdapter
 from pinecone.models.inference.embed import EmbeddingsList
+from tests.unit.architecture._rules import RULES
 from tests.unit.json_reference import reference_dumps
 from tests.unit.open_fuzz import (
     UNKNOWN_KEY,
@@ -32,6 +33,8 @@ from tests.unit.open_fuzz import (
     with_unknown_fields,
     with_unknown_value,
 )
+
+RULE = RULES["6"]
 
 
 def _all_structs() -> dict[str, type[msgspec.Struct]]:

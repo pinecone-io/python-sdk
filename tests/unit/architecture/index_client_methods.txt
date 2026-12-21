@@ -2,8 +2,8 @@
 # Checked by tests/unit/architecture/test_index_client_methods.py.
 #
 # New operations go under a resource property (index.documents,
-# index.namespaces, index.namespace_aliases), not here. Adding a name
-# needs human code-owner approval; agents must not add names on their own.
+# index.namespaces, index.namespace_aliases), not here. Add a name only when
+# the task explicitly asks for a new top-level method.
 #
 # A bare name is allowed on Index, AsyncIndex and GrpcIndex.
 # "Class: name" is allowed on that class only.

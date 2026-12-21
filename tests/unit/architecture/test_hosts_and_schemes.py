@@ -35,6 +35,10 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.architecture._rules import RULES, enforce
+
+RULE = RULES["13"]
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 SCHEME_OWNER = ("pinecone/_internal/config.py", "normalize_host")
@@ -63,7 +67,7 @@ class Finding:
     detail: str
 
     def __str__(self) -> str:
-        return f"{self.path}:{self.lineno}: [{self.rule}] {self.detail}. Instead, {_INSTEAD[self.rule]}."
+        return f"{self.path}:{self.lineno}  [{self.rule}] {self.detail}"
 
 
 def _is_scheme_literal(node: ast.AST) -> bool:
@@ -184,22 +188,22 @@ def check_tree(root: Path) -> tuple[list[Finding], list[str]]:
         for (lineno, rule), reason in sorted(markers.items()):
             if not reason:
                 marker_problems.append(
-                    f"{rel}:{lineno}: the {rule} marker needs a reason: "
+                    f"{rel}:{lineno}  the {rule} marker needs a reason: "
                     f"`# sdk-lint: allow {rule} - <why>`"
                 )
             elif (lineno, rule) not in used:
-                marker_problems.append(
-                    f"{rel}:{lineno}: this {rule} marker excuses nothing; delete it"
-                )
+                marker_problems.append(f"{rel}:{lineno}  this {rule} marker excuses nothing")
     return findings, marker_problems
 
 
 def test_no_hand_built_schemes_or_hard_coded_pinecone_hosts() -> None:
     findings, marker_problems = check_tree(REPO_ROOT)
-    problems = [str(f) for f in findings] + marker_problems
-    assert not problems, (
-        "see tests/unit/architecture/test_hosts_and_schemes.py. If a line truly must break "
-        "the rule, append `# sdk-lint: allow <rule> - <reason>` to it.\n" + "\n".join(problems)
+    enforce(
+        RULE,
+        [str(f) for f in findings],
+        change="; ".join(dict.fromkeys(_INSTEAD[f.rule] for f in findings)),
+        exemption="append `# sdk-lint: allow <url-scheme or pinecone-host> - <reason>` to the line",
+        stale=marker_problems,
     )
 
 
@@ -241,7 +245,6 @@ def test_check_catches_a_deliberate_violation(tmp_path: Path, source: str, rule:
     _write(tmp_path, "pinecone/thing.py", source)
     findings, _ = check_tree(tmp_path)
     assert rule in {f.rule for f in findings}
-    assert all("Instead," in str(f) for f in findings)
 
 
 @pytest.mark.parametrize(

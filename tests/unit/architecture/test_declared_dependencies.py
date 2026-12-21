@@ -36,6 +36,9 @@ from pathlib import Path, PurePosixPath
 import pytest
 
 from tests.unit.architecture._import_scan import catches_import_error, is_type_checking_guard
+from tests.unit.architecture._rules import RULES, enforce
+
+RULE = RULES["11"]
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PYPROJECT = REPO_ROOT / "pyproject.toml"
@@ -227,17 +230,17 @@ def test_eager_imports_are_declared_dependencies() -> None:
         if not providers & declared:
             undeclared[root] = (providers, files)
 
-    if undeclared:
-        lines = [
-            f"  {root}: imported by {sorted(str(f) for f in files)[:3]}; "
-            f"provided by {sorted(providers) or 'nothing installed'}"
+    enforce(
+        RULE,
+        [
+            f"{file.as_posix()}  imports {root} at module scope, but [project].dependencies does "
+            f"not declare it (provided by {sorted(providers) or 'nothing installed'})"
             for root, (providers, files) in undeclared.items()
-        ]
-        pytest.fail(
-            "these modules are imported at module scope by pinecone/ but are not in "
-            "[project].dependencies, so they reach users only if some other "
-            "dependency happens to pull them in:\n" + "\n".join(lines)
-        )
+            for file in sorted(files)
+        ],
+        change="import the module inside the function that needs it, or declare it in "
+        "[project].dependencies in pyproject.toml if every user needs it",
+    )
 
 
 @pytest.mark.timeout(60)
@@ -294,8 +297,11 @@ def test_public_surface_imports_without_undeclared_typing_extensions() -> None:
         text=True,
         cwd=REPO_ROOT,
     )
-    assert result.returncode == 0, (
-        f"the public surface needs typing_extensions at runtime:\n"
-        f"stdout: {result.stdout}\nstderr: {result.stderr[-3000:]}"
-    )
-    assert result.stdout.startswith("OK ")
+    if result.returncode != 0 or not result.stdout.startswith("OK "):
+        reported = result.stdout.strip() or result.stderr[-3000:]
+        enforce(
+            RULE,
+            [f"pinecone/__init__.py  a lazy export needs typing_extensions at runtime: {reported}"],
+            change="import typing_extensions under `if TYPE_CHECKING:`, or declare it in "
+            "[project].dependencies in pyproject.toml",
+        )
