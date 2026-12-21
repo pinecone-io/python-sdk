@@ -94,8 +94,7 @@ Raise a class from `pinecone/errors/exceptions.py`. A new public exception subcl
 
 - **Why:** `except PineconeError` is the documented way to catch everything, and process pools pickle exceptions.
 - **Copy this:** `PineconeValueError`, which is also a `ValueError`, so older handlers keep working.
-- **Enforced by:** `test_library_raises_pinecone_errors.py`.
-- **Not covered yet:** The checks don't cover a new exception class outside the hierarchy.
+- **Enforced by:** `test_exception_classes.py`, `test_library_raises_pinecone_errors.py`. A new class also needs an example in `tests/unit/errors/exception_examples.py`, which is ordinary test data.
 
 ### Rule 8: calls are keyword-only, and data-plane requests take timeout=
 

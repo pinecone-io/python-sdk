@@ -142,8 +142,8 @@ _MAX_LIST_LIMIT = 100
 _MAX_PREFIX_LENGTH = 512
 
 
-class _NotAnIntegerError(TypeError):
-    """``top_k`` or ``limit`` was not an ``int``; re-raised as ``PineconeTypeError``."""
+class _NotAnIntegerError(PineconeTypeError):
+    """``top_k`` or ``limit`` was not an ``int``; the client methods re-raise the base class."""
 
 
 def _require_int(name: str, value: Any) -> None:
