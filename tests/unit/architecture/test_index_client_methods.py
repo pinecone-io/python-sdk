@@ -5,7 +5,8 @@ and had to be reworked into ``index.namespace_aliases``. New operations belong
 under a resource property (``index.documents``, ``index.namespaces``,
 ``index.namespace_aliases``). Properties are not checked, so a new resource
 property needs no allowlist entry. The allowlist lives in
-``index_client_methods.txt``; adding a name needs an explicit request.
+``index_client_methods.txt``; adding a name needs an explicit
+request and human code-owner approval.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import pytest
 from pinecone import AsyncIndex, Index
 from pinecone.grpc import GrpcIndex
 from tests.unit.architecture._exemptions import allowed_on, without_listed
-from tests.unit.architecture._rules import REPO_ROOT, RULES, enforce, where
+from tests.unit.architecture._rules import RULES, enforce, where_member
 
 RULE = RULES["1"]
 
@@ -41,12 +42,12 @@ def _public_methods(cls: type) -> set[str]:
 @pytest.mark.parametrize("cls", CLASSES, ids=lambda c: c.__name__)
 def test_no_new_top_level_methods(cls: type) -> None:
     unexpected, stale = without_listed(
-        ALLOWLIST.relative_to(REPO_ROOT).as_posix(),
+        ALLOWLIST,
         allowed_on(cls.__name__, ALLOWLIST.read_text(encoding="utf-8")),
         [
             (
                 name,
-                f"{where(getattr(cls, name))}  {cls.__name__}.{name} is a new top-level method",
+                f"{where_member(cls, name)}  {cls.__name__}.{name} is a new top-level method",
             )
             for name in sorted(_public_methods(cls))
         ],
@@ -55,7 +56,8 @@ def test_no_new_top_level_methods(cls: type) -> None:
         RULE,
         unexpected,
         change="move the operation under a resource property (index.documents, index.namespaces, index.namespace_aliases, or a new one), on every "
-        "client in the same change",
-        exemption="add the name and a reason to tests/unit/architecture/index_client_methods.txt",
+        "client in the same change, the way index.documents.upsert() works",
+        exemption="add the name and a reason to tests/unit/architecture/index_client_methods.txt; that also needs "
+        "human code-owner approval, and agents must not add names on their own",
         stale=stale,
     )

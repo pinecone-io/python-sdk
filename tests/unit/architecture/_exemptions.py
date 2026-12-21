@@ -17,6 +17,9 @@ import re
 import tokenize
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
+
+from tests.unit.architecture._rules import where_text
 
 MARKER_NAMES = frozenset(
     {
@@ -89,13 +92,17 @@ def without_marked(
     return remaining, problems
 
 
+def _entry(name: str) -> str:
+    return rf'^\s*(?:\w+: )?"?{re.escape(name)}"?(?::| -|,|$)'
+
+
 def without_listed(
-    table: str, exemptions: Mapping[str, str], findings: Iterable[tuple[str, str]]
+    table: Path, exemptions: Mapping[str, str], findings: Iterable[tuple[str, str]]
 ) -> tuple[list[str], list[str]]:
     """The findings no entry of *exemptions* excuses, and what is wrong with its entries.
 
     Args:
-        table: Where the table is, as ``path`` or ``path NAME``, for the messages.
+        table: The file that holds the table.
         exemptions: Exempt name to reason.
         findings: The name that breaks the rule and its ``path:line  problem`` text. A
             name may break the rule in several places.
@@ -103,9 +110,9 @@ def without_listed(
     found = list(findings)
     broken = {name for name, _ in found}
     problems = [
-        f"{table}  {name} is exempt but no longer breaks the rule"
+        f"{where_text(table, _entry(name))}  {name} is exempt but no longer breaks the rule"
         if name not in broken
-        else f"{table}  {name} is exempt without a reason"
+        else f"{where_text(table, _entry(name))}  {name} is exempt without a reason"
         for name, reason in exemptions.items()
         if name not in broken or not reason.strip()
     ]
