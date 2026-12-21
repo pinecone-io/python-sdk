@@ -17,7 +17,7 @@ import pytest
 
 from pinecone import PineconeError, PineconeValueError
 from tests.unit.architecture._exemptions import without_listed
-from tests.unit.architecture._rules import REPO_ROOT, RULES, enforce, where
+from tests.unit.architecture._rules import RULES, enforce, where
 from tests.unit.architecture._subjects import classes_defined_in, package_modules
 from tests.unit.errors.exception_examples import EXAMPLES
 
@@ -68,7 +68,7 @@ def test_every_exception_class_is_a_pinecone_error() -> None:
     classes = exception_classes(classes_defined_in(package_modules()))
     assert len(classes) >= 24
     violations, stale = without_listed(
-        f"{Path(__file__).relative_to(REPO_ROOT).as_posix()} EXEMPT",
+        Path(__file__),
         EXEMPT,
         outside_the_hierarchy(classes),
     )

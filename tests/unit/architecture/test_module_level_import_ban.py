@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.architecture._rules import RULES, CheckerError, enforce
+from tests.unit.architecture._rules import RULES, CheckerError, enforce, where_text
 
 RULE = RULES["11"]
 
@@ -45,8 +45,8 @@ def _ruff_tid253(source: str, filename: str) -> str:
         cwd=REPO_ROOT,
         timeout=60,
     )
-    if result.returncode not in (0, 1):
-        raise CheckerError(result.stderr)
+    if result.returncode not in (0, 1) or not result.stdout:
+        raise CheckerError(f"ruff did not run:\n{result.stderr}")
     return result.stdout
 
 
@@ -55,12 +55,22 @@ def test_module_level_import_is_flagged_in_the_library(module: str) -> None:
     source = f"from __future__ import annotations\n\nimport {module}\n"
     reported = _ruff_tid253(source, "pinecone/_tid253_probe.py")
     if f"`{module}` is banned at the module level" not in reported:
+        at = where_text(REPO_ROOT / "pyproject.toml", "^banned-module-level-imports")
         enforce(
             RULE,
-            [f"pyproject.toml  ruff no longer refuses a module-level import of {module}"],
+            [f"{at}  ruff no longer refuses a module-level import of {module}"],
             change=f"put {module} back in banned-module-level-imports under "
-            "[tool.ruff.lint.flake8-tidy-imports]",
+            "[tool.ruff.lint.flake8-tidy-imports], the way the other optional modules are listed",
         )
+
+
+def test_a_ruff_that_cannot_start_is_a_checker_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "ruff.py").write_text("raise SystemExit('ruff is broken')\n", encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    with pytest.raises(CheckerError, match="ruff is broken"):
+        _ruff_tid253("import pandas\n", "pinecone/_tid253_probe.py")
 
 
 def test_function_local_and_type_checking_imports_are_allowed() -> None:

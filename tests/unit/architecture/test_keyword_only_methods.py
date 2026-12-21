@@ -19,7 +19,7 @@ import pytest
 from pinecone import AsyncPinecone, Pinecone, PineconeValueError
 from pinecone._internal import keyword_only
 from tests.unit.architecture._exemptions import without_listed
-from tests.unit.architecture._rules import REPO_ROOT, RULES, enforce, where
+from tests.unit.architecture._rules import RULES, enforce, where
 from tests.unit.architecture._subjects import client_classes, family_name, public_methods
 
 RULE = RULES["8"]
@@ -85,7 +85,7 @@ def unguarded(classes: Iterable[type]) -> Iterator[str]:
 
 def test_methods_take_at_most_one_positional_argument() -> None:
     violations, stale = without_listed(
-        f"{Path(__file__).relative_to(REPO_ROOT).as_posix()} EXEMPT",
+        Path(__file__),
         EXEMPT,
         too_many_positional(client_classes()),
     )

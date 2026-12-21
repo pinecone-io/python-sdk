@@ -127,7 +127,7 @@ def test_the_ban_is_in_force(module: str) -> None:
 
 def test_no_other_library_file_is_exempt_from_the_bans(tmp_path: Path) -> None:
     violations, stale = without_listed(
-        f"{Path(__file__).relative_to(REPO_ROOT).as_posix()} EXEMPT_FILES",
+        Path(__file__),
         EXEMPT_FILES,
         exempt_files(tmp_path),
     )

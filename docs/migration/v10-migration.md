@@ -1832,8 +1832,8 @@ find-and-replace between them:
 
 The identifier is keyword-only on `pc.backups` and positional-or-keyword on
 `pc.indexes`, so the conversion only breaks in one direction:
-`pc.backups.describe("bk-abc123")` is a `TypeError`, while both spellings
-work on `pc.indexes.describe_backup`.
+`pc.backups.describe("bk-abc123")` raises an error that names the keyword to
+use, while both spellings work on `pc.indexes.describe_backup`.
 
 The listing types differ too, and that one is silent: `list_backups` hands
 back a lazy `Paginator` you iterate, `list` hands back a materialized
