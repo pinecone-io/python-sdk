@@ -1,5 +1,5 @@
 # Public top-level methods allowed on the index clients.
-# Checked by tests/unit/tooling/test_index_client_methods.py.
+# Checked by tests/unit/architecture/test_index_client_methods.py.
 #
 # New operations go under a resource property (index.documents,
 # index.namespaces, index.namespace_aliases), not here. Adding a name

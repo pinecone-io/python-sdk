@@ -1,5 +1,5 @@
 # Public top-level methods allowed on the Pinecone clients.
-# Checked by tests/unit/tooling/test_pinecone_client_methods.py.
+# Checked by tests/unit/architecture/test_pinecone_client_methods.py.
 #
 # New operations go under a resource property (pc.indexes, pc.collections,
 # pc.backups, pc.restore_jobs, pc.backup_schedules, pc.inference,

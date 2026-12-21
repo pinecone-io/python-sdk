@@ -107,7 +107,7 @@ def test_entry_point_stays_within_its_import_budget(budget: Budget) -> None:
     stale = set(budget.excused) - reached
     assert not stale, (
         f"{budget.statement!r} no longer loads {sorted(stale)}; "
-        "delete the excuse in tests/unit/tooling/test_import_budget.py"
+        "delete the excuse in tests/unit/architecture/test_import_budget.py"
     )
     unexpected = reached - set(budget.excused)
     assert not unexpected, (

@@ -37,7 +37,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.tooling._import_scan import ImportKind, iter_import_sites
+from tests.unit.architecture._import_scan import ImportKind, iter_import_sites
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -187,7 +187,7 @@ def test_import_layer_contracts_hold() -> None:
     violations, marker_problems = check_layers(REPO_ROOT)
     problems = [str(v) for v in violations] + marker_problems
     assert not problems, (
-        "import-layer contracts broken (see tests/unit/tooling/test_import_layers.py). "
+        "import-layer contracts broken (see tests/unit/architecture/test_import_layers.py). "
         "If the import truly has to cross the layer, append "
         "`# sdk-lint: allow import-layer - <reason>` to the import line.\n" + "\n".join(problems)
     )

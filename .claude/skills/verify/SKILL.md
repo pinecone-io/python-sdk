@@ -15,7 +15,7 @@ Report what you ran and what passed. If you skipped a step, say so and give the 
 - Always give pytest a path (`tests/unit`). A bare `pytest` also collects `tests/integration` and `tests/smoke`, which use a real API key and are out of scope. `tests/perf` is mocked and runs offline (`uv run --no-sync pytest tests/perf -q`). It is optional, for changes to gRPC dispatch.
 - A dead proxy (`HTTPS_PROXY=http://127.0.0.1:9`) catches only stray plain `httpx` or `requests` calls. The SDK builds its own transport with an explicit proxy setting, and the Rust gRPC channel ignores the variable. The mocks in the tests are the real protection.
 - Network use: `uv sync`, a cold-cache `uv lock --check`, `uv build`, and cargo with a cold `~/.cargo` read package registries. The docs build fetches public intersphinx inventories. `tests/unit/tooling/test_package_metadata.py` runs `uv tool run maturin`, which needs PyPI unless `UV_OFFLINE=1` is set and uv's cache is warm.
-- Don't make a guard test pass by editing its allowlist. If a `tests/unit/tooling/*_client_methods` test fails, move the method under a resource namespace or stop and ask. Don't edit the `.txt` files or `tests/unit/conformance/divergences_2026-10.json`: those changes need a human.
+- Don't make a guard test pass by editing its allowlist. If a `tests/unit/architecture/*_client_methods` test fails, move the method under a resource namespace or stop and ask. Don't edit the `.txt` files or `tests/unit/conformance/divergences_2026-10.json`: those changes need a human.
 
 ## Setup (once per checkout, and after any dependency or `rust/` change)
 
@@ -43,7 +43,7 @@ uv run --no-sync mypy --strict pinecone/ tests/
 uv lock --check
 uv run --no-sync python scripts/generate_init_stub.py --check   # prints nothing when in sync
 uv run --no-sync python scripts/check_comments.py               # prints nothing when clean
-uv run --no-sync pytest tests/unit/tooling/test_hosts_and_schemes.py -q
+uv run --no-sync pytest tests/unit/architecture/test_hosts_and_schemes.py -q
 ```
 
 - To iterate, run mypy on just the touched files. Run the full command before you claim success; it takes seconds with a warm cache.

@@ -198,7 +198,7 @@ def test_no_hand_built_schemes_or_hard_coded_pinecone_hosts() -> None:
     findings, marker_problems = check_tree(REPO_ROOT)
     problems = [str(f) for f in findings] + marker_problems
     assert not problems, (
-        "see tests/unit/tooling/test_hosts_and_schemes.py. If a line truly must break "
+        "see tests/unit/architecture/test_hosts_and_schemes.py. If a line truly must break "
         "the rule, append `# sdk-lint: allow <rule> - <reason>` to it.\n" + "\n".join(problems)
     )
 
