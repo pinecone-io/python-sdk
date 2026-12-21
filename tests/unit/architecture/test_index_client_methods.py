@@ -5,7 +5,8 @@ and had to be reworked into ``index.namespace_aliases``. New operations belong
 under a resource property (``index.documents``, ``index.namespaces``,
 ``index.namespace_aliases``). Properties are not checked, so a new resource
 property needs no allowlist entry. The allowlist lives in
-``index_client_methods.txt``; adding a name needs an explicit request.
+``index_client_methods.txt``; adding a name needs an explicit
+request and human code-owner approval.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ import pytest
 
 from pinecone import AsyncIndex, Index
 from pinecone.grpc import GrpcIndex
-from tests.unit.architecture._rules import RULES, enforce, where
+from tests.unit.architecture._rules import RULES, enforce, where, where_text
 
 RULE = RULES["1"]
 
@@ -63,7 +64,8 @@ def test_no_new_top_level_methods(cls: type) -> None:
         ],
         change="move the operation under a resource property (index.documents, index.namespaces, index.namespace_aliases, or a new one), on every "
         "client in the same change",
-        exemption="add the name to tests/unit/architecture/index_client_methods.txt",
+        exemption="add the name to tests/unit/architecture/index_client_methods.txt; that also needs human "
+        "code-owner approval, and agents must not add names on their own",
     )
 
 
@@ -72,7 +74,7 @@ def test_allowlist_has_no_stale_names(cls: type) -> None:
     enforce(
         RULE,
         stale=[
-            f"tests/unit/architecture/index_client_methods.txt  lists {name}, which "
+            f"{where_text(ALLOWLIST, rf'^({cls.__name__}: )?{name}$')}  lists {name}, which "
             f"{cls.__name__} no longer has"
             for name in sorted(_allowed()[cls.__name__] - _public_methods(cls))
         ],

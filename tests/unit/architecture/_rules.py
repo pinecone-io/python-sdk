@@ -9,6 +9,7 @@ the module's ``RULE``. A checker that cannot do its job raises
 from __future__ import annotations
 
 import inspect
+import re
 import textwrap
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -228,8 +229,18 @@ def where(obj: Any) -> str:
     """``path:line`` of a function, class or property, relative to the repository root."""
     target: Any = obj.fget if isinstance(obj, property) else obj
     target = inspect.unwrap(target)
-    path = Path(inspect.getsourcefile(target) or "").resolve()
-    line = inspect.getsourcelines(target)[1]
-    if path.is_relative_to(REPO_ROOT):
-        return f"{path.relative_to(REPO_ROOT).as_posix()}:{line}"
-    return f"{path}:{line}"
+    path = Path(inspect.getsourcefile(target) or "")
+    return _shown(path, inspect.getsourcelines(target)[1])
+
+
+def where_text(path: Path, pattern: str) -> str:
+    """``path:line`` of the first line in *path* that matches *pattern*, or of line 1."""
+    text = path.read_text(encoding="utf-8")
+    match = re.search(pattern, text, re.MULTILINE)
+    return _shown(path, text.count("\n", 0, match.start()) + 1 if match else 1)
+
+
+def _shown(path: Path, line: int) -> str:
+    path = path.resolve()
+    shown = path.relative_to(REPO_ROOT) if path.is_relative_to(REPO_ROOT) else path
+    return f"{shown.as_posix()}:{line}"

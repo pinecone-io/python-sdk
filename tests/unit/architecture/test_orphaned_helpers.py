@@ -18,8 +18,10 @@ fails, so no set can go stale silently.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from scripts.find_orphaned_helpers import find_orphaned_helpers
-from tests.unit.architecture._rules import REPO_ROOT, RULES, enforce
+from tests.unit.architecture._rules import RULES, enforce, where_text
 
 RULE = RULES["S1"]
 
@@ -45,20 +47,28 @@ PENDING_CONSUMERS: frozenset[str] = frozenset()
 EXPECTED_ORPHANS = ACKNOWLEDGED_ORPHANS | PENDING_CONSUMERS
 
 
+def _definition(name: str) -> str:
+    return rf"^(async )?def {name}\b"
+
+
+def _entry(name: str) -> str:
+    return rf'^\s+"{name}"'
+
+
 def test_no_new_orphaned_helpers() -> None:
     report = find_orphaned_helpers()
     found = {**report.orphaned, **report.unreferenced}
     enforce(
         RULE,
         [
-            f"{path.relative_to(REPO_ROOT)}  {name} has no caller outside its own tests"
+            f"{where_text(path, _definition(name))}  {name} has no caller outside its own tests"
             for name, path in sorted(found.items())
             if name not in EXPECTED_ORPHANS
         ],
         exemption="add the name to ACKNOWLEDGED_ORPHANS in this file with a tracking issue",
         stale=[
-            f"tests/unit/architecture/test_orphaned_helpers.py  lists {name}, which is no "
-            "longer an unused helper"
+            f"{where_text(Path(__file__), _entry(name))}  lists {name}, which is no longer an "
+            "unused helper"
             for name in sorted(EXPECTED_ORPHANS - set(found))
         ],
     )

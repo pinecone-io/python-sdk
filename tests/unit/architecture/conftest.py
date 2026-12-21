@@ -12,12 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.architecture._rules import (
-    REPO_ROOT,
-    DesignViolationError,
-    Rule,
-    failure_message,
-)
+from tests.unit.architecture._rules import DesignViolationError, Rule, failure_message
 
 _TIMEOUT_PREFIX = "Timeout"
 
@@ -28,11 +23,16 @@ def _is_failed_assertion(error: BaseException) -> bool:
     return isinstance(error, AssertionError)
 
 
-def _location(excinfo: pytest.ExceptionInfo[BaseException]) -> str:
-    entry = excinfo.traceback[-1]
-    path = Path(str(entry.path))
-    shown = path.relative_to(REPO_ROOT).as_posix() if path.is_relative_to(REPO_ROOT) else path
-    return f"{shown}:{entry.lineno + 1}"
+def _location(item: pytest.Item, excinfo: pytest.ExceptionInfo[BaseException]) -> str:
+    """``path:line`` of the innermost visible frame in the repository, or of the test itself."""
+    root = item.config.rootpath
+    for entry in reversed(excinfo.traceback):
+        path = Path(entry.path)
+        installed = "site-packages" in path.parts
+        if path.is_relative_to(root) and not installed and not entry.ishidden(excinfo):
+            return f"{path.relative_to(root).as_posix()}:{entry.lineno + 1}"
+    path_in_repo, line, _ = item.location
+    return f"{path_in_repo}:{(line or 0) + 1}"
 
 
 def _summary(error: BaseException) -> str:
@@ -52,7 +52,7 @@ def pytest_runtest_makereport(
     if isinstance(error, DesignViolationError):
         report.longrepr = str(error)
     elif _is_failed_assertion(error) and isinstance(rule, Rule):
-        finding = f"{_location(call.excinfo)}  {_summary(error)}"
+        finding = f"{_location(item, call.excinfo)}  {_summary(error)}"
         report.longrepr = f"{report.longreprtext}\n\n{failure_message(rule, [finding])}"
     else:
         report.longrepr = (

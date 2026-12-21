@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.architecture._rules import RULES, CheckerError, enforce
+from tests.unit.architecture._rules import RULES, CheckerError, enforce, where_text
 
 RULE = RULES["11"]
 
@@ -71,16 +71,34 @@ BUDGETS = (
 
 _PROGRAM = textwrap.dedent(
     """
-    import json, sys
+    import json, os, sys
+    root = os.getcwd() + os.sep
+    package = os.path.join(root, "pinecone") + os.sep
+    importers = {}
+
+    class RecordImporter:
+        def find_spec(self, name, path=None, target=None):
+            frame = sys._getframe(1)
+            while frame and not frame.f_code.co_filename.startswith(package):
+                frame = frame.f_back
+            if frame:
+                file = frame.f_code.co_filename[len(root):].replace(os.sep, "/")
+                importers.setdefault(name, f"{file}:{frame.f_lineno}")
+
     before = set(sys.modules)
+    sys.meta_path.insert(0, RecordImporter())
     exec(compile(sys.argv[1], "<entry point>", "exec"))
-    print(json.dumps(sorted(set(sys.modules) - before)))
+    loaded = sorted(set(sys.modules) - before)
+    print(json.dumps({name: importers.get(name, "pinecone/__init__.py:1") for name in loaded}))
     """
 )
 
 
-def loaded_by(statement: str) -> set[str]:
-    """Modules a fresh interpreter loads to run *statement*."""
+def loaded_by(statement: str) -> dict[str, str]:
+    """Modules a fresh interpreter loads to run *statement*, with the import that loads each.
+
+    The import is the ``path:line`` of the nearest ``pinecone/`` frame.
+    """
     result = subprocess.run(  # noqa: S603 — fixed argv; statement comes from the table above
         [sys.executable, "-E", "-s", "-c", _PROGRAM, statement],
         capture_output=True,
@@ -90,36 +108,42 @@ def loaded_by(statement: str) -> set[str]:
     )
     if result.returncode != 0:
         raise CheckerError(f"{statement!r} failed:\n{result.stderr[-3000:]}")
-    return set(json.loads(result.stdout.strip().splitlines()[-1]))
+    loaded: dict[str, str] = json.loads(result.stdout.strip().splitlines()[-1])
+    return loaded
 
 
-def over_budget(budget: Budget, loaded: set[str]) -> set[str]:
-    """The forbidden prefixes *loaded* reaches."""
-    return {
-        prefix
-        for prefix in budget.forbidden
-        if any(m == prefix or m.startswith(prefix + ".") for m in loaded)
-    }
+def over_budget(budget: Budget, loaded: dict[str, str]) -> dict[str, str]:
+    """The forbidden prefixes *loaded* reaches, with the import that reaches each."""
+    reached: dict[str, str] = {}
+    for prefix in budget.forbidden:
+        for module, site in loaded.items():
+            if module == prefix or module.startswith(prefix + "."):
+                reached.setdefault(prefix, site)
+    return reached
 
 
 @pytest.mark.timeout(120)
 @pytest.mark.parametrize("budget", BUDGETS, ids=[b.statement for b in BUDGETS])
 def test_entry_point_stays_within_its_import_budget(budget: Budget) -> None:
-    here = f"{Path(__file__).relative_to(REPO_ROOT).as_posix()}  {budget.statement!r}"
+    entry = f"{where_text(Path(__file__), '^BUDGETS')}  {budget.statement!r}"
     reached = over_budget(budget, loaded_by(budget.statement))
     enforce(
         RULE,
-        [f"{here} now loads {module}" for module in sorted(reached - set(budget.excused))],
+        [
+            f"{site}  {budget.statement!r} now loads {module} here"
+            for module, site in sorted(reached.items())
+            if module not in budget.excused
+        ],
         change="move the import that loads the module into the function that needs it, or under "
         f"`if TYPE_CHECKING:`; `python -X importtime -c '{budget.statement}'` shows which module "
         "did it",
         exemption="add the module to this entry's `excused` with the reason",
         stale=[
-            f"{here} excuses {module}, but no longer loads it"
-            for module in sorted(set(budget.excused) - reached)
+            f"{entry} excuses {module}, but no longer loads it"
+            for module in sorted(set(budget.excused) - set(reached))
         ]
         + [
-            f"{here} excuses {module} without a reason"
+            f"{entry} excuses {module} without a reason"
             for module, reason in budget.excused.items()
             if not reason.strip()
         ],
@@ -131,4 +155,6 @@ def test_budget_catches_a_deliberate_violation() -> None:
     budget = Budget(
         'from pinecone import Pinecone; Pinecone(api_key="x").indexes', ("pinecone.client",)
     )
-    assert over_budget(budget, loaded_by(budget.statement)) == {"pinecone.client"}
+    reached = over_budget(budget, loaded_by(budget.statement))
+    assert list(reached) == ["pinecone.client"]
+    assert reached["pinecone.client"].startswith("pinecone/_client.py:")

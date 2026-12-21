@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.architecture._rules import RULES, CheckerError, enforce
+from tests.unit.architecture._rules import RULES, CheckerError, enforce, where_text
 
 RULE = RULES["11"]
 
@@ -55,9 +55,10 @@ def test_module_level_import_is_flagged_in_the_library(module: str) -> None:
     source = f"from __future__ import annotations\n\nimport {module}\n"
     reported = _ruff_tid253(source, "pinecone/_tid253_probe.py")
     if f"`{module}` is banned at the module level" not in reported:
+        at = where_text(REPO_ROOT / "pyproject.toml", "^banned-module-level-imports")
         enforce(
             RULE,
-            [f"pyproject.toml  ruff no longer refuses a module-level import of {module}"],
+            [f"{at}  ruff no longer refuses a module-level import of {module}"],
             change=f"put {module} back in banned-module-level-imports under "
             "[tool.ruff.lint.flake8-tidy-imports]",
         )
