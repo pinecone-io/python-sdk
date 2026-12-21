@@ -77,7 +77,8 @@ CONTRACTS = (
         "C1",
         "pinecone.errors imports nothing else from pinecone",
         "keep the exception module a leaf: move the helper it needs into "
-        "pinecone/errors/, or pass the value in from the caller",
+        "pinecone/errors/, the way _detail_str sits in pinecone/errors/exceptions.py, or pass the "
+        "value in from the caller",
         lambda src, dst, kind: (
             _under(src, "pinecone.errors")
             and _under(dst, "pinecone")
@@ -87,8 +88,8 @@ CONTRACTS = (
     Contract(
         "C3",
         "pinecone._internal never imports clients, resources or admin at runtime",
-        "pass what the helper needs in as an argument, or import it under "
-        "`if TYPE_CHECKING:` if it is only an annotation",
+        "pass what the helper needs in as an argument, the way poll_index_until_ready takes "
+        "describe_fn, or import it under `if TYPE_CHECKING:` if it is only an annotation",
         lambda src, dst, kind: (
             kind != "typing"
             and _under(src, "pinecone._internal")
@@ -98,14 +99,15 @@ CONTRACTS = (
     Contract(
         "C5",
         "only pinecone/grpc/** imports the Rust extension pinecone._grpc",
-        "go through pinecone.grpc, which loads the extension on first use",
+        "go through pinecone.grpc, which loads the extension on first use, the way "
+        "Pinecone.index does",
         lambda src, dst, kind: _under(dst, "pinecone._grpc") and not _under(src, "pinecone.grpc"),
     ),
     Contract(
         "C7",
         "clients and package __init__ files import resource modules only lazily",
-        "move the import into the property or method that builds the resource, "
-        "or under `if TYPE_CHECKING:` if it is only an annotation",
+        "move the import into the property or method that builds the resource, the way "
+        "Pinecone.backups does, or under `if TYPE_CHECKING:` if it is only an annotation",
         lambda src, dst, kind: (
             kind == "module"
             and src in {"pinecone", *CLIENT_MODULES, *RESOURCE_PACKAGES}

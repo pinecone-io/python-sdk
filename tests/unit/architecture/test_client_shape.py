@@ -25,7 +25,7 @@ import pytest
 from pinecone import Admin, AsyncIndex, AsyncPinecone, Index, Pinecone
 from pinecone.grpc import GrpcIndex, PineconeGRPC
 from tests.unit.architecture._exemptions import without_listed
-from tests.unit.architecture._rules import REPO_ROOT, RULES, enforce, where
+from tests.unit.architecture._rules import RULES, enforce, where
 
 RULE = RULES["1"]
 
@@ -160,8 +160,7 @@ def findings(cls: type) -> Iterator[tuple[str, str]]:
 
 def test_clients_only_hand_out_resources() -> None:
     found = [finding for cls in CLASSES for finding in findings(cls)]
-    table = f"{Path(__file__).relative_to(REPO_ROOT).as_posix()} EXEMPT"
-    violations, stale = without_listed(table, EXEMPT, found)
+    violations, stale = without_listed(Path(__file__), EXEMPT, found)
     enforce(
         RULE,
         dict.fromkeys(violations),
