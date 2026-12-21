@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     import pandas as pd  # type: ignore[import-untyped]
 
     from pinecone.grpc.namespace_aliases import GrpcNamespaceAliases
+    from pinecone.grpc.namespaces import GrpcNamespaces
 
 from pinecone._internal.adapters.imports_adapter import ImportsAdapter
 from pinecone._internal.adapters.vectors_adapter import VectorsAdapter, extract_response_info
@@ -66,7 +67,6 @@ from pinecone.errors.exceptions import (
 )
 from pinecone.grpc._protocol import GrpcChannelProtocol
 from pinecone.grpc.future import PineconeFuture
-from pinecone.grpc.namespaces import GrpcNamespaces
 from pinecone.models.batch import BatchResult
 from pinecone.models.imports.list import ImportList
 from pinecone.models.imports.model import ImportModel, StartImportResponse
@@ -699,7 +699,9 @@ class GrpcIndex:
            operation, with an example each.
         """
         if self._namespaces is None:
-            self._namespaces = GrpcNamespaces(channel=self._channel)
+            from pinecone.grpc.namespaces import GrpcNamespaces as _GrpcNamespaces
+
+            self._namespaces = _GrpcNamespaces(channel=self._channel)
         return self._namespaces
 
     @property

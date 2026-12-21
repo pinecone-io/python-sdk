@@ -42,8 +42,7 @@ Put a new operation on a resource object reached through a client property. A ne
 - **Why:** It groups related operations, and it is what makes lazy loading possible. Moving a flat method after a release breaks callers.
 - **Copy this:** `pc.backups.create()`, built by the `backups` property in `pinecone/_client.py`.
 - **Exceptions:** The vector methods on the index clients (`upsert`, `query`, `fetch` and similar), `close()` and the `index()` factory stay on the client.
-- **Enforced by:** `test_index_client_methods.py`, `test_pinecone_client_methods.py`.
-- **Not covered yet:** The checks don't cover `Admin`, or a property that returns a function.
+- **Enforced by:** `test_client_shape.py`, `test_index_client_methods.py`, `test_pinecone_client_methods.py`.
 
 ### Rule 2: resources load on first use and are cached
 

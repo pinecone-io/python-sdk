@@ -67,7 +67,15 @@ BUDGETS = (
     ),
     Budget("from pinecone import AsyncPinecone", (*OPTIONAL, "pinecone.admin", "pinecone.grpc")),
     Budget("from pinecone import Admin", (*OPTIONAL, "pinecone.async_client", "pinecone.grpc")),
-    Budget("from pinecone.grpc import GrpcIndex", (*OPTIONAL, "pinecone.async_client")),
+    Budget(
+        "from pinecone.grpc import GrpcIndex",
+        (
+            *OPTIONAL,
+            "pinecone.async_client",
+            "pinecone.grpc.namespaces",
+            "pinecone.grpc.namespace_aliases",
+        ),
+    ),
 )
 
 _PROGRAM = textwrap.dedent(
