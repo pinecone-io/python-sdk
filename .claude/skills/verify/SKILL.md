@@ -42,11 +42,13 @@ uv run --no-sync ruff format --check        # add file paths to scope; drop --ch
 uv run --no-sync mypy --strict pinecone/ tests/
 uv lock --check
 uv run --no-sync python scripts/generate_init_stub.py --check   # prints nothing when in sync
+uv run --no-sync python scripts/check_comments.py               # prints nothing when clean
 uv run --no-sync pytest tests/unit/tooling/test_hosts_and_schemes.py -q
 ```
 
 - To iterate, run mypy on just the touched files. Run the full command before you claim success; it takes seconds with a warm cache.
 - If the stub check fails, run `uv run --no-sync python scripts/generate_init_stub.py` and commit `pinecone/__init__.pyi`. Fix lock drift with `uv lock`.
+- The comment check fails on any comment in a Python file and prints each one as `path:line:col`. The module docstring of `scripts/check_comments.py` lists the tool directives it allows. Delete the comment, or carry its meaning in a name or a docstring.
 - The `url-scheme` and `pinecone-host` rules run in the unit suite: only `normalize_host()` may add a URL scheme, and only `pinecone/_internal/constants.py` may name a `*.pinecone.io` host.
 
 ## 2. Targeted unit tests
