@@ -9,6 +9,7 @@ from msgspec import Struct
 
 from pinecone._internal.adapters._decode import convert_response, decode_response
 from pinecone._internal.adapters._incompatible import pop_incompatible
+from pinecone._internal.http_client import _encode_json
 from pinecone._internal.incompatible_warning import warn_incompatible
 from pinecone._internal.json_codec import JSONDecodeError, loads
 from pinecone.errors.exceptions import ResponseParsingError
@@ -103,4 +104,4 @@ class BackupsAdapter:
         The struct is ``omit_defaults=True``, so unset optionals never reach
         the wire and the server applies its own defaults.
         """
-        return msgspec.json.encode(request)
+        return _encode_json(msgspec.to_builtins(request))
