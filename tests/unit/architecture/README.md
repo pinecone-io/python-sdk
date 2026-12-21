@@ -137,8 +137,7 @@ A response is a keyword-only `msgspec.Struct` with `StructDictMixin`, which give
 
 - **Why:** People expect every response to behave the same way.
 - **Copy this:** `ContextOptions` in `pinecone/models/assistant/options.py`.
-- **Enforced by:** the ruff ban on pydantic, which `test_banned_imports.py` keeps in force.
-- **Not covered yet:** No check finds a response without `to_dict()`.
+- **Enforced by:** `test_response_models.py`, and the ruff ban on pydantic, which `test_banned_imports.py` keeps in force.
 
 ### Rule 13: API versions, hosts and paths come from one place
 
