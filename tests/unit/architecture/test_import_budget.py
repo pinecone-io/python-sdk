@@ -35,6 +35,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 
 OPTIONAL = ("pandas", "numpy", "tqdm", "multiprocessing", "pinecone._grpc")
 TRANSPORT = ("httpx", "anyio", "h2", "pinecone._internal.http_client")
+SYNC = ("pinecone.client", "pinecone._client", "pinecone.index")
 CLIENTS = ("pinecone.async_client", "pinecone.admin", "pinecone.grpc")
 RESOURCES = tuple(
     name
@@ -76,6 +77,10 @@ BUDGETS = (
     Budget(
         "from pinecone import AsyncPinecone",
         (*OPTIONAL, *RESOURCES, "pinecone.admin", "pinecone.grpc"),
+    ),
+    Budget(
+        "from pinecone.async_client.indexes import AsyncIndexes",
+        (*OPTIONAL, *SYNC, "pinecone.admin", "pinecone.grpc"),
     ),
     Budget(
         "from pinecone import AsyncIndex",

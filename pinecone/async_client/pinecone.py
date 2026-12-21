@@ -20,11 +20,16 @@ from pinecone._internal.indexes_helpers import (
     pass_host_hint,
 )
 from pinecone._internal.keyword_only import keyword_only_methods, unexpected_keywords_error
+from pinecone._internal.removed_attributes import (
+    REMOVED_CLIENT_ATTRIBUTES,
+    removed_client_attribute_message,
+)
 from pinecone._internal.validation import require_non_empty
 from pinecone.errors.exceptions import FailedPreconditionError, ValidationError
 from pinecone.models.indexes.list import IndexList
 
 if TYPE_CHECKING:
+    from pinecone.async_client._assistant_namespace_proxy import _AsyncAssistantNamespaceProxy
     from pinecone.async_client.assistants import AsyncAssistants
     from pinecone.async_client.async_index import AsyncIndex
     from pinecone.async_client.backup_schedules import AsyncBackupSchedules
@@ -33,7 +38,6 @@ if TYPE_CHECKING:
     from pinecone.async_client.indexes import AsyncIndexes
     from pinecone.async_client.inference import AsyncInference
     from pinecone.async_client.restore_jobs import AsyncRestoreJobs
-    from pinecone.client._assistant_namespace_proxy import _AsyncAssistantNamespaceProxy
     from pinecone.inference.models.index_embed import IndexEmbed
     from pinecone.models.backups.list import BackupList, RestoreJobList
     from pinecone.models.backups.model import (
@@ -385,7 +389,7 @@ class AsyncPinecone:
                     )
                     print(new_bot.status)
         """
-        from pinecone.client._assistant_namespace_proxy import _AsyncAssistantNamespaceProxy
+        from pinecone.async_client._assistant_namespace_proxy import _AsyncAssistantNamespaceProxy
 
         return _AsyncAssistantNamespaceProxy(self.assistants)
 
@@ -1576,11 +1580,6 @@ class AsyncPinecone:
             Raises:
                 AttributeError: Always.
             """
-            from pinecone._client import (
-                _REMOVED_CLIENT_ATTRIBUTES,
-                _removed_client_attribute_message,
-            )
-
-            if name in _REMOVED_CLIENT_ATTRIBUTES:
-                raise AttributeError(_removed_client_attribute_message(type(self).__name__, name))
+            if name in REMOVED_CLIENT_ATTRIBUTES:
+                raise AttributeError(removed_client_attribute_message(type(self).__name__, name))
             raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")

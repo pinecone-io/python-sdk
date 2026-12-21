@@ -19,8 +19,8 @@ import respx
 from pinecone._internal.config import PineconeConfig
 from pinecone._internal.constants import CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import AsyncHTTPClient
+from pinecone._internal.indexes_helpers import POLL_INTERVAL_SECONDS
 from pinecone.async_client.indexes import AsyncIndexes
-from pinecone.client.indexes import _POLL_INTERVAL_SECONDS
 from pinecone.errors.exceptions import (
     ConflictError,
     IndexInitFailedError,
@@ -50,7 +50,7 @@ def indexes(async_http_client: AsyncHTTPClient) -> AsyncIndexes:
 
 
 def test_poll_interval_is_five_seconds() -> None:
-    assert _POLL_INTERVAL_SECONDS == 5
+    assert POLL_INTERVAL_SECONDS == 5
 
 
 @respx.mock

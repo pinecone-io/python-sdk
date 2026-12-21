@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from pinecone.client._assistant_namespace_proxy import _AsyncAssistantNamespaceProxy
+from pinecone.async_client._assistant_namespace_proxy import _AsyncAssistantNamespaceProxy
 from pinecone.models.assistant.model import AssistantModel
 
 _CANNED_ASSISTANT = AssistantModel(
