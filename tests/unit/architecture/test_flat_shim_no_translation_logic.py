@@ -21,7 +21,7 @@ from typing import Any
 import pytest
 
 from pinecone import AsyncPinecone, Pinecone
-from tests.unit.architecture._rules import RULES
+from tests.unit.architecture._rules import RULES, enforce, where
 
 RULE = RULES["9"]
 
@@ -47,41 +47,58 @@ def _non_docstring_body(func: Callable[..., Any]) -> list[ast.stmt]:
     return body
 
 
+def _nodes(func: Callable[..., Any]) -> list[ast.AST]:
+    return [node for stmt in _non_docstring_body(func) for node in ast.walk(stmt)]
+
+
+def _at(func: Callable[..., Any], node: ast.expr | ast.stmt) -> str:
+    """``path:line`` of *node*, whose line number counts from the start of *func*."""
+    path, start = where(func).rsplit(":", 1)
+    return f"{path}:{int(start) + node.lineno - 1}"
+
+
 @pytest.mark.parametrize(
     "qualname,func", _shim_methods(), ids=lambda p: p if isinstance(p, str) else ""
 )
 def test_shim_has_no_branching(qualname: str, func: Callable[..., Any]) -> None:
-    body = _non_docstring_body(func)
-    for stmt in body:
-        for node in ast.walk(stmt):
-            assert not isinstance(node, (ast.If, ast.Try, ast.IfExp)), (
-                f"{qualname} contains branching ({type(node).__name__}); "
-                "the shim must delegate, not reimplement translation logic"
-            )
+    enforce(
+        RULE,
+        [
+            f"{_at(func, node)}  {qualname} contains branching ({type(node).__name__})"
+            for node in _nodes(func)
+            if isinstance(node, (ast.If, ast.Try, ast.IfExp))
+        ],
+    )
 
 
 @pytest.mark.parametrize(
     "qualname,func", _shim_methods(), ids=lambda p: p if isinstance(p, str) else ""
 )
 def test_shim_builds_no_dict_literals(qualname: str, func: Callable[..., Any]) -> None:
-    body = _non_docstring_body(func)
-    for stmt in body:
-        for node in ast.walk(stmt):
-            assert not isinstance(node, ast.Dict), (
-                f"{qualname} builds a dict literal; request-shape construction "
-                "belongs in Indexes.create()/configure(), not the shim"
-            )
+    enforce(
+        RULE,
+        [
+            f"{_at(func, node)}  {qualname} builds a dict literal"
+            for node in _nodes(func)
+            if isinstance(node, ast.Dict)
+        ],
+        change="build the request in Indexes.create() or Indexes.configure() and leave one call "
+        "behind, the way Pinecone.delete_index does",
+    )
 
 
 @pytest.mark.parametrize(
     "qualname,func", _shim_methods(), ids=lambda p: p if isinstance(p, str) else ""
 )
 def test_shim_does_no_manual_enum_resolution(qualname: str, func: Callable[..., Any]) -> None:
-    body = _non_docstring_body(func)
-    for stmt in body:
-        for node in ast.walk(stmt):
-            if isinstance(node, ast.Attribute) and node.attr == "value":
-                pytest.fail(f"{qualname} appears to manually resolve an enum via .value")
+    enforce(
+        RULE,
+        [
+            f"{_at(func, node)}  {qualname} resolves an enum by hand via .value"
+            for node in _nodes(func)
+            if isinstance(node, ast.Attribute) and node.attr == "value"
+        ],
+    )
 
 
 @pytest.mark.parametrize(
@@ -91,10 +108,13 @@ def test_shim_body_is_at_most_a_guard_plus_one_delegating_return(
     qualname: str, func: Callable[..., Any]
 ) -> None:
     body = _non_docstring_body(func)
-    assert 1 <= len(body) <= 2, f"{qualname} body has {len(body)} statements, expected 1 or 2"
-    assert isinstance(body[-1], ast.Return), f"{qualname}'s last statement must be a return"
+    found = []
+    if not 1 <= len(body) <= 2:
+        found.append(f"{where(func)}  {qualname} has {len(body)} statements, expected 1 or 2")
+    if body and not isinstance(body[-1], ast.Return):
+        found.append(f"{_at(func, body[-1])}  {qualname} does not end in a return")
     if len(body) == 2:
         guard = body[0]
-        assert isinstance(guard, ast.Expr) and isinstance(guard.value, ast.Call), (
-            f"{qualname}'s leading statement must be a bare guard call, got {ast.dump(guard)}"
-        )
+        if not (isinstance(guard, ast.Expr) and isinstance(guard.value, ast.Call)):
+            found.append(f"{_at(func, guard)}  {qualname} starts with more than a bare guard call")
+    enforce(RULE, found)
