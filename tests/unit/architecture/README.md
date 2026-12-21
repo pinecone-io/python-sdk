@@ -50,8 +50,7 @@ Import a resource class inside the property that returns it, store the instance 
 
 - **Why:** A program that only queries an index should not load every other resource.
 - **Copy this:** The `backups` property in `pinecone/_client.py`.
-- **Enforced by:** `test_import_layers.py` (contract C7).
-- **Not covered yet:** The checks don't cover `Admin`, `pinecone/grpc/` or the `__init__.py` of `pinecone/async_client/`.
+- **Enforced by:** `test_import_layers.py` (contract C7), `test_import_budget.py`, `test_client_shape.py`.
 
 ### Rule 3: sync, async and gRPC clients offer the same methods
 
