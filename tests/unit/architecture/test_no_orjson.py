@@ -19,8 +19,8 @@ from tests.unit.architecture.test_declared_dependencies import declared_runtime_
 
 RULE = RULES["5"]
 _USE_THE_CODEC = (
-    "use dumps and loads from pinecone/_internal/json_codec.py, the way "
-    "pinecone/_internal/http_client.py does"
+    "pass the body as json=, the way pinecone/client/collections.py does, and decode with "
+    "loads from pinecone/_internal/json_codec.py, the way indexes_adapter.py does"
 )
 
 

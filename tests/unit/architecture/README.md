@@ -79,8 +79,8 @@ Send every request through `HTTPClient` or `AsyncHTTPClient` in `pinecone/_inter
 
 - **Why:** Retries, error mapping, timeouts, proxy settings and the check that refuses `NaN` live there. Code that goes around it loses them without a sign.
 - **Copy this:** `self._http.post(...)` in `pinecone/client/backups.py`.
-- **Enforced by:** `test_no_orjson.py`, and the ruff import bans in `pyproject.toml`, which `test_banned_imports.py` keeps in force.
-- **Not covered yet:** The checks don't cover a second `httpx` client, or a body encoded with `msgspec.json.encode`.
+- **Enforced by:** `test_request_encoding.py`, `test_no_orjson.py`, and the ruff import bans in `pyproject.toml`, which `test_banned_imports.py` keeps in force.
+- **Not covered yet:** The checks don't cover a second `httpx` client.
 
 ### Rule 6: the server decides which values are valid
 
