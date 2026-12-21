@@ -53,9 +53,10 @@ _MARKER = re.compile(
 
 _INSTEAD = {
     "url-scheme": "pass the host through normalize_host() from pinecone/_internal/config.py, "
-    "which adds https:// only when no scheme is present",
+    "which adds https:// only when no scheme is present, the way "
+    "pinecone/models/indexes/index.py does",
     "pinecone-host": "define the URL as a constant in pinecone/_internal/constants.py and "
-    "import it from there",
+    "import it from there, the way pinecone/_client.py imports DEFAULT_BASE_URL",
 }
 
 
