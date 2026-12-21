@@ -25,7 +25,7 @@ RULE = RULES["13"]
 
 PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[3] / "pinecone"
 
-_ENCODE = "encode the value with quote(value, safe='')"
+_ENCODE = "encode the value with quote(value, safe=''), the way pinecone/client/backups.py does"
 _ENCODER_NAMES = frozenset({"quote", "_encode_document_namespace"})
 
 Site = tuple[str, str, str]
