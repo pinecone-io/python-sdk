@@ -304,7 +304,9 @@ class TestApiVersionMetadata:
     """
 
     def test_data_plane_version_is_2026_10(self) -> None:
-        assert DATA_PLANE_API_VERSION == "2026-10"  # api-version-literal: ok - pinned on purpose
+        assert (
+            DATA_PLANE_API_VERSION == "2026-10"
+        )  # sdk-lint: allow api-version-literal - pinned on purpose
 
     def test_channel_is_constructed_with_the_2026_10_version(self) -> None:
         mock_module = MagicMock()

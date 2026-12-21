@@ -26,7 +26,7 @@ INCOMPATIBLE: dict[str, Any] = {
         "details": {
             "api_version": "2026-10",
             "preview_api_version": "2026-01.alpha",
-        },  # api-version-literal: ok - server error detail fixture
+        },  # sdk-lint: allow api-version-literal - server error detail fixture
     },
     "status": 412,
 }
@@ -42,7 +42,7 @@ def _assert_hint(exc: FailedPreconditionError) -> None:
     assert exc.details == {
         "api_version": "2026-10",
         "preview_api_version": "2026-01.alpha",
-    }  # api-version-literal: ok - server error detail fixture
+    }  # sdk-lint: allow api-version-literal - server error detail fixture
     assert "can't represent" in exc.message
     assert exc.message == (
         f"{INCOMPATIBLE['error']['message']} This SDK can't read the configuration of "
