@@ -28,14 +28,15 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from pinecone._internal.http_client import _JSON_INT_MAX, _JSON_INT_MIN, _encode_ndjson
+from pinecone._internal.http_client import _encode_ndjson
+from pinecone._internal.json_errors import JSON_INT_MAX, JSON_INT_MIN
 from pinecone.errors.exceptions import PineconeError, PineconeTypeError, PineconeValueError
 from tests.unit.json_reference import reference_dumps
 
 _SAFE_KEYS = st.text(alphabet="abcdefghijklmnopqrstuvwxyz_", min_size=1, max_size=8)
-_IN_RANGE = st.integers(min_value=_JSON_INT_MIN, max_value=_JSON_INT_MAX)
-_TOO_LARGE = st.integers(min_value=_JSON_INT_MAX + 1, max_value=_JSON_INT_MAX + 10**40)
-_TOO_SMALL = st.integers(min_value=_JSON_INT_MIN - 10**40, max_value=_JSON_INT_MIN - 1)
+_IN_RANGE = st.integers(min_value=JSON_INT_MIN, max_value=JSON_INT_MAX)
+_TOO_LARGE = st.integers(min_value=JSON_INT_MAX + 1, max_value=JSON_INT_MAX + 10**40)
+_TOO_SMALL = st.integers(min_value=JSON_INT_MIN - 10**40, max_value=JSON_INT_MIN - 1)
 _OUT_OF_RANGE = st.one_of(_TOO_LARGE, _TOO_SMALL)
 
 _BENIGN = st.one_of(

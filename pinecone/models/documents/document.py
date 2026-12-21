@@ -23,7 +23,8 @@ import re
 from typing import Any
 
 from pinecone._internal.json_codec import dumps
-from pinecone.errors.exceptions import PineconeValueError
+from pinecone._internal.json_errors import locate_unencodable
+from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError
 
 __all__ = ["Document", "DocumentRecord", "UpdateDocumentRecord"]
 
@@ -60,6 +61,15 @@ def _validate_document_id(value: Any) -> str:
             "characters in the range \\x01-\\x7F (no NUL byte, no non-ASCII characters)."
         )
     return value
+
+
+def _to_json(data: dict[str, Any]) -> str:
+    """Write *data* as compact JSON, raising a ``PineconeTypeError`` that names a bad field."""
+    try:
+        return dumps(data).decode()
+    except TypeError as exc:
+        path, reason = locate_unencodable(data) or (None, str(exc))
+        raise PineconeTypeError(f"Cannot be written as JSON: {reason}", path) from exc
 
 
 class Document:
@@ -176,8 +186,15 @@ class Document:
         return dict(self._data)
 
     def to_json(self) -> str:
-        """Return the document as a compact JSON string, already decoded to ``str``."""
-        return dumps(self._data).decode()
+        """Return the document as a compact JSON string, already decoded to ``str``.
+
+        A ``NaN`` or infinite number becomes ``null``, because JSON cannot write one.
+
+        Raises:
+            PineconeTypeError: If a value cannot be written as JSON, such as a ``set``
+                or an integer past 64 bits. ``path`` names the field.
+        """
+        return _to_json(self._data)
 
     def __getattr__(self, name: str) -> Any:
         # __slots__ attributes are resolved before __getattr__, so _data is safe.
@@ -367,8 +384,15 @@ class DocumentRecord:
         return dict(self._data)
 
     def to_json(self) -> str:
-        """Return the record as a compact JSON string, already decoded to ``str``."""
-        return dumps(self._data).decode()
+        """Return the record as a compact JSON string, already decoded to ``str``.
+
+        A ``NaN`` or infinite number becomes ``null``, because JSON cannot write one.
+
+        Raises:
+            PineconeTypeError: If a value cannot be written as JSON, such as a ``set``
+                or an integer past 64 bits. ``path`` names the field.
+        """
+        return _to_json(self._data)
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, DocumentRecord):
@@ -490,8 +514,15 @@ class UpdateDocumentRecord:
         return dict(self._data)
 
     def to_json(self) -> str:
-        """Return the patch as a compact JSON string, already decoded to ``str``."""
-        return dumps(self._data).decode()
+        """Return the patch as a compact JSON string, already decoded to ``str``.
+
+        A ``NaN`` or infinite number becomes ``null``, because JSON cannot write one.
+
+        Raises:
+            PineconeTypeError: If a value cannot be written as JSON, such as a ``set``
+                or an integer past 64 bits. ``path`` names the field.
+        """
+        return _to_json(self._data)
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, UpdateDocumentRecord):

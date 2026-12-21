@@ -15,8 +15,6 @@ import respx
 from pinecone._internal.config import PineconeConfig, RetryConfig
 from pinecone._internal.constants import API_VERSION_HEADER, CONTROL_PLANE_API_VERSION
 from pinecone._internal.http_client import (
-    _JSON_INT_MAX,
-    _JSON_INT_MIN,
     AsyncHTTPClient,
     HTTPClient,
     _AsyncRetryTransport,
@@ -30,6 +28,7 @@ from pinecone._internal.http_client import (
     _redact_headers,
     _RetryTransport,
 )
+from pinecone._internal.json_errors import JSON_INT_MAX, JSON_INT_MIN
 from pinecone.errors.exceptions import (
     ApiError,
     ConflictError,
@@ -404,14 +403,14 @@ class TestEncodeJsonErrors:
         exc = excinfo.value
         assert exc.path == "documents[0].count"
         assert str(2**64) in str(exc)
-        assert str(_JSON_INT_MAX) in str(exc)
+        assert str(JSON_INT_MAX) in str(exc)
         assert "documents[0].count" in str(exc)
 
     def test_negative_out_of_range_int(self) -> None:
         with pytest.raises(PineconeTypeError) as excinfo:
             _encode_json({"metadata": {"n": -(2**63) - 1}})
         assert excinfo.value.path == "metadata.n"
-        assert str(_JSON_INT_MIN) in str(excinfo.value)
+        assert str(JSON_INT_MIN) in str(excinfo.value)
 
     def test_still_catchable_as_plain_type_error(self) -> None:
         """The swap is strictly additive — ``except TypeError`` keeps working."""
@@ -427,7 +426,7 @@ class TestEncodeJsonErrors:
         assert type(excinfo.value.__cause__) is not PineconeTypeError
 
     def test_int64_boundaries_still_encode(self) -> None:
-        assert _encode_json({"lo": _JSON_INT_MIN, "hi": _JSON_INT_MAX})
+        assert _encode_json({"lo": JSON_INT_MIN, "hi": JSON_INT_MAX})
 
     def test_unserializable_type_names_the_path(self) -> None:
         with pytest.raises(PineconeTypeError) as excinfo:
