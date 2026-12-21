@@ -99,7 +99,8 @@ RULES: dict[str, Rule] = {
         Rule(
             "11",
             "import pinecone stays cheap",
-            "move the import into the function that needs it, or export the name through "
+            "move the import into the function that needs it, the way "
+            "pinecone/_internal/dataframe.py imports pandas, or export the name through "
             "_LAZY_IMPORTS in pinecone/__init__.py",
         ),
         Rule(
@@ -112,7 +113,8 @@ RULES: dict[str, Rule] = {
             "13",
             "API versions, hosts and paths come from one place",
             "import the version or host from pinecone/_internal/constants.py, build URLs "
-            "with normalize_host(), and encode each path value with quote(value, safe='')",
+            "with normalize_host(), and encode each path value with quote(value, safe=''), the "
+            "way pinecone/client/backups.py does",
         ),
         Rule(
             "14",
@@ -130,7 +132,8 @@ RULES: dict[str, Rule] = {
         Rule(
             "S1",
             "every internal helper has a caller",
-            "delete the helper and its test, or call it from the code it was written for",
+            "delete the helper and its test, or call it from the code it was written for, the way "
+            "Indexes.delete calls poll_sleep_seconds",
         ),
         Rule(
             "S2",
@@ -141,7 +144,8 @@ RULES: dict[str, Rule] = {
         Rule(
             "S3",
             "every check in this directory explains its failure",
-            "give the test module a RULE from _rules.py and report findings with enforce()",
+            "give the test module a RULE from _rules.py and report findings with enforce(), "
+            "the way test_no_orjson.py does",
         ),
     )
 }

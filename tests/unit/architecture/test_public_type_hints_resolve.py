@@ -69,7 +69,8 @@ def test_add_string_field_embed_hints_name_the_config_classes() -> None:
             for name, config in expected.items()
             if config not in typing.get_args(hints[name])
         ],
-        change="name the config class in the annotation of the parameter that takes it",
+        change="name the config class in the annotation of the parameter that takes it, the "
+        "way _embed_aspect in pinecone/schema_builder.py does",
     )
 
 
@@ -90,5 +91,5 @@ def test_schema_builder_imports_standalone_without_a_cycle() -> None:
         RULE,
         findings_from(_IMPORT_ALONE),
         change="break the import cycle: move one import under `if TYPE_CHECKING:` or into the "
-        "function that needs it",
+        "function that needs it, the way pinecone/_internal/indexes_helpers.py imports IndexModel",
     )

@@ -189,7 +189,8 @@ def test_library_raises_pinecone_exception_classes() -> None:
     enforce(
         RULE,
         violations,
-        change="raise the class each line names",
+        change="raise the class each line names, or one that subclasses the builtin callers catch, "
+        "the way PineconeValueError does",
         exemption="add `# raise-builtin: <reason>` to the raise",
         stale=marker_problems,
     )

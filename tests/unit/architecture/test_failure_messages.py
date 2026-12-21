@@ -79,7 +79,7 @@ def test_every_test_file_sits_directly_in_the_directory() -> None:
     enforce(
         RULE,
         [f"{path.relative_to(REPO_ROOT).as_posix()}:1  is in a subdirectory" for path in nested],
-        change="put the test file directly in tests/unit/architecture/",
+        change="put the test file directly in tests/unit/architecture/, the way test_no_orjson.py is",
     )
 
 
@@ -108,7 +108,7 @@ def test_the_readme_explains_every_rule() -> None:
     enforce(
         RULE,
         _missing_from_readme(RULES, (REPO_ROOT / README).read_text(encoding="utf-8")),
-        change="add the rule to the README, with the same title as in _rules.py",
+        change="add the rule to the README, with the same title as in _rules.py, the way rule S1 is",
     )
 
 
@@ -135,6 +135,13 @@ def _assert_has_all_five_parts(text: str, rule: Rule) -> None:
 @pytest.mark.parametrize("rule", RULES.values(), ids=lambda rule: rule.key)
 def test_the_message_has_all_five_parts_in_order(rule: Rule) -> None:
     _assert_has_all_five_parts(failure_message(rule, ["pinecone/x.py:1  breaks it"]), rule)
+
+
+@pytest.mark.parametrize("rule", RULES.values(), ids=lambda rule: rule.key)
+def test_the_default_advice_names_an_example_to_copy(rule: Rule) -> None:
+    message = " ".join(failure_message(rule, ["pinecone/x.py:1  breaks it"]).split())
+    advice = message.split("What to change: ")[1].split(" Do not edit this test")[0]
+    assert ", the way " in advice
 
 
 def test_an_offered_exemption_needs_an_explicit_request() -> None:

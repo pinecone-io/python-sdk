@@ -63,7 +63,7 @@ def test_no_new_top_level_methods(cls: type) -> None:
             for name in unexpected
         ],
         change="move the operation under a resource property (index.documents, index.namespaces, index.namespace_aliases, or a new one), on every "
-        "client in the same change",
+        "client in the same change, the way index.documents.upsert() works",
         exemption="add the name to tests/unit/architecture/index_client_methods.txt; that also needs human "
         "code-owner approval, and agents must not add names on their own",
     )

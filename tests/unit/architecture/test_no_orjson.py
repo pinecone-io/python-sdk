@@ -16,7 +16,10 @@ from tests.unit.architecture._rules import REPO_ROOT, RULES, enforce, where_text
 from tests.unit.architecture.test_declared_dependencies import declared_runtime_dependencies
 
 RULE = RULES["5"]
-_USE_THE_CODEC = "use dumps and loads from pinecone/_internal/json_codec.py"
+_USE_THE_CODEC = (
+    "use dumps and loads from pinecone/_internal/json_codec.py, the way "
+    "pinecone/_internal/http_client.py does"
+)
 
 
 def test_orjson_is_not_a_declared_dependency() -> None:

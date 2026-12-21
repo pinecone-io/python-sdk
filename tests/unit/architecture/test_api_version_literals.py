@@ -110,7 +110,8 @@ def test_api_version_literals_come_from_constants() -> None:
     enforce(
         RULE,
         [f"{violation} is a hard-coded API version" for violation in violations],
-        change="import the version constant from pinecone/_internal/constants.py",
+        change="import the version constant from pinecone/_internal/constants.py, the way "
+        "pinecone/_client.py imports CONTROL_PLANE_API_VERSION",
         exemption="append `# api-version-literal: ok - <reason>` to the line",
         stale=[f"{line}  the api-version-literal marker needs a reason" for line in bare],
     )

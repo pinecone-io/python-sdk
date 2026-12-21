@@ -135,7 +135,8 @@ def test_entry_point_stays_within_its_import_budget(budget: Budget) -> None:
             if module not in budget.excused
         ],
         change="move the import that loads the module into the function that needs it, or under "
-        f"`if TYPE_CHECKING:`; `python -X importtime -c '{budget.statement}'` shows which module "
+        "`if TYPE_CHECKING:`, the way pinecone/_internal/dataframe.py imports pandas; "
+        f"`python -X importtime -c '{budget.statement}'` shows which module "
         "did it",
         exemption="add the module to this entry's `excused` with the reason",
         stale=[

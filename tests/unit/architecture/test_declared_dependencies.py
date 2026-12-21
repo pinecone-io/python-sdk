@@ -242,7 +242,7 @@ def test_eager_imports_are_declared_dependencies() -> None:
             for root, (providers, sites) in undeclared.items()
             for site in sites
         ],
-        change="import the module inside the function that needs it, or declare it in "
+        change="import the module inside the function that needs it, the way pinecone/_internal/dataframe.py imports pandas, or declare it in "
         "[project].dependencies in pyproject.toml if every user needs it",
     )
 
@@ -277,7 +277,16 @@ def test_public_surface_imports_without_undeclared_typing_extensions() -> None:
         sys.meta_path.insert(0, _Refuse())
         sys.modules.pop("typing_extensions", None)
 
-        import pinecone
+        def refused_at(exc):
+            if (exc.name or "").split(".")[0] != "typing_extensions":
+                raise exc
+            return raised_at(exc)
+
+        try:
+            import pinecone
+        except ModuleNotFoundError as exc:
+            print(f"{refused_at(exc)}  needs typing_extensions, so import pinecone fails")
+            raise SystemExit
 
         names = sorted(pinecone._LAZY_IMPORTS)
         if len(names) < 100:
@@ -288,15 +297,13 @@ def test_public_surface_imports_without_undeclared_typing_extensions() -> None:
             try:
                 getattr(pinecone, name)
             except ModuleNotFoundError as exc:
-                if (exc.name or "").split(".")[0] != "typing_extensions":
-                    raise
-                first_broken.setdefault(raised_at(exc), name)
+                first_broken.setdefault(refused_at(exc), name)
         for site, name in first_broken.items():
             print(f"{site}  needs typing_extensions at runtime, so pinecone.{name} cannot load")
     """
     enforce(
         RULE,
         findings_from(program),
-        change="import typing_extensions under `if TYPE_CHECKING:`, or declare it in "
+        change="import typing_extensions under `if TYPE_CHECKING:`, the way pinecone/_internal/dataframe.py imports pandas, or declare it in "
         "[project].dependencies in pyproject.toml",
     )
