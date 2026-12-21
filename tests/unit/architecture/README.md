@@ -1,8 +1,8 @@
 # Architecture tests
 
-Each test here holds one design rule of the SDK. A failure means the code breaks the design, so change the code and not the test.
+Each test here holds one design rule of the SDK. A failure marked `DESIGN CONSTRAINT` means the code breaks the design, so change the code and not the test. It names its rule by number. Find it below.
 
-Every failure names its rule by number. Find it below.
+A failure marked `CHECKER ERROR` means the check stopped before it could judge the design. Fix the error it prints.
 
 ## Design rules
 

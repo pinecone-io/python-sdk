@@ -210,8 +210,7 @@ def test_an_adapter_that_looks_up_an_unknown_value_is_reported(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     known = {"Ready": _ClosedModel(_ClosedStatus.READY)}
-    monkeypatch.setitem(
-        ADAPTER_DECODED, _ClosedModel, lambda data: known[json.loads(data)["status"]]
-    )
+    model: type[msgspec.Struct] = _ClosedModel
+    monkeypatch.setitem(ADAPTER_DECODED, model, lambda data: known[json.loads(data)["status"]])
     with pytest.raises(DesignViolationError, match="KeyError"):
         _decode_from_newer_server({"status": "Paused"}, _ClosedModel)
