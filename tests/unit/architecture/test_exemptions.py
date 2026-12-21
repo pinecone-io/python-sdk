@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from tests.unit.architecture._exemptions import (
@@ -96,16 +98,18 @@ def test_a_marker_needs_a_reason() -> None:
     )
 
 
-def test_a_table_entry_needs_a_reason_and_a_finding() -> None:
+def test_a_table_entry_needs_a_reason_and_a_finding(tmp_path: Path) -> None:
+    table = tmp_path / "t.py"
+    table.write_text('TABLE = {\n    "kept": "why",\n    "bare": " ",\n    "gone": "why",\n}\n')
     remaining, problems = without_listed(
-        "t.py TABLE",
+        table,
         {"kept": "why", "bare": " ", "gone": "why"},
         [("kept", "x.py:1  a"), ("bare", "x.py:2  b"), ("new", "x.py:3  c")],
     )
     assert remaining == ["x.py:3  c"]
     assert problems == [
-        "t.py TABLE  bare is exempt without a reason",
-        "t.py TABLE  gone is exempt but no longer breaks the rule",
+        f"{table.resolve().as_posix()}:3  bare is exempt without a reason",
+        f"{table.resolve().as_posix()}:4  gone is exempt but no longer breaks the rule",
     ]
 
 
@@ -115,6 +119,14 @@ def test_an_allowlist_line_is_a_name_and_a_reason() -> None:
         ("A: b", "x - y"),
         ("bare", ""),
     ]
+
+
+@pytest.mark.parametrize("line", ["ping - an older name", "Index: ping - an older name", "ping"])
+def test_a_stale_allowlist_line_is_located(line: str, tmp_path: Path) -> None:
+    allowlist = tmp_path / "names.txt"
+    allowlist.write_text(f"# names\npings - another\n{line}\n")
+    _, (problem,) = without_listed(allowlist, {"ping": "an older name"}, [])
+    assert problem.startswith(f"{allowlist.resolve().as_posix()}:3  ping is exempt")
 
 
 def test_an_allowlist_line_can_name_one_class() -> None:
