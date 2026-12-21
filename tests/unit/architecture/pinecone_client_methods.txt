@@ -4,7 +4,8 @@
 # New operations go under a resource property (pc.indexes, pc.collections,
 # pc.backups, pc.restore_jobs, pc.backup_schedules, pc.inference,
 # pc.assistants), not here. Add a name only when the task explicitly asks for
-# a new top-level method.
+# a new top-level method. Adding a name also needs human code-owner approval;
+# agents must not add names on their own.
 #
 # A bare name is allowed on Pinecone, AsyncPinecone and PineconeGRPC.
 # "Class: name" is allowed on that class only.
