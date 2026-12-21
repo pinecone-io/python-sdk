@@ -32,6 +32,7 @@ from pinecone._internal.data_plane_helpers import (
 )
 from pinecone._internal.dataframe import _resolve_on_error, extract_records
 from pinecone._internal.keyword_only import keyword_only_methods
+from pinecone._internal.kwargs_aliases import namespace_name
 from pinecone._internal.validation import (
     DELETE_EMPTY_FILTER_MESSAGE,
     FETCH_BY_METADATA_EMPTY_FILTER_MESSAGE,
@@ -1836,15 +1837,9 @@ class AsyncIndex:
 
                 ns = await idx.describe_namespace(name="movies-en")
         """
-        legacy_namespace: str | None = kwargs.pop("namespace", None)
-        if kwargs:
-            raise PineconeTypeError(
-                f"describe_namespace() got unexpected keyword arguments: {sorted(kwargs)!r}"
-            )
-        if name is not None and legacy_namespace is not None:
-            raise ValidationError("Provide either name= or namespace=, not both")
-        effective: str = name if name is not None else (legacy_namespace or "")
-        return await self.namespaces.describe(name=effective, timeout=timeout)
+        return await self.namespaces.describe(
+            name=namespace_name(name, kwargs, method_name="describe_namespace"), timeout=timeout
+        )
 
     async def delete_namespace(
         self,
@@ -1879,15 +1874,9 @@ class AsyncIndex:
 
                 await idx.delete_namespace(name="movies-deprecated")
         """
-        legacy_namespace: str | None = kwargs.pop("namespace", None)
-        if kwargs:
-            raise PineconeTypeError(
-                f"delete_namespace() got unexpected keyword arguments: {sorted(kwargs)!r}"
-            )
-        if name is not None and legacy_namespace is not None:
-            raise ValidationError("Provide either name= or namespace=, not both")
-        effective: str = name if name is not None else (legacy_namespace or "")
-        await self.namespaces.delete(name=effective, timeout=timeout)
+        await self.namespaces.delete(
+            name=namespace_name(name, kwargs, method_name="delete_namespace"), timeout=timeout
+        )
 
     async def list_namespaces_paginated(
         self,

@@ -40,6 +40,7 @@ from pinecone._internal.data_plane_helpers import (
 from pinecone._internal.dataframe import _resolve_on_error, extract_records
 from pinecone._internal.http_client import _closed_client_error
 from pinecone._internal.keyword_only import keyword_only_methods
+from pinecone._internal.kwargs_aliases import namespace_name
 from pinecone._internal.validation import (
     DELETE_EMPTY_FILTER_MESSAGE,
     FETCH_BY_METADATA_EMPTY_FILTER_MESSAGE,
@@ -2046,10 +2047,9 @@ class GrpcIndex:
                 )
                 print(future.result().upserted_count)
         """
-        future: PineconeFuture[UpsertResponse] = PineconeFuture(
+        return PineconeFuture(
             self._submit(self.upsert, vectors=vectors, namespace=namespace, timeout=timeout)
         )
-        return future
 
     def query_async(
         self,
@@ -2089,7 +2089,7 @@ class GrpcIndex:
                 for match in future.result().matches:
                     print(match.id, match.score)
         """
-        future: PineconeFuture[QueryResponse] = PineconeFuture(
+        return PineconeFuture(
             self._submit(
                 self.query,
                 top_k=top_k,
@@ -2105,7 +2105,6 @@ class GrpcIndex:
                 timeout=timeout,
             )
         )
-        return future
 
     def fetch_async(
         self,
@@ -2135,10 +2134,9 @@ class GrpcIndex:
                 for vid, vec in future.result().vectors.items():
                     print(vid, len(vec.values))
         """
-        future: PineconeFuture[FetchResponse] = PineconeFuture(
+        return PineconeFuture(
             self._submit(self.fetch, ids=ids, namespace=namespace, timeout=timeout)
         )
-        return future
 
     def delete_async(
         self,
@@ -2172,7 +2170,7 @@ class GrpcIndex:
                 )
                 future.result()
         """
-        future: PineconeFuture[None] = PineconeFuture(
+        return PineconeFuture(
             self._submit(
                 self.delete,
                 ids=ids,
@@ -2182,7 +2180,6 @@ class GrpcIndex:
                 timeout=timeout,
             )
         )
-        return future
 
     def update_async(
         self,
@@ -2635,15 +2632,9 @@ class GrpcIndex:
 
                 ns = idx.describe_namespace(name="movies-en")
         """
-        legacy_namespace: str | None = kwargs.pop("namespace", None)
-        if kwargs:
-            raise PineconeTypeError(
-                f"describe_namespace() got unexpected keyword arguments: {sorted(kwargs)!r}"
-            )
-        if name is not None and legacy_namespace is not None:
-            raise ValidationError("Provide either name= or namespace=, not both")
-        effective: str = name if name is not None else (legacy_namespace or "")
-        return self.namespaces.describe(name=effective, timeout=timeout)
+        return self.namespaces.describe(
+            name=namespace_name(name, kwargs, method_name="describe_namespace"), timeout=timeout
+        )
 
     def delete_namespace(
         self,
@@ -2677,15 +2668,9 @@ class GrpcIndex:
 
                 idx.delete_namespace(name="movies-deprecated")
         """
-        legacy_namespace: str | None = kwargs.pop("namespace", None)
-        if kwargs:
-            raise PineconeTypeError(
-                f"delete_namespace() got unexpected keyword arguments: {sorted(kwargs)!r}"
-            )
-        if name is not None and legacy_namespace is not None:
-            raise ValidationError("Provide either name= or namespace=, not both")
-        effective: str = name if name is not None else (legacy_namespace or "")
-        self.namespaces.delete(name=effective, timeout=timeout)
+        self.namespaces.delete(
+            name=namespace_name(name, kwargs, method_name="delete_namespace"), timeout=timeout
+        )
 
     def list_namespaces_paginated(
         self,
