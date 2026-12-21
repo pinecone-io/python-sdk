@@ -19,7 +19,7 @@ from pathlib import Path
 
 from scripts.find_orphaned_helpers import find_orphaned_helpers
 from tests.unit.architecture._exemptions import without_listed
-from tests.unit.architecture._rules import REPO_ROOT, RULES, enforce
+from tests.unit.architecture._rules import RULES, enforce, where_text
 
 RULE = RULES["S1"]
 
@@ -37,15 +37,21 @@ EXPECTED_ORPHANS = dict.fromkeys(
 )
 
 
+def _definition(name: str) -> str:
+    return rf"^(async )?def {name}\b"
+
+
 def test_no_new_orphaned_helpers() -> None:
     report = find_orphaned_helpers()
     found = {**report.orphaned, **report.unreferenced}
-    table = f"{Path(__file__).relative_to(REPO_ROOT).as_posix()} EXPECTED_ORPHANS"
     violations, stale = without_listed(
-        table,
+        Path(__file__),
         EXPECTED_ORPHANS,
         [
-            (name, f"{path.relative_to(REPO_ROOT)}  {name} has no caller outside its own tests")
+            (
+                name,
+                f"{where_text(path, _definition(name))}  {name} has no caller outside its own tests",
+            )
             for name, path in sorted(found.items())
         ],
     )
