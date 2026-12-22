@@ -755,6 +755,9 @@ index.documents.fetch(namespace="products", ids=["sku-1"], timeout=5.0)
 `PineconeValueError` naming the field. `10.x` sent it as `null`, so the value was
 not stored.
 
+`11.0` and `11.1` don't check the bodies of `indexes.create`, `indexes.configure`,
+and `create_index_from_backup`, and still send `null` there.
+
 ```python
 index.documents.upsert(
     namespace="products",
