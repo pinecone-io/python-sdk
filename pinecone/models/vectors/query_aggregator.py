@@ -14,7 +14,9 @@ from pinecone.models.vectors.usage import Usage
 from pinecone.models.vectors.vector import ScoredVector
 
 
-class QueryResultsAggregatorInvalidTopKError(ValueError):
+class QueryResultsAggregatorInvalidTopKError(PineconeValueError):
+    """``top_k`` was below 1, so a merge across namespaces had nothing to keep."""
+
     def __init__(self, top_k: int) -> None:
         super().__init__(f"Invalid top_k value {top_k}. top_k must be at least 1.")
 
@@ -96,7 +98,7 @@ class QueryResultsAggregator:
     Raises:
         PineconeValueError: If *metric* is not one of the three.
         QueryResultsAggregatorInvalidTopKError: If *top_k* is below 1. A
-            :exc:`ValueError` subclass.
+            :exc:`PineconeValueError` subclass.
 
     Examples:
         >>> from pinecone.models.vectors.query_aggregator import QueryResultsAggregator

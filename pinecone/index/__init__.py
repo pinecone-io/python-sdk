@@ -953,9 +953,9 @@ class Index:
 
         Raises:
             :exc:`PineconeValueError`: If *namespaces* is empty, if both *vector*
-                and *sparse_vector* are absent or empty, or if *metric* is not one
-                of ``"cosine"``, ``"euclidean"``, or ``"dotproduct"``. Raised
-                before any request is sent.
+                and *sparse_vector* are absent or empty, if *metric* is not one of
+                ``"cosine"``, ``"euclidean"``, or ``"dotproduct"``, or if *top_k* is
+                below 1. Raised before any request is sent.
             :exc:`ApiError`: If any one namespace's query fails. The first failure
                 propagates and the merged result is lost, so retry the whole call.
 
