@@ -129,8 +129,8 @@ def _encode_error(
     ``PineconeTypeError`` subclasses both ``PineconeError`` and the built-in
     ``TypeError``, so this swap is strictly additive: callers who were catching
     the bare ``TypeError`` still catch it, and ``except PineconeError`` now
-    works too. A body nested past the encoder's depth limit is the exception: every
-    value in it has an encodable type, so it is a ``PineconeValueError``.
+    works too. A body nested past the encoder's depth limit is the exception: its
+    depth is at fault, not the type of a value, so it is a ``PineconeValueError``.
     """
     if str(exc) == RECURSION_LIMIT:
         return PineconeValueError(
