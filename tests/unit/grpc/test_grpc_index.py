@@ -8,6 +8,7 @@ import pytest
 from typing_extensions import assert_type
 
 import pinecone.grpc
+from pinecone import Index
 from pinecone.grpc import GRPCIndex, GrpcIndex
 from pinecone.models.namespaces.models import ListNamespacesResponse, NamespaceDescription
 
@@ -47,6 +48,17 @@ def test_legacy_GRPCIndex_alias_constructs() -> None:  # noqa: N802
     mock_channel.query.return_value = {"matches": [], "namespace": ""}
     idx = _make_grpc_index_via_alias(mock_channel)
     assert isinstance(idx, GrpcIndex)
+
+
+@pytest.mark.parametrize("host", ["x-abc.svc.pinecone.io", "https://x-abc.svc.pinecone.io"])
+def test_repr_matches_index_and_hides_the_api_key(host: str) -> None:
+    api_key = "secret-api-key"
+    with patch.dict("sys.modules", {_MOCK_GRPC_MODULE_PATH: MagicMock()}):
+        grpc_index = GrpcIndex(host=host, api_key=api_key)
+    index = Index(host=host, api_key=api_key)
+
+    assert repr(grpc_index) == f"Grpc{index!r}"
+    assert api_key not in repr(grpc_index)
 
 
 class TestGrpcDescribeNamespace:
