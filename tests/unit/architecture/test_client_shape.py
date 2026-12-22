@@ -87,6 +87,28 @@ def _resource_classes(getter: ast.AST) -> set[str]:
     }
 
 
+def _builds_once(getter: ast.AST, attribute: str) -> bool:
+    """Whether each assignment to ``self.<attribute>`` sits under ``if self.<attribute> is None:``."""
+
+    def assignments(tree: ast.AST) -> set[int]:
+        return {
+            id(node)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Assign) and attribute in map(_self_attribute, node.targets)
+        }
+
+    guarded: set[int] = set()
+    for node in ast.walk(getter):
+        if (
+            isinstance(node, ast.If)
+            and isinstance(node.test, ast.Compare)
+            and _self_attribute(node.test.left) == attribute
+            and isinstance(node.test.ops[0], ast.Is)
+        ):
+            guarded.update(*map(assignments, node.body))
+    return assignments(getter) <= guarded
+
+
 def property_problem(name: str, getter: Any) -> str | None:
     """Why the getter of property *name* does not hand out a lazy, cached resource."""
     tree = _parse(getter)
@@ -103,6 +125,8 @@ def property_problem(name: str, getter: Any) -> str | None:
         return "imports no resource class inside its getter"
     if built_from.get(f"_{name}") not in _resource_classes(tree):
         return f"does not build that class and keep it on self._{name}"
+    if not _builds_once(tree, f"_{name}"):
+        return f"builds a new resource even if self._{name} already holds one"
     returned = [node.value for node in ast.walk(tree) if isinstance(node, ast.Return)]
     if any(value is None or _self_attribute(value) != f"_{name}" for value in returned):
         return f"returns something other than self._{name}"
@@ -177,6 +201,7 @@ def _helper() -> None:
 class _BadPinecone:
     _http: Any = None
     _channel: Any = None
+    _cached_but_returns_a_method: Any = None
 
     @property
     def returns_a_function(self) -> Any:
@@ -189,10 +214,18 @@ class _BadPinecone:
         return Backups(http=self._http)
 
     @property
+    def rebuilt_each_time(self) -> Any:
+        from pinecone.client.backups import Backups
+
+        self._rebuilt_each_time = Backups(http=self._http)
+        return self._rebuilt_each_time
+
+    @property
     def cached_but_returns_a_method(self) -> Any:
         from pinecone.client.backups import Backups
 
-        self._cached_but_returns_a_method = Backups(http=self._http)
+        if self._cached_but_returns_a_method is None:
+            self._cached_but_returns_a_method = Backups(http=self._http)
         return self._cached_but_returns_a_method.create
 
     @property
@@ -244,6 +277,7 @@ class _BadAdmin(Admin):
     [
         ("returns_a_function", "imports no resource class inside its getter"),
         ("not_cached", "does not build that class and keep it on self._not_cached"),
+        ("rebuilt_each_time", "builds a new resource even if self._rebuilt_each_time"),
         ("cached_but_returns_a_method", "returns something other than self._cached_but"),
         ("builds_no_class", "does not build that class and keep it on self._builds_no_class"),
         ("sends", "sends its own request"),
