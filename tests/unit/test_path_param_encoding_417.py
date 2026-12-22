@@ -14,7 +14,8 @@ same shape and a caller-chosen name to reach it with: ``/chat/{name}``,
 is not a judgement about what a name may contain; it is a failure to send the
 name we were given.
 
-Three kinds of test live here, and only the first states the invariant:
+Three kinds of test live here, and only the first states the invariant (the scan
+for unencoded sites is ``tests/unit/architecture/test_path_param_encoding_scan.py``):
 
 - property tests over arbitrary values, asserting the request addressed the
   endpoint the method names -- the value as exactly one segment, and decoding
@@ -22,10 +23,6 @@ Three kinds of test live here, and only the first states the invariant:
   the encoding alone, so it covers sites nobody has written yet.
 - per-operation tables asserting ``request.url.raw_path``, the actual request
   line, so no row can pass on a helper's return value;
-- an AST scan of the ``pinecone/`` tree, derived at run time, that fails when an
-  unencoded site appears anywhere. #417 converted the DB control-plane sites and
-  #460 the assistants and admin ones, so the scan now asserts the tree is clean
-  rather than matching an inventory of exceptions.
 - a sweep of the same operation tables with a value of the wrong type, asserting
   that every path parameter refuses a non-``str`` with a ``PineconeTypeError``
   naming the parameter, and that nothing reaches the wire (#626). Encoding is
@@ -35,15 +32,12 @@ Three kinds of test live here, and only the first states the invariant:
 
 from __future__ import annotations
 
-import ast
 import asyncio
 import contextlib
 import inspect
 import io
-import pathlib
 import re
 import uuid
-from collections import Counter
 from collections.abc import AsyncIterator, Callable, Iterator
 from typing import Any, TypeVar
 from urllib.parse import quote, unquote
@@ -59,181 +53,6 @@ from pinecone._internal.http_client import _prepare_path
 from pinecone.admin.admin import _OAUTH_URL, Admin
 from pinecone.errors.exceptions import PineconeTypeError
 from tests.unit.test_import_id_path_encoding import ENCODING_CASES
-
-# ---------------------------------------------------------------------------
-# Tree-derived inventory of unencoded path-parameter sites
-# ---------------------------------------------------------------------------
-
-PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[2] / "pinecone"
-
-_ENCODER_NAMES = frozenset({"quote", "_encode_document_namespace"})
-
-Site = tuple[str, str, str]
-"""``(module path, path template with one ``{}`` per interpolation, value expression)``."""
-
-
-def _called_name(call: ast.Call) -> str | None:
-    func = call.func
-    if isinstance(func, ast.Attribute):
-        return func.attr
-    return getattr(func, "id", None)
-
-
-def _names_bound_to_an_encoder(tree: ast.Module) -> set[str]:
-    """Locals holding an already-encoded segment, e.g. ``segment = quote(ns, safe="")``."""
-    bound: set[str] = set()
-    for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Assign)
-            and isinstance(node.value, ast.Call)
-            and _called_name(node.value) in _ENCODER_NAMES
-        ):
-            bound.update(t.id for t in node.targets if isinstance(t, ast.Name))
-    return bound
-
-
-def _is_encoded(expr: ast.expr, encoder_locals: set[str]) -> bool:
-    if isinstance(expr, ast.Call):
-        return _called_name(expr) in _ENCODER_NAMES
-    return isinstance(expr, ast.Name) and expr.id in encoder_locals
-
-
-def _template(node: ast.JoinedStr) -> str:
-    return "".join(
-        str(part.value) if isinstance(part, ast.Constant) else "{}" for part in node.values
-    )
-
-
-def raw_path_param_sites(source: str, module: str) -> Counter[Site]:
-    """Every interpolation into a path-shaped f-string that is not encoded.
-
-    A path-shaped f-string is one whose first literal chunk starts with ``/``.
-    Counted rather than collected into a set, so a second site carrying a
-    template already on the books is still a new site.
-    """
-    tree = ast.parse(source)
-    encoder_locals = _names_bound_to_an_encoder(tree)
-    found: Counter[Site] = Counter()
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.JoinedStr):
-            continue
-        first = node.values[0]
-        if not (isinstance(first, ast.Constant) and str(first.value).startswith("/")):
-            continue
-        for part in node.values:
-            if isinstance(part, ast.FormattedValue) and not _is_encoded(part.value, encoder_locals):
-                found[(module, _template(node), ast.unparse(part.value))] += 1
-    return found
-
-
-def scan_package() -> Counter[Site]:
-    found: Counter[Site] = Counter()
-    for path in sorted(PACKAGE_ROOT.rglob("*.py")):
-        module = path.relative_to(PACKAGE_ROOT.parent).as_posix()
-        found += raw_path_param_sites(path.read_text(), module)
-    return found
-
-
-CONVERTED_MODULES = (
-    "pinecone/_client.py",
-    "pinecone/admin/api_keys.py",
-    "pinecone/admin/invites.py",
-    "pinecone/admin/organizations.py",
-    "pinecone/admin/projects.py",
-    "pinecone/admin/role_bindings.py",
-    "pinecone/admin/service_accounts.py",
-    "pinecone/admin/users.py",
-    "pinecone/async_client/assistants.py",
-    "pinecone/async_client/backup_schedules.py",
-    "pinecone/async_client/backups.py",
-    "pinecone/async_client/collections.py",
-    "pinecone/async_client/indexes.py",
-    "pinecone/async_client/pinecone.py",
-    "pinecone/async_client/restore_jobs.py",
-    "pinecone/client/assistants.py",
-    "pinecone/client/backup_schedules.py",
-    "pinecone/client/backups.py",
-    "pinecone/client/collections.py",
-    "pinecone/client/indexes.py",
-    "pinecone/client/restore_jobs.py",
-)
-
-
-def test_no_unencoded_path_param_site_anywhere() -> None:
-    """A raw site anywhere in ``pinecone/`` fails here rather than shipping.
-
-    #417 left an inventory of known-raw sites for #460 to work through. That
-    inventory is empty, so the assertion is now the flat one: no exceptions.
-    """
-    found = scan_package()
-    assert not found, (
-        f"unencoded path-parameter site(s); encode with quote(value, safe=''): {sorted(found)}"
-    )
-
-
-@pytest.mark.parametrize("module", CONVERTED_MODULES)
-def test_converted_module_has_no_unencoded_site_left(module: str) -> None:
-    found = scan_package()
-    assert not [site for site in found if site[0] == module], (
-        f"{module} was converted by #417 but still has raw sites: "
-        f"{sorted(s for s in found if s[0] == module)}"
-    )
-
-
-# ---------------------------------------------------------------------------
-# Controls: the scanner must fail on the pre-fix shape, not just pass on the fix
-# ---------------------------------------------------------------------------
-
-_RAW = 'def f(self, name):\n    self._http.get(f"/indexes/{name}")\n'
-_ENCODED = "def f(self, name):\n    self._http.get(f\"/indexes/{quote(name, safe='')}\")\n"
-_ENCODED_LOCAL = (
-    "def f(self, ns):\n    seg = _encode_document_namespace(ns)\n"
-    '    self._http.get(f"/namespaces/{seg}/documents/fetch")\n'
-)
-_NOT_A_PATH = 'def f(self, name):\n    logger.info(f"index {name} described")\n'
-_TWO_RAW_ONE_TEMPLATE = 'def f(self, a, b):\n    self._http.get(f"/files/{a}/{b}")\n'
-
-
-def test_scanner_flags_the_pre_fix_shape() -> None:
-    assert raw_path_param_sites(_RAW, "m.py") == Counter({("m.py", "/indexes/{}", "name"): 1})
-
-
-def test_scanner_accepts_a_quoted_site() -> None:
-    assert raw_path_param_sites(_ENCODED, "m.py") == Counter()
-
-
-def test_scanner_accepts_a_segment_encoded_into_a_local() -> None:
-    assert raw_path_param_sites(_ENCODED_LOCAL, "m.py") == Counter()
-
-
-def test_scanner_ignores_an_f_string_that_is_not_a_path() -> None:
-    assert raw_path_param_sites(_NOT_A_PATH, "m.py") == Counter()
-
-
-def test_scanner_counts_each_interpolation_separately() -> None:
-    """Two parameters in one template are two sites, so fixing one is still a failure."""
-    assert raw_path_param_sites(_TWO_RAW_ONE_TEMPLATE, "m.py") == Counter(
-        {("m.py", "/files/{}/{}", "a"): 1, ("m.py", "/files/{}/{}", "b"): 1}
-    )
-
-
-@pytest.mark.parametrize("module", CONVERTED_MODULES)
-def test_scanner_would_still_catch_a_regression_in_a_converted_module(module: str) -> None:
-    """Run the scanner over real source with the fix textually undone.
-
-    The obvious control -- assert the scanner finds *something* in the tree --
-    would pass today only because sites remain deferred, and would start failing
-    the moment the last one is encoded. So the non-vacuity check reverts the
-    encoding in real module source instead: it proves the scanner matches this
-    codebase's actual shapes, and it keeps proving it after the tree is clean.
-    """
-    source = (PACKAGE_ROOT.parent / module).read_text()
-    reverted = re.sub(r"quote\((.+?), safe=''\)", r"\1", source)
-    assert reverted != source, f"{module} has no encoded site to revert"
-    assert raw_path_param_sites(reverted, module), (
-        f"the scanner missed every un-encoded site in {module}"
-    )
-
 
 # ---------------------------------------------------------------------------
 # Per-operation request-line assertions

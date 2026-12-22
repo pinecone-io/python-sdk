@@ -155,7 +155,7 @@ test ends; the `claim` fixture fails the test at teardown otherwise:
    object the model decodes as a struct changes nothing it reads, and an
    unknown value at any enum or tagged-union tag position still decodes.
    The mutations come from `tests/unit/open_fuzz.py`;
-   `tests/unit/test_open_response_fuzz.py` applies them to every response
+   `tests/unit/architecture/test_open_response_fuzz.py` applies them to every response
    model, with payloads synthesized from the model's type.
 
    `lax=True` decodes with `strict=False` and accepts a string-encoded integer

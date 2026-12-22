@@ -16,7 +16,7 @@ import sys
 import textwrap
 from pathlib import Path
 
-from tests.unit.tooling.test_declared_dependencies import declared_runtime_dependencies
+from tests.unit.architecture.test_declared_dependencies import declared_runtime_dependencies
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 

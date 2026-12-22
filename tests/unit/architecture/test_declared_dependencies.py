@@ -35,7 +35,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from tests.unit.tooling._import_scan import catches_import_error, is_type_checking_guard
+from tests.unit.architecture._import_scan import catches_import_error, is_type_checking_guard
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PYPROJECT = REPO_ROOT / "pyproject.toml"
@@ -57,7 +57,7 @@ def declared_runtime_dependencies() -> frozenset[str]:
     Read by regex rather than ``tomllib``: the unit suite is a CI gate on
     Python 3.10, which has no ``tomllib``, and the repo declares no TOML
     parser as a runtime dependency. Same approach as
-    ``test_smoke_ci_plugin_deps.py``.
+    ``tests/unit/tooling/test_smoke_ci_plugin_deps.py``.
     """
     text = PYPROJECT.read_text(encoding="utf-8")
     match = re.search(r"^dependencies\s*=\s*\[(.*?)^\]", text, re.MULTILINE | re.DOTALL)
