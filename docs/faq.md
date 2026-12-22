@@ -87,8 +87,8 @@ except ConflictError:
 
 Response objects are `msgspec.Struct` instances. Most are not frozen, but each is a
 snapshot of one response: the SDK never writes your changes back, and the next call
-returns a new object. For a plain dict you can modify, call `.to_dict()`, which most
-response models provide and which converts nested models too:
+returns a new object. For a plain dict you can modify, call `.to_dict()`, which every
+response object provides and which converts nested models too:
 
 ```python
 d = pc.indexes.describe("article-search").to_dict()
