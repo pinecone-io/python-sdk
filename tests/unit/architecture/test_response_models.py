@@ -137,15 +137,22 @@ def positional_structs(structs: Iterable[type[msgspec.Struct]]) -> Iterator[tupl
             yield cls.__name__, text
 
 
+def _is_closed(annotation: Any) -> bool:
+    return get_origin(annotation) is Literal or (
+        isinstance(annotation, type) and issubclass(annotation, enum.Enum)
+    )
+
+
 def _closed_types_in(annotation: Any) -> Iterator[str]:
     """Each ``Literal`` and ``Enum`` in *annotation*, unless a union joins it with ``str``."""
-    if get_origin(annotation) is Literal:
-        yield str(annotation).replace("typing.", "")
-    elif isinstance(annotation, type) and issubclass(annotation, enum.Enum):
-        yield annotation.__name__
-    elif get_origin(annotation) not in (Union, UnionType) or str not in get_args(annotation):
-        for argument in get_args(annotation):
-            yield from _closed_types_in(argument)
+    members = get_args(annotation)
+    if _is_closed(annotation):
+        yield str(annotation).replace("typing.", "") if members else annotation.__name__
+        return
+    joined_with_str = get_origin(annotation) in (Union, UnionType) and str in members
+    for member in members:
+        if not (joined_with_str and _is_closed(member)):
+            yield from _closed_types_in(member)
 
 
 def closed_fields(structs: Iterable[type[msgspec.Struct]]) -> Iterator[str]:
@@ -222,6 +229,7 @@ class _Closed(msgspec.Struct, kw_only=True):
     by_name: dict[str, _Color] = {}
     pair: tuple[str, Literal["Ready"]] = ("", "Ready")
     open_status: Literal["Ready"] | str = "Ready"
+    one_or_many: str | list[_Color] = ""
     name: str = ""
 
 
@@ -293,4 +301,5 @@ def test_check_flags_a_literal_and_an_enum() -> None:
         "_Closed.colors accepts only _Color",
         "_Closed.by_name accepts only _Color",
         "_Closed.pair accepts only Literal['Ready']",
+        "_Closed.one_or_many accepts only _Color",
     ]
