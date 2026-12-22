@@ -58,6 +58,10 @@ jobs:
         if: success() || failure()
         run: uv run --no-sync python scripts/check_comments.py
 
+      - name: Release lines are valid
+        if: success() || failure()
+        run: uv run --no-sync python scripts/release/lines.py validate
+
   # ---------------------------------------------------------------------------
   # Prose lint (Vale)
   #
