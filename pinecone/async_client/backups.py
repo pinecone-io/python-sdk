@@ -524,7 +524,7 @@ class AsyncBackups:
         """
         from pinecone.async_client.indexes import AsyncIndexes
 
-        validate_wait_timeout(timeout)
+        validate_wait_timeout(timeout, none_means=f"wait up to {RESTORE_TIMEOUT_SECONDS} seconds")
         request = restore_request(
             name=name,
             backup_id=backup_id,

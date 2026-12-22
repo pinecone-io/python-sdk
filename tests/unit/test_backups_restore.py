@@ -105,22 +105,22 @@ async def test_restore_gives_up_after_the_timeout(pc: Any) -> None:
 
 
 @pytest.mark.parametrize(
-    ("change", "error"),
+    ("change", "error", "message"),
     [
-        ({"name": ""}, PineconeValueError),
-        ({"backup_id": ""}, PineconeValueError),
-        ({"name": 5}, PineconeTypeError),
-        ({"read_capacity": {}}, PineconeValueError),
-        ({"timeout": -5}, PineconeValueError),
+        ({"name": ""}, PineconeValueError, None),
+        ({"backup_id": ""}, PineconeValueError, None),
+        ({"name": 5}, PineconeTypeError, None),
+        ({"read_capacity": {}}, PineconeValueError, None),
+        ({"timeout": -5}, PineconeValueError, r"None \(wait up to 300 seconds\)"),
     ],
 )
 @pytest.mark.parametrize("method", ["restore", "create_index_from_backup"])
 async def test_a_bad_argument_starts_no_restore(
-    pc: Any, method: str, change: dict[str, Any], error: type[Exception]
+    pc: Any, method: str, change: dict[str, Any], error: type[Exception], message: str | None
 ) -> None:
     target = pc.backups if method == "restore" else pc
     with respx.mock(assert_all_called=False) as router:
-        with pytest.raises(error):
+        with pytest.raises(error, match=message):
             await _done(getattr(target, method)(**{"name": "i", "backup_id": "b", **change}))
         assert not router.calls
 
