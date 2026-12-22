@@ -303,7 +303,7 @@ class _AsyncThings:
 
 
 class _GrpcThings(_Things):
-    async def blocks(self) -> None: ...
+    async def blocks(self) -> None: ...  # type: ignore[override]
 
     def default_type(self, *, a: object = 0) -> None: ...
 
