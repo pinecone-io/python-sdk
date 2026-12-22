@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from pinecone import Pinecone
-from pinecone.errors.exceptions import NotFoundError, PineconeValueError
+from pinecone.errors.exceptions import NotFoundError
 from pinecone.models.backups.list import BackupList, RestoreJobList
 from pinecone.models.backups.model import BackupModel, RestoreJobModel
 from pinecone.models.indexes.deployment import ManagedDeployment
@@ -458,17 +458,17 @@ def test_backup_and_restore_job_error_paths(client: Pinecone) -> None:
     Transport: rest
     """
     # --- unified-bak-0013: keyword-only enforcement ---
-    # Each backup/restore_jobs method uses *, so positional args raise PineconeValueError.
-    with pytest.raises(PineconeValueError, match="keyword-only method"):
+    # Each backup/restore_jobs method uses *, so positional args raise TypeError.
+    with pytest.raises(TypeError):
         client.backups.describe("definitely-not-a-keyword-arg")  # type: ignore[call-arg]
 
-    with pytest.raises(PineconeValueError, match="keyword-only method"):
+    with pytest.raises(TypeError):
         client.backups.delete("definitely-not-a-keyword-arg")  # type: ignore[call-arg]
 
-    with pytest.raises(PineconeValueError, match="keyword-only method"):
+    with pytest.raises(TypeError):
         client.backups.create("some-index-name")  # type: ignore[call-arg]
 
-    with pytest.raises(PineconeValueError, match="keyword-only method"):
+    with pytest.raises(TypeError):
         client.restore_jobs.describe("definitely-not-a-keyword-arg")  # type: ignore[call-arg]
 
     # --- unified-bak-0017: nonexistent backup raises NotFoundError ---

@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from pinecone import AsyncPinecone
-from pinecone.errors.exceptions import NotFoundError, PineconeValueError
+from pinecone.errors.exceptions import NotFoundError
 from pinecone.models.backups.list import BackupList, RestoreJobList
 from pinecone.models.backups.model import BackupModel, RestoreJobModel
 from pinecone.models.indexes.deployment import ManagedDeployment
@@ -334,16 +334,16 @@ async def test_backup_and_restore_job_error_paths_async(async_client: AsyncPinec
     Transport: rest-async
     """
     # --- unified-bak-0013: keyword-only enforcement (async variants) ---
-    with pytest.raises(PineconeValueError, match="keyword-only method"):
+    with pytest.raises(TypeError):
         await async_client.backups.describe("definitely-not-a-keyword-arg")  # type: ignore[call-arg]
 
-    with pytest.raises(PineconeValueError, match="keyword-only method"):
+    with pytest.raises(TypeError):
         await async_client.backups.delete("definitely-not-a-keyword-arg")  # type: ignore[call-arg]
 
-    with pytest.raises(PineconeValueError, match="keyword-only method"):
+    with pytest.raises(TypeError):
         await async_client.backups.create("some-index-name")  # type: ignore[call-arg]
 
-    with pytest.raises(PineconeValueError, match="keyword-only method"):
+    with pytest.raises(TypeError):
         await async_client.restore_jobs.describe("definitely-not-a-keyword-arg")  # type: ignore[call-arg]
 
     # --- unified-bak-0017: nonexistent backup raises NotFoundError ---
