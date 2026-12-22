@@ -146,6 +146,7 @@ def without_listed(
     exemptions: Mapping[str, str],
     findings: Iterable[tuple[str, str]],
     owner: str = "",
+    sites: Mapping[str, str] | None = None,
 ) -> tuple[list[str], list[str]]:
     """The findings no entry of *exemptions* excuses, and what is wrong with its entries.
 
@@ -155,13 +156,16 @@ def without_listed(
         findings: The name that breaks the rule and its ``path:line  problem`` text. A
             name may break the rule in several places.
         owner: What the findings are about, such as a class, if the table covers several.
+        sites: Entry to its ``path:line``, for a table that can hold the same entry twice.
+            Any other entry is located by its text.
     """
     found = list(findings)
     broken = {name for name, _ in found}
     names = {entry: entry.removeprefix(f"{owner}:").strip() for entry in exemptions}
     where = f" on {owner}" if owner else ""
+    known = sites or {}
     problems = [
-        f"{where_text(table, _entry(entry))}  {entry} is exempt{where} "
+        f"{known.get(entry) or where_text(table, _entry(entry))}  {entry} is exempt{where} "
         + ("without a reason" if names[entry] in broken else "but no longer breaks the rule")
         for entry, reason in exemptions.items()
         if names[entry] not in broken or not reason.strip()
