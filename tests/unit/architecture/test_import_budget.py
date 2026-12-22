@@ -27,6 +27,7 @@ from pathlib import Path
 import pytest
 
 from tests.unit.architecture._exemptions import without_listed
+from tests.unit.architecture._import_scan import is_resource_module
 from tests.unit.architecture._rules import RULES, CheckerError, enforce
 
 RULE = RULES["11"]
@@ -36,7 +37,14 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 OPTIONAL = ("pandas", "numpy", "tqdm", "multiprocessing", "pinecone._grpc")
 TRANSPORT = ("httpx", "anyio", "h2", "pinecone._internal.http_client")
 CLIENTS = ("pinecone.async_client", "pinecone.admin", "pinecone.grpc")
-RESOURCES = ("pinecone.client",)
+RESOURCES = tuple(
+    name
+    for path in sorted((REPO_ROOT / "pinecone").rglob("*.py"))
+    if path.stem != "__init__"
+    and is_resource_module(
+        name := path.relative_to(REPO_ROOT).with_suffix("").as_posix().replace("/", ".")
+    )
+)
 
 
 @dataclass(frozen=True)
@@ -66,16 +74,21 @@ BUDGETS = (
         'from pinecone import Pinecone; Pinecone(api_key="x").index(host="http://127.0.0.1:9")',
         (*OPTIONAL, *CLIENTS),
     ),
-    Budget("from pinecone import AsyncPinecone", (*OPTIONAL, "pinecone.admin", "pinecone.grpc")),
-    Budget("from pinecone import Admin", (*OPTIONAL, "pinecone.async_client", "pinecone.grpc")),
+    Budget(
+        "from pinecone import AsyncPinecone",
+        (*OPTIONAL, *RESOURCES, "pinecone.admin", "pinecone.grpc"),
+    ),
+    Budget(
+        "from pinecone import AsyncIndex",
+        (*OPTIONAL, *RESOURCES, "pinecone.admin", "pinecone.grpc"),
+    ),
+    Budget(
+        "from pinecone import Admin",
+        (*OPTIONAL, *RESOURCES, "pinecone.async_client", "pinecone.grpc"),
+    ),
     Budget(
         "from pinecone.grpc import GrpcIndex",
-        (
-            *OPTIONAL,
-            "pinecone.async_client",
-            "pinecone.grpc.namespaces",
-            "pinecone.grpc.namespace_aliases",
-        ),
+        (*OPTIONAL, *RESOURCES, "pinecone.async_client"),
     ),
 )
 
@@ -234,3 +247,13 @@ def test_a_forbidden_module_that_is_not_installed_is_still_over_budget() -> None
     assert list(loaded_by(Budget(statement, ("zz_not_installed",)))) == ["zz_not_installed"]
     with pytest.raises(CheckerError, match="zz_not_installed"):
         loaded_by(Budget(statement, ("pandas",)))
+
+
+def test_the_resource_list_covers_every_package() -> None:
+    assert {
+        "pinecone.client.backups",
+        "pinecone.async_client.collections",
+        "pinecone.admin.projects",
+        "pinecone.grpc.namespaces",
+    } <= set(RESOURCES)
+    assert not {"pinecone.async_client.pinecone", "pinecone.admin.admin"} & set(RESOURCES)

@@ -5,6 +5,9 @@ eagerly; ``test_import_layers.py`` asks which ``pinecone`` modules each file
 imports and when. Both need the same two judgments about a statement: is it
 behind ``if TYPE_CHECKING:``, and does a ``try`` around it absorb
 ``ImportError``. They live here so the two checks cannot disagree.
+
+The lists of client modules and resource packages are here for the same reason:
+the layer, budget and client-shape checks all read them.
 """
 
 from __future__ import annotations
@@ -118,3 +121,39 @@ def iter_import_sites(
     for stmt in tree.body:
         visit(stmt, "module")
     return sites
+
+
+CLIENT_MODULES = frozenset(
+    {
+        "pinecone._client",
+        "pinecone.index",
+        "pinecone.async_client.pinecone",
+        "pinecone.async_client.async_index",
+        "pinecone.admin.admin",
+        "pinecone.grpc",
+        "pinecone.grpc.pinecone_grpc",
+    }
+)
+"""The modules that define a client. Each may load a resource only inside a function."""
+
+RESOURCE_PACKAGES = (
+    "pinecone.client",
+    "pinecone.async_client",
+    "pinecone.admin",
+    "pinecone.grpc",
+)
+_GRPC_SUPPORT = frozenset({"pinecone.grpc._protocol", "pinecone.grpc.future"})
+
+
+def is_resource_module(name: str) -> bool:
+    """Whether *name* is a module that defines resource classes, or a name inside one.
+
+    Every module in a resource package counts unless it defines a client or is gRPC
+    support code, so a new resource needs no entry.
+    """
+    module = ".".join(name.split(".")[:3])
+    return (
+        module.startswith(tuple(f"{package}." for package in RESOURCE_PACKAGES))
+        and module not in CLIENT_MODULES
+        and module not in _GRPC_SUPPORT
+    )

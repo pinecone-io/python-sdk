@@ -11,9 +11,10 @@ not heuristics:
 * C3 ``pinecone._internal`` never imports a client, a resource namespace or
   ``pinecone.admin`` at runtime (``TYPE_CHECKING`` imports are fine).
 * C5 only ``pinecone/grpc/**`` imports the Rust extension ``pinecone._grpc``.
-* C7 client modules import resource modules only lazily, inside a function or
-  under ``TYPE_CHECKING``. This is what makes ``from pinecone import
-  Pinecone`` load a couple of dozen modules instead of a hundred.
+* C7 client modules and package ``__init__`` files import resource modules only
+  lazily, inside a function or under ``TYPE_CHECKING``. This is what makes
+  ``from pinecone import Pinecone`` load a couple of dozen modules instead of a
+  hundred.
 
 An import that must break a contract carries a marker on its own line::
 
@@ -34,28 +35,20 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.architecture._exemptions import (
-    Finding,
-    files_read_for,
-    how_to_mark,
-    without_marked,
+from tests.unit.architecture._exemptions import Finding, files_read_for, how_to_mark, without_marked
+from tests.unit.architecture._import_scan import (
+    CLIENT_MODULES,
+    RESOURCE_PACKAGES,
+    ImportKind,
+    is_resource_module,
+    iter_import_sites,
 )
-from tests.unit.architecture._import_scan import ImportKind, iter_import_sites
 from tests.unit.architecture._rules import RULES, Rule, enforce
 
 RULE = RULES["4"]
 LAZY_RULE = RULES["2"]
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-
-CLIENTS = (
-    "pinecone._client",
-    "pinecone.index",
-    "pinecone.async_client.pinecone",
-    "pinecone.async_client.async_index",
-    "pinecone.grpc",
-)
-RESOURCES = ("pinecone.client", "pinecone.async_client")
 
 
 def _under(name: str, *prefixes: str) -> bool:
@@ -92,7 +85,7 @@ CONTRACTS = (
         lambda src, dst, kind: (
             kind != "typing"
             and _under(src, "pinecone._internal")
-            and _under(dst, *CLIENTS, *RESOURCES, "pinecone.admin")
+            and _under(dst, *CLIENT_MODULES, *RESOURCE_PACKAGES)
         ),
     ),
     Contract(
@@ -104,16 +97,13 @@ CONTRACTS = (
     ),
     Contract(
         "C7",
-        "clients import resource modules only lazily",
+        "clients and package __init__ files import resource modules only lazily",
         "move the import into the property or method that builds the resource, the way "
         "Pinecone.backups does, or under `if TYPE_CHECKING:` if it is only an annotation",
         lambda src, dst, kind: (
             kind == "module"
-            and _under(src, *CLIENTS)
-            and _under(dst, *RESOURCES)
-            and not _under(
-                dst, "pinecone.async_client.pinecone", "pinecone.async_client.async_index"
-            )
+            and src in {"pinecone", *CLIENT_MODULES, *RESOURCE_PACKAGES}
+            and is_resource_module(dst)
         ),
         LAZY_RULE,
     ),
@@ -211,6 +201,13 @@ def _write(root: Path, rel: str, source: str) -> None:
         ("pinecone/models/thing.py", "def f():\n    import pinecone._grpc\n", "C5"),
         ("pinecone/_client.py", "from pinecone.client.indexes import Indexes\n", "C7"),
         ("pinecone/async_client/pinecone.py", "from .indexes import AsyncIndexes\n", "C7"),
+        ("pinecone/async_client/__init__.py", "from .collections import AsyncCollections\n", "C7"),
+        ("pinecone/client/__init__.py", "from pinecone.client.backups import Backups\n", "C7"),
+        ("pinecone/admin/admin.py", "from pinecone.admin.projects import Projects\n", "C7"),
+        ("pinecone/admin/__init__.py", "from pinecone.admin import projects\n", "C7"),
+        ("pinecone/grpc/__init__.py", "from .namespaces import GrpcNamespaces\n", "C7"),
+        ("pinecone/grpc/pinecone_grpc.py", "from pinecone.grpc import namespaces\n", "C7"),
+        ("pinecone/__init__.py", "from pinecone.client.backups import Backups\n", "C7"),
         (
             "pinecone/index/__init__.py",
             "try:\n    from pinecone.client import documents\nexcept ImportError:\n    pass\n",
