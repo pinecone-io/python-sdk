@@ -169,7 +169,7 @@ def test_the_workflow_never_runs_the_pull_requests_code() -> None:
     triggers = workflow[True]
     assert list(triggers) == ["pull_request_target"]
     types = triggers["pull_request_target"]["types"]
-    assert {"opened", "synchronize", "labeled", "unlabeled"} <= set(types)
+    assert {"opened", "edited", "synchronize", "labeled", "unlabeled"} <= set(types)
 
     (job,) = workflow["jobs"].values()
     assert set(job["permissions"].values()) == {"read"}
