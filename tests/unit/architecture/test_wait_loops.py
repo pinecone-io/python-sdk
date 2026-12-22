@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from tests.unit.architecture._exemptions import Finding, files_read_for, how_to_mark, without_marked
-from tests.unit.architecture._names import calls_to, dotted_name, imported_names, source_files
+from tests.unit.architecture._names import calls_to, dotted_names, imported_names, source_files
 from tests.unit.architecture._rules import REPO_ROOT, RULES, enforce
 
 RULE = RULES["14"]
@@ -50,9 +50,9 @@ def hand_written_sleeps(root: Path) -> tuple[list[Finding], list[str]]:
     return findings, problems
 
 
-def _uses_the_helper(call: ast.Call, names: dict[str, str]) -> bool:
+def _uses_the_helper(call: ast.Call, names: dict[str, set[str]]) -> bool:
     delay = call.args[0] if call.args else None
-    return isinstance(delay, ast.Call) and dotted_name(delay.func, names) == HELPER
+    return isinstance(delay, ast.Call) and dotted_names(delay.func, names) == {HELPER}
 
 
 def test_every_wait_uses_the_shared_helper() -> None:

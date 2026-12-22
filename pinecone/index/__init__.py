@@ -83,7 +83,7 @@ from pinecone.models.vectors.vector import Vector
 logger = logging.getLogger(__name__)
 
 
-@keyword_only_methods
+@keyword_only_methods(raises=PineconeValueError)
 class Index:
     """Synchronous data plane client targeting a specific Pinecone index.
 
@@ -1303,13 +1303,15 @@ class Index:
             :class:`~pinecone.models.vectors.responses.UpdateResponse` whose
             ``matched_records`` counts the records the filter matched, which under
             ``dry_run`` are the records that would have been patched. It is ``None``
-            for a by-ID update, which reports no count.
+            for a by-ID update, and may be ``None`` for a by-filter update.
 
         Raises:
             :exc:`PineconeValueError`: If both or neither of *id* and *filter* are
                 given, if *filter* is combined with *values* or *sparse_values*, if
                 *filter* is empty, or if *id* is not a legal vector ID. Raised before
                 any request is sent.
+            :exc:`~pinecone.errors.exceptions.NotFoundError`: If *namespace* does not
+                exist.
             :exc:`ApiError`: With ``status_code`` 400 if a *set_metadata* value you pass
                 is ``None``, which is not a metadata value. To keep a key as it is, leave
                 it out of *set_metadata*.

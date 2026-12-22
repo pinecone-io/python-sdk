@@ -14,6 +14,7 @@ from pinecone._internal.validation import (
     require_valid_namespace_prefix,
     require_valid_namespace_schema,
 )
+from pinecone.errors.exceptions import PineconeValueError
 from pinecone.models.namespaces.models import (
     IndexedFields,
     ListNamespacesResponse,
@@ -65,7 +66,7 @@ def _dict_to_namespace_description(data: dict[str, Any]) -> NamespaceDescription
     )
 
 
-@keyword_only_methods
+@keyword_only_methods(raises=PineconeValueError)
 class GrpcNamespaces:
     """Create, describe, delete, and list the namespaces of one index over gRPC.
 
