@@ -236,7 +236,9 @@ def test_accepts_a_releasable_commit(release: Release) -> None:
     assert plan["version"] == "10.3.1"
     assert plan["previous_tag"] == "v10.3.0"
     assert plan["recipe"]["name"] == "maturin-abi3"
-    assert len(plan["recipe"]["wheels"]) == 7
+    install_checks = {w["target"]: w["install_check"] for w in plan["recipe"]["wheels"]}
+    assert len(install_checks) == 7
+    assert [target for target, on in install_checks.items() if not on] == ["x86_64-apple-darwin"]
     assert plan["latest"] is False
 
 
@@ -366,6 +368,13 @@ def test_version_tagged_on_the_remote_only(release: Release) -> None:
     git(release.origin, "tag", "v10.3.1", "main")
     assert "v10.3.1" not in git(release.clone, "tag")
     assert release.plan("10.x")["refusals"] == ["v10.3.1 is already tagged"]
+
+
+def test_version_below_a_final_tag_on_the_remote_only(release: Release) -> None:
+    git(release.origin, "tag", "-a", "v10.4.0", "-m", "release", "main")
+    assert release.plan("10.x")["refusals"] == [
+        "10.3.1 is not above 10.4.0, the line's highest final tag"
+    ]
 
 
 def test_version_already_on_pypi(release: Release) -> None:
