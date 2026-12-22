@@ -7,8 +7,8 @@ async, gRPC and admin. Older resources that return something else are in ``EXEMP
 
 from __future__ import annotations
 
+import ast
 import inspect
-import re
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from types import FunctionType
@@ -53,11 +53,23 @@ def resource_name(cls: type) -> str:
     return cls.__name__.removeprefix("Async").removeprefix("Grpc")
 
 
+def _is_subscript_of(name: str, annotation: str) -> bool:
+    try:
+        parsed = ast.parse(annotation, mode="eval").body
+    except SyntaxError:
+        return False
+    return (
+        isinstance(parsed, ast.Subscript)
+        and isinstance(parsed.value, ast.Name)
+        and parsed.value.id == name
+    )
+
+
 def list_problem(cls: type, function: FunctionType) -> str | None:
     """Why ``list`` on *cls* does not hand back a paginator of the matching kind."""
     paginator = "AsyncPaginator" if _is_async(cls) else "Paginator"
     returned = str(function.__annotations__.get("return", "nothing it declares"))
-    if not re.fullmatch(rf"{paginator}\[.+\]", returned):
+    if not _is_subscript_of(paginator, returned):
         return f"returns {returned}, not {paginator}[Item]"
     if inspect.iscoroutinefunction(function):
         return "is a coroutine, so a caller has to await it before the loop"
@@ -114,6 +126,11 @@ class IteratesPages:
         raise NotImplementedError
 
 
+class PaginatorOrList:
+    def list(self) -> Paginator[str] | list[str]:
+        raise NotImplementedError
+
+
 class Undeclared:
     def list(self):
         raise NotImplementedError
@@ -148,6 +165,7 @@ class Inherits(OnePage): ...
         (OnePage, "returns ThingList, not Paginator[Item]"),
         (PlainList, "returns list[str], not Paginator[Item]"),
         (IteratesPages, "returns Iterator[ThingList], not Paginator[Item]"),
+        (PaginatorOrList, "returns Paginator[str] | list[str], not Paginator[Item]"),
         (Undeclared, "returns nothing it declares, not Paginator[Item]"),
         (NoItemType, "returns Paginator, not Paginator[Item]"),
         (AsyncOnePage, "returns ThingList, not AsyncPaginator[Item]"),
