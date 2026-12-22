@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from pinecone import AsyncPinecone, Pinecone, PineconeValueError
+from pinecone import AsyncPinecone, Pinecone, PineconeTypeError
 from pinecone._internal import keyword_only
 from tests.unit.architecture._exemptions import without_listed
 from tests.unit.architecture._rules import RULES, enforce, where
@@ -112,7 +112,7 @@ def test_every_class_has_the_decorator() -> None:
         RULE,
         undecorated(client_classes()),
         change="decorate the class with @keyword_only_methods from "
-        "pinecone/_internal/keyword_only.py, the way Documents does",
+        "pinecone/_internal/keyword_only.py, the way Backups does",
     )
 
 
@@ -121,7 +121,7 @@ def test_every_class_guards_its_keyword_only_methods() -> None:
         RULE,
         unguarded(client_classes()),
         change="decorate the class with @keyword_only_methods from "
-        "pinecone/_internal/keyword_only.py, the way Documents does",
+        "pinecone/_internal/keyword_only.py, the way Backups does",
     )
 
 
@@ -197,7 +197,7 @@ def test_check_leaves_out_what_a_call_returns() -> None:
 
 def test_misuse_names_the_parameters_to_use() -> None:
     pc: Any = Pinecone(api_key="test-key")
-    with pytest.raises(PineconeValueError, match=r"create\(index_name=\.\.\."):
+    with pytest.raises(PineconeTypeError, match=r"create\(index_name=\.\.\."):
         pc.backups.create("movies", "nightly")
 
 
@@ -205,7 +205,7 @@ def test_misuse_names_the_parameters_to_use() -> None:
 async def test_misuse_names_the_parameters_on_the_async_client() -> None:
     async with AsyncPinecone(api_key="test-key") as pc:
         backups: Any = pc.backups
-        with pytest.raises(PineconeValueError, match=r"create\(index_name=\.\.\."):
+        with pytest.raises(PineconeTypeError, match=r"create\(index_name=\.\.\."):
             await backups.create("movies", "nightly")
 
 

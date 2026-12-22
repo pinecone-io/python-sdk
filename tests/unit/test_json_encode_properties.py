@@ -22,6 +22,8 @@ ambiguous, which is a limitation of the notation, not of the encoder.
 from __future__ import annotations
 
 import json
+from datetime import time, timezone
+from enum import Enum
 from typing import Any
 
 import pytest
@@ -163,3 +165,51 @@ def test_wide_int_in_a_list_element_names_the_index(value: int, index: int) -> N
     with pytest.raises(PineconeTypeError) as excinfo:
         _encode_json({"documents": documents})
     assert excinfo.value.path == f"documents[{index}].count"
+
+
+_NOT_JSON = "value of type object is not JSON-serializable"
+_KEY_NOT_A_STRING = "dict key 5 is not a string"
+_KEY_NOT_UTF8 = r"dict key '\ud800' is not valid UTF-8"
+
+
+class _Key(str):
+    pass
+
+
+class _EnumKey(str, Enum):
+    A = "a"
+
+
+@pytest.mark.parametrize("key", [_Key("a"), _EnumKey.A])
+def test_the_path_names_a_key_as_the_encoder_writes_it(key: str) -> None:
+    for body, path in (({key: object()}, "a"), ({"x": {key: object()}}, "x.a")):
+        with pytest.raises(PineconeTypeError) as excinfo:
+            _encode_json(body)
+        assert excinfo.value.path == path
+        assert type(excinfo.value.path) is str
+
+
+@pytest.mark.parametrize(
+    ("body", "path", "reason", "refusal"),
+    [
+        ({"a": object(), 5: 1}, "a", _NOT_JSON, "object"),
+        ({5: 1, "a": object()}, "<body>", _KEY_NOT_A_STRING, "Dict key"),
+        ({"a": object(), "\ud800": 1}, "a", _NOT_JSON, "object"),
+        ({"\ud800": object()}, "<body>", _KEY_NOT_UTF8, "surrogates"),
+        ({"a": {"b": [1, object()]}, 5: 1}, "a.b[1]", _NOT_JSON, "object"),
+        ({"a": {"b": 1, 5: 1}, "c": object()}, "a", _KEY_NOT_A_STRING, "Dict key"),
+        ([{"a": 1}, {5: object()}], "[1]", _KEY_NOT_A_STRING, "Dict key"),
+        ({"a": 1, 10**5000: object()}, "<body>", "is not a string", "Dict key"),
+        ({"": object()}, '""', _NOT_JSON, "object"),
+        ({"": {"b": object()}}, '"".b', _NOT_JSON, "object"),
+        ({"t": time(1, tzinfo=timezone.utc)}, "t", "Remove the tzinfo", "tzinfo"),
+    ],
+)
+def test_the_error_names_the_item_the_encoder_stopped_at(
+    body: Any, path: str, reason: str, refusal: str
+) -> None:
+    with pytest.raises(PineconeTypeError) as excinfo:
+        _encode_json(body)
+    assert excinfo.value.path == path
+    assert reason in str(excinfo.value)
+    assert refusal in str(excinfo.value.__cause__ or excinfo.value.__context__)
