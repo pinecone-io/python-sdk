@@ -28,7 +28,7 @@ from pinecone._internal.removed_attributes import (
     REMOVED_CLIENT_ATTRIBUTES,
     removed_client_attribute_message,
 )
-from pinecone.errors.exceptions import FailedPreconditionError, ValidationError
+from pinecone.errors.exceptions import FailedPreconditionError, PineconeValueError, ValidationError
 from pinecone.models.indexes.list import IndexList
 
 if TYPE_CHECKING:
@@ -79,7 +79,7 @@ class _DefaultTimeout(float):
 _DEFAULT_TIMEOUT = _DefaultTimeout(30.0)
 
 
-@keyword_only_methods
+@keyword_only_methods(raises=PineconeValueError)
 class Pinecone:
     """Entry point to Pinecone's control plane, over blocking HTTP.
 

@@ -50,9 +50,7 @@ call sites one at a time. They are hidden from the reference docs.
 The shims keep their positional signatures, so
 `pc.create_index("my-index", ServerlessSpec(cloud="aws", region="us-east-1"), 1536)`
 and `pc.configure_index("my-index", 4)` still work. `pc.indexes.create` is
-keyword-only: `pc.indexes.create("my-index")` raises an error that names
-the keyword to use. The error is `PineconeValueError`, a `ValueError` and not a
-`TypeError`, so `except TypeError` does not catch it.
+keyword-only: `pc.indexes.create("my-index")` raises `TypeError`.
 
 `create` and `delete` both block until the index reaches its end state, polling
 with no upper bound unless you pass `timeout`. Pass `timeout=-1` to return as

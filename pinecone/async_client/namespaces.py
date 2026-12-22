@@ -16,6 +16,7 @@ from pinecone._internal.validation import (
     require_valid_namespace_prefix,
     require_valid_namespace_schema,
 )
+from pinecone.errors.exceptions import PineconeValueError
 from pinecone.models.namespaces.models import ListNamespacesResponse, NamespaceDescription
 
 if TYPE_CHECKING:
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-@keyword_only_methods
+@keyword_only_methods(raises=PineconeValueError)
 class AsyncNamespaces:
     """Create, describe, delete, and list the namespaces of one index.
 

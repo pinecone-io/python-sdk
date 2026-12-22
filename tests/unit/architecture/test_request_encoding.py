@@ -88,6 +88,10 @@ def _check(tmp_path: Path, source: str, rel: str = "pinecone/client/things.py") 
             "from pinecone._internal.json_codec import dumps\nsend(encoder=dumps)\n",
             "pinecone._internal.json_codec.dumps",
         ),
+        (
+            "from msgspec import json\njson.encode({})\ndef f():\n    import json\n",
+            "msgspec.json.encode",
+        ),
     ],
 )
 def test_check_catches_another_encoder(tmp_path: Path, source: str, name: str) -> None:
