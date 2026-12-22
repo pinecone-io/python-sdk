@@ -7,6 +7,7 @@ none.
 
 from __future__ import annotations
 
+from pinecone._internal.json_codec import JSONDecodeError, JSONEncodeError
 from pinecone.admin.projects import _ProtectedIncompatibleIndexError
 from pinecone.errors.exceptions import (
     ApiError,
@@ -60,6 +61,8 @@ EXAMPLES: list[PineconeError] = [
     PineconeTypeError("expected a list", "records[2].your_vector"),
     PineconeRuntimeError("pandas is required for upsert_from_dataframe"),
     ResponseParsingError("could not decode", cause=KeyError("matches")),
+    JSONEncodeError("Integer exceeds 64-bit range"),
+    JSONDecodeError("Expecting value", '{"matches": }', 12),
     QueryResultsAggregatorInvalidTopKError(0),
     _NotAnIntegerError("'top_k' must be an integer"),
     _ProtectedIncompatibleIndexError("deletion protection is on", 403),
