@@ -24,23 +24,20 @@ import ast
 import re
 from pathlib import Path
 
-from tests.unit.architecture._exemptions import Finding, how_to_mark, without_marked
+from tests.unit.architecture._exemptions import (
+    Finding,
+    files_read_for,
+    how_to_mark,
+    without_marked,
+)
 from tests.unit.architecture._rules import RULES, enforce
 
 RULE = RULES["13"]
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-SCANNED = ("pinecone", "tests")
-CONSTANTS = REPO_ROOT / "pinecone" / "_internal" / "constants.py"
-GENERATED = (REPO_ROOT / "pinecone" / "core" / "openapi",)
 
 VERSION = re.compile(r"^20\d\d-(01|04|07|10)$")
 DETAIL_KEYS = frozenset({"minimum_api_version", "preview_api_version"})
-
-
-def _sources() -> list[Path]:
-    files = sorted(p for d in SCANNED for p in (REPO_ROOT / d).rglob("*.py"))
-    return [p for p in files if p != CONSTANTS and not any(p.is_relative_to(g) for g in GENERATED)]
 
 
 def _detail_fixture_ids(tree: ast.AST) -> set[int]:
@@ -96,7 +93,7 @@ def find_violations(source: str, label: str) -> tuple[list[Finding], list[str]]:
 def test_api_version_literals_come_from_constants() -> None:
     violations: list[Finding] = []
     marker_problems: list[str] = []
-    for path in _sources():
+    for path in files_read_for("api-version-literal"):
         found, problems = find_violations(path.read_text(), str(path.relative_to(REPO_ROOT)))
         violations += found
         marker_problems += problems
