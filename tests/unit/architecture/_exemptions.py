@@ -27,6 +27,7 @@ MARKER_NAMES = frozenset(
         "import-layer",
         "pinecone-host",
         "raise-builtin",
+        "sleep",
         "url-scheme",
         "value-list",
     }

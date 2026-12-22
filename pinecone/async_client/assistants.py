@@ -22,6 +22,7 @@ from pinecone._internal.constants import (
     ASSISTANT_EVALUATION_BASE_URL,
     DEFAULT_BASE_URL,
 )
+from pinecone._internal.indexes_helpers import poll_sleep_seconds
 from pinecone._internal.json_codec import loads
 from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.validation import (
@@ -776,7 +777,7 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
                 elapsed = time.monotonic() - start
                 if elapsed >= timeout:
                     raise PineconeTimeoutError(f"Assistant '{name}' still exists after {timeout}s")
-            await asyncio.sleep(_DELETE_POLL_INTERVAL_SECONDS)
+            await asyncio.sleep(poll_sleep_seconds(_DELETE_POLL_INTERVAL_SECONDS, timeout, start))
 
     async def describe_file(
         self,
@@ -1026,7 +1027,7 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
                         f"percent_complete={operation.percent_complete}). The operation is "
                         "still running server-side; call describe_operation() to follow it."
                     )
-            await asyncio.sleep(poll_interval)
+            await asyncio.sleep(poll_sleep_seconds(poll_interval, timeout, start))
 
     async def upload_file(
         self,
@@ -2075,4 +2076,4 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
                         f"Assistant '{name}' not ready after {timeout}s. "
                         f"Check status with pc.assistants.describe(name='{name}')."
                     )
-            await asyncio.sleep(_CREATE_POLL_INTERVAL_SECONDS)
+            await asyncio.sleep(poll_sleep_seconds(_CREATE_POLL_INTERVAL_SECONDS, timeout, start))

@@ -19,6 +19,7 @@ from pinecone._internal.constants import (
     ASSISTANT_EVALUATION_BASE_URL,
     DEFAULT_BASE_URL,
 )
+from pinecone._internal.indexes_helpers import poll_sleep_seconds
 from pinecone._internal.json_codec import loads
 from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.validation import (
@@ -309,7 +310,7 @@ class Assistants(AssistantsLegacyNamespaceMixin):
                         f"percent_complete={operation.percent_complete}). The operation is "
                         "still running server-side; call describe_operation() to follow it."
                     )
-            time.sleep(poll_interval)
+            time.sleep(poll_sleep_seconds(poll_interval, timeout, start))
 
     def upload_file(
         self,
@@ -1457,7 +1458,7 @@ class Assistants(AssistantsLegacyNamespaceMixin):
                 elapsed = time.monotonic() - start
                 if elapsed >= timeout:
                     raise PineconeTimeoutError(f"Assistant '{name}' still exists after {timeout}s")
-            time.sleep(_DELETE_POLL_INTERVAL_SECONDS)
+            time.sleep(poll_sleep_seconds(_DELETE_POLL_INTERVAL_SECONDS, timeout, start))
 
     def context(
         self,
@@ -2037,4 +2038,4 @@ class Assistants(AssistantsLegacyNamespaceMixin):
                         f"Assistant '{name}' not ready after {timeout}s. "
                         f"Check status with pc.assistants.describe(name='{name}')."
                     )
-            time.sleep(_CREATE_POLL_INTERVAL_SECONDS)
+            time.sleep(poll_sleep_seconds(_CREATE_POLL_INTERVAL_SECONDS, timeout, start))

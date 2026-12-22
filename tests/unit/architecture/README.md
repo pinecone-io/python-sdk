@@ -154,7 +154,8 @@ Don't write a sleep loop in a resource. Compute each sleep with `poll_sleep_seco
 
 - **Why:** Hand-written loops have accepted negative timeouts, slept past the deadline and missed a failed state.
 - **Copy this:** `Indexes.delete` in `pinecone/client/indexes.py`.
-- **Enforced by:** nothing yet. Follow it anyway.
+- **Enforced by:** `test_wait_loops.py`.
+- **Not covered yet:** No check finds a wait that skips `validate_wait_timeout`.
 
 ### Rule 15: unit tests are sealed, and every API operation has a conformance test
 
