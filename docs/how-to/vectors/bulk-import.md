@@ -37,7 +37,7 @@ match the `uri` scheme.
 
 ## Start an import
 
-{meth}`~pinecone.index.Index.start_import` initiates the operation and returns immediately with an
+{meth}`index.imports.start() <pinecone.client.imports.Imports.start>` initiates the operation and returns immediately with an
 operation ID:
 
 ```python
@@ -46,7 +46,7 @@ from pinecone import Pinecone
 pc = Pinecone(api_key="your-api-key")
 index = pc.index("article-search")
 
-response = index.start_import(uri="s3://acme-exports/articles/")
+response = index.imports.start(uri="s3://acme-exports/articles/")
 import_id = response.id
 print(import_id)  # e.g. "1"
 ```
@@ -59,7 +59,7 @@ print(import_id)  # e.g. "1"
 dropped. Pass `error_mode="continue"` to skip unreadable records and import the rest:
 
 ```python
-response = index.start_import(
+response = index.imports.start(
     uri="s3://acme-exports/articles/",
     error_mode="continue",
 )
@@ -70,7 +70,7 @@ You can also use the {class}`~pinecone.models.imports.error_mode.ImportErrorMode
 ```python
 from pinecone import ImportErrorMode
 
-response = index.start_import(
+response = index.imports.start(
     uri="s3://acme-exports/articles/",
     error_mode=ImportErrorMode.CONTINUE,
 )
@@ -79,11 +79,11 @@ response = index.start_import(
 
 ## Check import status
 
-{meth}`~pinecone.index.Index.describe_import` returns an {class}`~pinecone.models.imports.model.ImportModel`
+{meth}`index.imports.describe() <pinecone.client.imports.Imports.describe>` returns an {class}`~pinecone.models.imports.model.ImportModel`
 with the current state:
 
 ```python
-import_op = index.describe_import(import_id)
+import_op = index.imports.describe(id=import_id)
 print(import_op.status)           # e.g. "InProgress"
 print(import_op.percent_complete) # e.g. 42.0
 print(import_op.records_imported) # e.g. 150000
@@ -107,7 +107,7 @@ import time
 TERMINAL = ("Completed", "Failed", "Cancelled")
 deadline = time.monotonic() + 6 * 60 * 60   # give the import six hours
 
-import_op = index.describe_import(import_id)
+import_op = index.imports.describe(id=import_id)
 while import_op.status not in TERMINAL:
     if time.monotonic() > deadline:
         raise TimeoutError(
@@ -115,7 +115,7 @@ while import_op.status not in TERMINAL:
             f"at {import_op.percent_complete}%"
         )
     time.sleep(10)
-    import_op = index.describe_import(import_id)
+    import_op = index.imports.describe(id=import_id)
 
 if import_op.status == "Completed":
     print(f"Imported {import_op.records_imported} records")
@@ -131,30 +131,30 @@ interval is already generous.
 
 ## List imports
 
-{meth}`~pinecone.index.Index.list_imports` yields one
-{class}`~pinecone.models.imports.model.ImportModel` per import operation, following the
-pagination tokens itself. Note that it yields **individual operations**, not pages —
-unlike {meth}`index.namespaces.list() <pinecone.client.namespaces.Namespaces.list>`, which yields a page at a time. Both
-are plain generators, so nothing is requested until you iterate:
+{meth}`index.imports.list() <pinecone.client.imports.Imports.list>` returns a
+{class}`~pinecone.models.pagination.Paginator` over every import operation, following the
+pagination tokens itself. It yields **individual operations**, not pages, unlike
+{meth}`index.namespaces.list() <pinecone.client.namespaces.Namespaces.list>`, which yields a page at a time.
+Nothing is requested until you iterate:
 
 ```python
-for imp in index.list_imports():
+for imp in index.imports.list():
     print(imp.id, imp.status, imp.percent_complete)
 ```
 
 Pass `limit` to control the page size:
 
 ```python
-for imp in index.list_imports(limit=20):
+for imp in index.imports.list(limit=20):
     print(imp.id, imp.status)
 ```
 
 To hold the pagination token yourself instead, use
-{meth}`~pinecone.index.Index.list_imports_paginated`, which returns one page as an
+{meth}`index.imports.list_paginated() <pinecone.client.imports.Imports.list_paginated>`, which returns one page as an
 {class}`~pinecone.models.imports.list.ImportList`:
 
 ```python
-page = index.list_imports_paginated(limit=10)
+page = index.imports.list_paginated(limit=10)
 for imp in page:
     print(imp.id, imp.status)
 ```
@@ -162,23 +162,31 @@ for imp in page:
 
 ## Cancel an import
 
-{meth}`~pinecone.index.Index.cancel_import` stops an in-progress import. Already-imported
+{meth}`index.imports.cancel() <pinecone.client.imports.Imports.cancel>` stops an in-progress import. Already-imported
 records are not rolled back, so a cancelled import leaves the index holding whatever
-landed before the cancellation — `describe_import` reports that count in
+landed before the cancellation. `index.imports.describe()` reports that count in
 `records_imported`.
 
 ```python
-index.cancel_import(import_id)
+index.imports.cancel(id=import_id)
 ```
 
-`describe_import` and `cancel_import` both take the ID positionally, and an integer ID is
-converted to a string for you.
+Every method on `index.imports` takes its arguments by keyword. An integer ID is converted
+to a string for you.
+
+
+## The older method names
+
+`start_import`, `describe_import`, `cancel_import`, `list_imports` and
+`list_imports_paginated` on the index client still work. Each calls the matching
+`index.imports` method and keeps its own signature.
 
 
 ## See also
 
 - {doc}`/guides/bulk-ingest`: how client-side batched upserts behave
 - {doc}`/how-to/vectors/upsert-and-query`: upsert vectors directly in batches
+- {class}`~pinecone.client.imports.Imports`: the `index.imports` resource reference
 - {class}`~pinecone.index.Index`: full data plane client reference
 - {class}`~pinecone.models.imports.model.ImportModel`: import operation model
 - {class}`~pinecone.models.imports.list.ImportList`: one page of import operations

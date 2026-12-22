@@ -37,7 +37,7 @@ does the same parallel batching from a list of vectors; see
 |---|---|
 | Vectors in a pandas DataFrame | `upsert_from_dataframe()`, this page |
 | Vectors in a list, and no pandas | [`upsert(batch_size=...)`](upsert-and-query.md#large-datasets) |
-| Far more rows than you want to stream, already in cloud storage | [`start_import()`](bulk-import.md) |
+| Far more rows than you want to stream, already in cloud storage | [`index.imports.start()`](bulk-import.md) |
 
 ## The DataFrame contract
 

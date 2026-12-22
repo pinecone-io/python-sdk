@@ -59,15 +59,9 @@ VECTOR_METHODS = frozenset(
     }
 )
 
-_IMPORT = "bulk import, not yet on a resource"
 EXEMPT = {
     "assistant": "an alias that wraps pc.assistants in a new proxy on each access",
     "create_index_from_backup": "restore from a backup, not yet on a resource",
-    "cancel_import": _IMPORT,
-    "describe_import": _IMPORT,
-    "list_imports": _IMPORT,
-    "list_imports_paginated": _IMPORT,
-    "start_import": _IMPORT,
 }
 
 

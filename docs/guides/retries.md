@@ -22,8 +22,8 @@ Out of the box, no configuration needed:
 |------|------------------|
 | Max retries (after initial attempt) | 3 for REST (4 total attempts), 5 for gRPC (6 total attempts) |
 | HTTP methods retried | All of them: GET, HEAD, POST, PUT, PATCH, DELETE |
-| Retryable HTTP status codes | 408, 429, 500, 502, 503, 504. `start_import` excepted (see [Writes are retried too](#writes-are-retried-too)) |
-| Retried transport failures | Any `httpx.TransportError`: connect, read, write, and pool timeouts, and connection resets. `start_import` excepted (see [Writes are retried too](#writes-are-retried-too)) |
+| Retryable HTTP status codes | 408, 429, 500, 502, 503, 504. `index.imports.start` excepted (see [Writes are retried too](#writes-are-retried-too)) |
+| Retried transport failures | Any `httpx.TransportError`: connect, read, write, and pool timeouts, and connection resets. `index.imports.start` excepted (see [Writes are retried too](#writes-are-retried-too)) |
 | Retryable gRPC status codes | UNAVAILABLE, RESOURCE\_EXHAUSTED, ABORTED. DEADLINE\_EXCEEDED is **not** retried |
 | Backoff algorithm | Decorrelated jitter: random walk floored at `backoff_factor` and capped at `max_wait` |
 | `Retry-After` header | Honored when it parses as a number of seconds, capped at `max_wait`, plus a random smear. The HTTP-date form is not parsed |
@@ -39,10 +39,10 @@ The SDK retries every method, including POST, because most of Pinecone's data-pl
 are idempotent at the server. Upsert overwrites by ID, and delete-by-ID and update-by-ID
 converge on the same state however many times they land.
 
-`start_import` is the exception. The server creates a new import job for every request it
-accepts and does not de-duplicate them, so `start_import` does not automatically retry a
-request that may already have reached the server. Check `list_imports()` before you call
-`start_import` again after it raises.
+`index.imports.start` is the exception. The server creates a new import job for every
+request it accepts and does not de-duplicate them, so `start` does not automatically retry
+a request that may already have reached the server. Check `index.imports.list()` before you
+call `start` again after it raises.
 
 A retryable failure never tells you the write did *not* land: a response can be lost after
 the server applied it. That is harmless for a data-plane write, but control-plane deletes are
@@ -126,7 +126,7 @@ overwrites whatever you pass there, so it is not a hook you can use.
 
 Transport-level failures are retried regardless of `retryable_status_codes`, which only classifies
 responses that arrived. A connection reset or a read timeout never produces a status code, and the
-retry loop treats every `httpx.TransportError` as retryable, except on `start_import` (see
+retry loop treats every `httpx.TransportError` as retryable, except on `index.imports.start` (see
 [Writes are retried too](#writes-are-retried-too)).
 
 There is no method filter to configure, and no way to add one. See
@@ -400,10 +400,9 @@ carries HTTP status codes and is not translated onto this transport.
 
 ### The REST-backed `GrpcIndex` methods
 
-The gRPC API has no records or import operations, so seven methods on `GrpcIndex` reach the
-data plane over REST instead: `upsert_records`, `search` (and its `search_records` alias),
-`start_import`, `describe_import`, `cancel_import`, `list_imports`, and
-`list_imports_paginated`.
+The gRPC API has no records or import operations, so these methods on `GrpcIndex` reach
+the data plane over REST instead: `upsert_records`, `search` (and its `search_records`
+alias), and every method on `index.imports`.
 
 Explicit `max_retries`, `backoff_factor`, and `max_wait` settings apply to both transports,
 whether passed to `GrpcIndex` or its parent `Pinecone`. `retryable_status_codes` applies only
@@ -411,7 +410,7 @@ to REST because the gRPC channel uses gRPC status codes.
 
 These methods retry like any REST call, connection errors and timeouts included, so
 `max_retries` multiplies the per-call `timeout` here. A gRPC call whose deadline expires is
-not retried. `start_import` is not idempotent, so it does not automatically retry a
+not retried. `index.imports.start` is not idempotent, so it does not automatically retry a
 request that may already have reached the server; see [Writes are retried too](#writes-are-retried-too).
 
 Omission or `None` preserves the shipped defaults: REST allows four total attempts with a

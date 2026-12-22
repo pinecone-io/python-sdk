@@ -52,7 +52,7 @@ pip install pandas
 Calling the method without pandas installed raises `PineconeRuntimeError`, a
 `RuntimeError` subclass. Every other bulk-upsert path, including
 {meth}`~pinecone.index.Index.upsert` in a loop and
-{meth}`~pinecone.index.Index.start_import`, works without it. See
+{meth}`index.imports.start() <pinecone.client.imports.Imports.start>`, works without it. See
 [Upsert from a DataFrame](../how-to/vectors/upsert-from-dataframe.md).
 
 ## Verify the installation

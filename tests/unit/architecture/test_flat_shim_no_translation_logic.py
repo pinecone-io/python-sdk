@@ -38,17 +38,11 @@ CLASSES = {
     GrpcIndex: "index_client_methods.txt",
 }
 
-_IMPORT = "bulk import, not yet on a resource"
 _CLIENT = "builds a client, so there is no replacement to call"
 EXEMPT = {
     "index": _CLIENT,
     "IndexAsyncio": _CLIENT,
     "create_index_from_backup": "restore from a backup, not yet on a resource",
-    "cancel_import": _IMPORT,
-    "describe_import": _IMPORT,
-    "list_imports": _IMPORT,
-    "list_imports_paginated": _IMPORT,
-    "start_import": _IMPORT,
 }
 
 LOGIC: dict[type[ast.AST], str] = {

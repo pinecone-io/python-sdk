@@ -28,7 +28,7 @@ knob on the wrong one.
 | `index.upsert(vectors=[...], batch_size=N)` | Same index type, more vectors than one request carries | Client-side, in parallel, with partial-failure reporting |
 | `index.upsert_from_dataframe(df)` | Same index type, vectors already in a pandas DataFrame | Client-side, `batch_size=100` by default |
 | `index.upsert_records(records=[...])` | The index is a legacy integrated index (created with `create_for_model`) | None: one request per call |
-| `index.start_import(uri="s3://...")` | Millions of records already sit in Parquet in cloud storage | Server-side and asynchronous; no client bandwidth spent |
+| `index.imports.start(uri="s3://...")` | Millions of records already sit in Parquet in cloud storage | Server-side and asynchronous; no client bandwidth spent |
 
 An unbatched call sends everything in one request, so a large enough input is
 rejected for exceeding the request size limit. Switch to the batched call
@@ -136,7 +136,7 @@ on your own workload:
 
 To go past that point, split the work across several processes, each with its
 own `Index`, rather than raising `max_concurrency` further on one client. For
-multi-million-vector loads from cloud storage, use `index.start_import()`,
+multi-million-vector loads from cloud storage, use `index.imports.start()`,
 which skips per-batch HTTP overhead entirely.
 
 ## Query latency
@@ -238,4 +238,4 @@ with pc.index(name="product-search", grpc=True) as index:
 | Request only the fields you use | Query latency on REST with large `top_k` |
 | `AsyncIndex` + `asyncio.gather()` | Mixed concurrent read and write workloads |
 | `GrpcIndex` (sync only) | Sustained bulk upserts at raised concurrency; large query results |
-| `index.start_import()` | Multi-million-vector loads from cloud storage |
+| `index.imports.start()` | Multi-million-vector loads from cloud storage |

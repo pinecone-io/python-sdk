@@ -51,11 +51,11 @@ created:
 - **Namespace aliases**: :attr:`~pinecone.index.Index.namespace_aliases`, a
   :class:`~pinecone.client.namespace_aliases.NamespaceAliases` resource (``create``, ``describe``, ``update``,
   ``delete``, ``list``, ``list_paginated``). See `NamespaceAliases`_ below.
-- **Bulk import**: :meth:`~pinecone.index.Index.start_import`,
-  :meth:`~pinecone.index.Index.describe_import`,
-  :meth:`~pinecone.index.Index.cancel_import`,
-  :meth:`~pinecone.index.Index.list_imports`,
-  :meth:`~pinecone.index.Index.list_imports_paginated`
+- **Bulk import**: :attr:`~pinecone.index.Index.imports`, a
+  :class:`~pinecone.client.imports.Imports` resource (``start``, ``describe``, ``cancel``, ``list``,
+  ``list_paginated``). See `Imports`_ below. The flat methods it replaces
+  (``start_import``, ``describe_import``, ``cancel_import``, ``list_imports``,
+  ``list_imports_paginated``) still work and are deprecated.
 - **Lifecycle**: :attr:`~pinecone.index.Index.host`,
   :meth:`~pinecone.index.Index.close`
 
@@ -87,6 +87,14 @@ NamespaceAliases
 ----------------
 
 .. autoclass:: pinecone.client.namespace_aliases.NamespaceAliases
+   :members:
+   :undoc-members: False
+   :show-inheritance:
+
+Imports
+-------
+
+.. autoclass:: pinecone.client.imports.Imports
    :members:
    :undoc-members: False
    :show-inheritance:
