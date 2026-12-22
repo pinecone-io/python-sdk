@@ -9,7 +9,7 @@ half of the rule: which class a ``raise`` may name.
 from __future__ import annotations
 
 import pickle
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -23,12 +23,7 @@ from tests.unit.errors.exception_examples import EXAMPLES
 
 RULE = RULES["7"]
 
-EXEMPT = {
-    "JSONDecodeError": "internal; each decoder catches it and raises ResponseParsingError or "
-    "falls back to the raw text",
-    "JSONEncodeError": "internal; _encode_json in http_client.py and to_json in document.py "
-    "convert it to PineconeTypeError or PineconeValueError",
-}
+EXEMPT: dict[str, str] = {}
 
 
 def exception_classes(classes: Iterable[type]) -> list[type[BaseException]]:
@@ -64,6 +59,18 @@ def pickling_problem(error: BaseException) -> str | None:
     return None
 
 
+def pickling_problems(
+    classes: Iterable[type[BaseException]], examples: Mapping[type, BaseException]
+) -> list[str]:
+    problems = []
+    for cls in classes:
+        error = examples.get(cls)
+        problem = "has no example to pickle" if error is None else pickling_problem(error)
+        if problem is not None:
+            problems.append(f"{where(cls)}  {cls.__name__} {problem}")
+    return problems
+
+
 def test_every_exception_class_is_a_pinecone_error() -> None:
     classes = exception_classes(classes_defined_in(package_modules()))
     assert len(classes) >= 24
@@ -83,15 +90,11 @@ def test_every_exception_class_is_a_pinecone_error() -> None:
 
 
 def test_every_exception_class_survives_pickling() -> None:
-    examples: dict[type, PineconeError] = {type(error): error for error in EXAMPLES}
-    problems = []
-    for cls in exception_classes(classes_defined_in(package_modules())):
-        if cls.__name__ in EXEMPT:
-            continue
-        error = examples.get(cls)
-        problem = "has no example to pickle" if error is None else pickling_problem(error)
-        if problem is not None:
-            problems.append(f"{where(cls)}  {cls.__name__} {problem}")
+    classes = exception_classes(classes_defined_in(package_modules()))
+    problems = pickling_problems(
+        [cls for cls in classes if cls.__name__ not in EXEMPT],
+        {type(error): error for error in EXAMPLES},
+    )
     enforce(
         RULE,
         problems,
@@ -122,6 +125,11 @@ class _NotPicklableError(PineconeValueError):
         raise TypeError("no")
 
 
+class _ChangesItsTypeError(PineconeValueError):
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (PineconeValueError, self.args)
+
+
 class _FineWarning(UserWarning):
     pass
 
@@ -137,11 +145,18 @@ def test_check_flags_a_class_outside_the_hierarchy() -> None:
         (_OutsideError(0), "comes back with the message"),
         (_LosesItsAttributeError("bad"), "comes back with the attributes"),
         (_NotPicklableError("bad"), "cannot be pickled"),
+        (_ChangesItsTypeError("bad"), "comes back as PineconeValueError"),
     ],
     ids=lambda value: type(value).__name__ if isinstance(value, Exception) else "",
 )
 def test_check_flags_each_pickling_problem(error: Exception, problem: str) -> None:
     assert problem in (pickling_problem(error) or "")
+
+
+def test_check_flags_a_class_with_no_example() -> None:
+    examples: dict[type, BaseException] = {PineconeValueError: PineconeValueError("bad")}
+    (problem,) = pickling_problems([PineconeValueError, _NotPicklableError], examples)
+    assert problem.endswith("_NotPicklableError has no example to pickle")
 
 
 def test_check_accepts_a_class_that_survives() -> None:
