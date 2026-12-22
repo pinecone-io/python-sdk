@@ -20,6 +20,7 @@ from pinecone._internal.documents_helpers import (
 )
 from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.validation import require_in_range, validate_request_timeout
+from pinecone.errors.exceptions import PineconeValueError
 from pinecone.models.batch import BatchResult
 from pinecone.models.documents.document import DocumentRecord, UpdateDocumentRecord
 from pinecone.models.documents.fusion import RrfFusion
@@ -40,7 +41,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-@keyword_only_methods
+@keyword_only_methods(raises=PineconeValueError)
 class Documents:
     """Document data-plane operations for a schema-based index.
 

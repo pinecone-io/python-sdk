@@ -1,0 +1,250 @@
+name: Line tests
+
+# Tests one commit of one release line with that line's own commands. The
+# commands, Python versions and toolchain come from the plan that
+# scripts/release/lines.py prints; everything else comes from the commit.
+# Nothing in the commit's own .github/ or scripts/ runs.
+
+on:
+  workflow_call:
+    inputs:
+      sha:
+        description: 'Full SHA of the commit to test'
+        required: true
+        type: string
+      plan:
+        description: 'JSON printed by `lines.py plan` for that commit'
+        required: true
+        type: string
+    secrets:
+      # Optional so that a missing key reaches the integration job, which fails
+      # and names it.
+      PINECONE_API_KEY:
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  # arduino/setup-protoc@v3.0.0 has no Node.js 24 release yet
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  suites:
+    name: ${{ fromJSON(inputs.plan).line }} ${{ matrix.suite.name }} py${{ matrix.python }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON(inputs.plan).python }}
+        suite: ${{ fromJSON(inputs.plan).suites }}
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+      JUNIT_NAME: ${{ fromJSON(inputs.plan).line }}-${{ matrix.suite.name }}-py${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - name: Install protoc
+        if: fromJSON(inputs.plan).recipe.protoc
+        uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b  # v3.0.0
+        with:
+          version: ${{ fromJSON(inputs.plan).recipe.protoc }}
+          repo-token: ${{ github.token }}
+
+      - name: Install Rust toolchain
+        if: fromJSON(inputs.plan).rust
+        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
+        with:
+          toolchain: ${{ fromJSON(inputs.plan).rust }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b  # v8.1.0
+        with:
+          enable-cache: false
+
+      - name: Set up Python
+        run: uv python install "$UV_PYTHON"
+
+      - name: Set up the suite
+        env:
+          COMMAND: ${{ matrix.suite.setup }}
+        run: bash -euo pipefail -c "$COMMAND"
+
+      - name: Run the suite
+        id: run
+        env:
+          COMMAND: ${{ matrix.suite.run }}
+        run: |
+          export PYTEST_ADDOPTS="--junitxml=${RUNNER_TEMP}/junit/${JUNIT_NAME}.xml"
+          bash -euo pipefail -c "$COMMAND"
+
+      - name: Upload the JUnit report
+        if: ${{ !cancelled() && steps.run.outcome != 'skipped' }}
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f  # v7.0.0
+        with:
+          name: junit-${{ env.JUNIT_NAME }}
+          path: ${{ runner.temp }}/junit/${{ env.JUNIT_NAME }}.xml
+          if-no-files-found: error
+
+  checks:
+    name: ${{ fromJSON(inputs.plan).line }} checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      UV_PYTHON: "3.12"
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - name: Install protoc
+        if: fromJSON(inputs.plan).recipe.protoc
+        uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b  # v3.0.0
+        with:
+          version: ${{ fromJSON(inputs.plan).recipe.protoc }}
+          repo-token: ${{ github.token }}
+
+      - name: Install Rust toolchain
+        if: fromJSON(inputs.plan).rust
+        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
+        with:
+          toolchain: ${{ fromJSON(inputs.plan).rust }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b  # v8.1.0
+        with:
+          enable-cache: false
+
+      - name: Set up Python
+        run: uv python install "$UV_PYTHON"
+
+      - name: Set up the checks
+        env:
+          COMMAND: ${{ fromJSON(inputs.plan).checks.setup }}
+        run: bash -euo pipefail -c "$COMMAND"
+
+      - name: Run every check
+        env:
+          COMMANDS: ${{ toJSON(fromJSON(inputs.plan).checks.run) }}
+        run: &run-each-command |
+          commands=$(jq -er '.[]' <<< "$COMMANDS")
+          failed=0
+          while IFS= read -r command; do
+            echo "::group::${command}"
+            if bash -euo pipefail -c "$command" < /dev/null; then
+              echo "::endgroup::"
+            else
+              echo "::endgroup::"
+              echo "::error::failed: ${command}"
+              failed=1
+            fi
+          done <<< "$commands"
+          exit "$failed"
+
+  rust:
+    name: ${{ fromJSON(inputs.plan).line }} rust
+    if: fromJSON(inputs.plan).checks.rust[0] != null
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - name: Install protoc
+        uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b  # v3.0.0
+        with:
+          version: ${{ fromJSON(inputs.plan).recipe.protoc }}
+          repo-token: ${{ github.token }}
+
+      - name: Install Rust toolchain (rustfmt + clippy)
+        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
+        with:
+          toolchain: ${{ fromJSON(inputs.plan).rust }}
+          components: rustfmt, clippy
+
+      - name: Run every Rust check
+        working-directory: rust
+        env:
+          COMMANDS: ${{ toJSON(fromJSON(inputs.plan).checks.rust) }}
+        run: *run-each-command
+
+  integration:
+    name: ${{ fromJSON(inputs.plan).line }} integration
+    if: fromJSON(inputs.plan).integration != null
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      UV_PYTHON: "3.12"
+      JUNIT_NAME: ${{ fromJSON(inputs.plan).line }}-integration-py3.12
+    steps:
+      # Without a key most integration tests skip themselves, and the job would
+      # report a success that tested nothing.
+      - name: Require every secret the tests need
+        env:
+          NAMES: ${{ toJSON(fromJSON(inputs.plan).integration.secrets) }}
+          PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
+        run: |
+          names=$(jq -er '.[]' <<< "$NAMES")
+          missing=0
+          for name in $names; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::the secret ${name} is empty, so the integration tests would skip themselves"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - name: Install protoc
+        if: fromJSON(inputs.plan).recipe.protoc
+        uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b  # v3.0.0
+        with:
+          version: ${{ fromJSON(inputs.plan).recipe.protoc }}
+          repo-token: ${{ github.token }}
+
+      - name: Install Rust toolchain
+        if: fromJSON(inputs.plan).rust
+        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
+        with:
+          toolchain: ${{ fromJSON(inputs.plan).rust }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b  # v8.1.0
+        with:
+          enable-cache: false
+
+      - name: Set up Python
+        run: uv python install "$UV_PYTHON"
+
+      - name: Set up the suite
+        env:
+          COMMAND: ${{ fromJSON(inputs.plan).integration.setup }}
+        run: bash -euo pipefail -c "$COMMAND"
+
+      - name: Run the suite
+        id: run
+        env:
+          COMMAND: ${{ fromJSON(inputs.plan).integration.run }}
+          PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
+        run: |
+          export PYTEST_ADDOPTS="--junitxml=${RUNNER_TEMP}/junit/${JUNIT_NAME}.xml"
+          bash -euo pipefail -c "$COMMAND"
+
+      - name: Upload the JUnit report
+        if: ${{ !cancelled() && steps.run.outcome != 'skipped' }}
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f  # v7.0.0
+        with:
+          name: junit-${{ env.JUNIT_NAME }}
+          path: ${{ runner.temp }}/junit/${{ env.JUNIT_NAME }}.xml
+          if-no-files-found: error
