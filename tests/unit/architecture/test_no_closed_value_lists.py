@@ -9,7 +9,8 @@ check finds two things:
 * An upper limit that is a number, an UPPERCASE name, or a parameter whose default is either:
   in an ``if`` whose body raises, or in a call to ``require_in_range`` or
   ``require_max_length``. ``len(x) > 0`` and ``len(x) > 1``
-  are not, because they ask whether there is any item, or more than one.
+  are not, because they ask whether there is any item, or more than one. Neither is
+  ``500 <= status <= 599``, because larger values pass.
 
 An option the SDK itself invented may have a list or a limit, and so may a limit that HTTP,
 protobuf or JSON sets. It takes a trailing ``# sdk-lint: allow value-list - <reason>``. One
@@ -191,6 +192,9 @@ def _upper_limits(
         if negated:
             past, short = short, past
         sides = [test.left, *test.comparators]
+        refuses_a_band = len(test.ops) > 1 and not negated
+        if refuses_a_band and _is_limit(sides[0], defaulted) and _is_limit(sides[-1], defaulted):
+            return
         for left, op, right in zip(sides, test.ops, sides[1:]):
             refused = ">=" if isinstance(op, ast.GtE | ast.LtE) != negated else ">"
             if isinstance(op, past) and _is_limit(right, defaulted) and not _is_limit(left):
@@ -350,6 +354,7 @@ def test_check_flags_each_kind_of_list(source: str) -> None:
         ("if not len(name) <= 2:\n    raise X\n", "len(name) > 2"),
         ("if len(name) // 1000 >= 1:\n    raise X\n", "len(name) // 1000 > 1"),
         ("if 45 < size:\n    raise X\n", "size > 45"),
+        ("if 1 <= size:\n    raise X\n", "size > 1"),
         ("if size > 2 * MAX - 1:\n    raise X\n", "size > 2 * MAX - 1"),
         ("if not 1 <= size <= MAX:\n    raise X\n", "size > MAX"),
         ("if not (size >= 1 and size <= 45):\n    raise X\n", "size > 45"),
@@ -434,6 +439,8 @@ def test_an_entry_whose_limit_is_gone_is_stale() -> None:
     [
         "if size > MAX:\n    log(size)\n",
         "if size < 1:\n    raise ValueError(size)\n",
+        "if 500 <= status <= 599:\n    raise ValueError(status)\n",
+        "if 599 >= status >= LOWEST:\n    raise ValueError(status)\n",
         "if not size >= MIN:\n    raise ValueError(size)\n",
         "if len(matches) > 1:\n    raise ValueError(matches)\n",
         "if len(matches) >= 2:\n    raise ValueError(matches)\n",

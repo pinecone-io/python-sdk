@@ -1076,7 +1076,7 @@ def _raise_for_status(response: httpx.Response, *, message: str | None = None) -
             request_id=request_id,
             details=details,
         )
-    if 500 <= status <= 599:  # sdk-lint: allow value-list - HTTP's 5xx range
+    if 500 <= status <= 599:
         raise ServiceError(
             message=message,
             status_code=status,
