@@ -46,7 +46,6 @@ VECTOR_METHODS = frozenset(
         "query",
         "query_namespaces",
         "search",
-        "search_records",
         "update",
         "upsert",
         "upsert_from_dataframe",
