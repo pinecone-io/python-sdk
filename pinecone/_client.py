@@ -27,7 +27,12 @@ from pinecone._internal.indexes_helpers import (
 )
 from pinecone._internal.keyword_only import keyword_only_methods, unexpected_keywords_error
 from pinecone._internal.validation import require_non_empty
-from pinecone.errors.exceptions import FailedPreconditionError, PineconeTypeError, ValidationError
+from pinecone.errors.exceptions import (
+    FailedPreconditionError,
+    PineconeTypeError,
+    PineconeValueError,
+    ValidationError,
+)
 from pinecone.models.indexes.list import IndexList
 
 if TYPE_CHECKING:
@@ -101,7 +106,7 @@ def _removed_client_attribute_message(owner: str, name: str) -> str:
     )
 
 
-@keyword_only_methods
+@keyword_only_methods(raises=PineconeValueError)
 class Pinecone:
     """Entry point to Pinecone's control plane, over blocking HTTP.
 
