@@ -6,8 +6,9 @@ check finds two things:
 
 * An ``if`` whose test has ``x not in <list>`` and whose body raises. A list is a literal, an
   UPPERCASE name, or another name for either in the same function or at module level.
-* An upper limit that is a number or an UPPERCASE name: in an ``if`` whose body raises, or in
-  a call to ``require_in_range`` or ``require_max_length``. ``len(x) > 0`` and ``len(x) > 1``
+* An upper limit that is a number, an UPPERCASE name, or a parameter whose default is either:
+  in an ``if`` whose body raises, or in a call to ``require_in_range`` or
+  ``require_max_length``. ``len(x) > 0`` and ``len(x) > 1``
   are not, because they ask whether there is any item, or more than one.
 
 An option the SDK itself invented may have a list or a limit, and so may a limit that HTTP,
@@ -16,15 +17,16 @@ marker excuses one list or limit.
 
 Not covered: an ``if x in LIST`` that returns or has an ``else`` that raises,
 ``get_args(...)``, ``Enum(value)``, dict keys, a list held in an attribute with a lowercase
-name, a limit held in a lowercase name, an ``if size <= MAX`` with an ``else`` that raises, a
-limit wrapped in a call such as ``int(MAX)``, ``x not in range(...)``, and lower limits.
+name, a limit held in any lowercase name other than a parameter with such a default, an
+``if size <= MAX`` with an ``else`` that raises, a limit wrapped in a call such as
+``int(MAX)``, ``x not in range(...)``, and lower limits.
 """
 
 from __future__ import annotations
 
 import ast
 import textwrap
-from collections.abc import Iterator
+from collections.abc import Iterator, Set
 from inspect import signature
 from pathlib import Path
 
@@ -46,6 +48,7 @@ RULE = RULES["6"]
 
 _LIMIT = "the server owns this limit, and the SDK's copy of it is due to go"
 KNOWN_VIOLATIONS = {
+    "pinecone/_internal/documents_helpers.py _validate_documents: len(docs) > max_documents": _LIMIT,
     "pinecone/_internal/documents_helpers.py _validate_update_documents: len(docs) > _MAX_DOCUMENTS_PER_REQUEST": _LIMIT,
     "pinecone/_internal/imports_helpers.py import_path: len(str_id) > 1000": _LIMIT,
     "pinecone/_internal/indexes_helpers.py validate_byoc_inputs: len(name) > 45": _LIMIT,
@@ -144,27 +147,44 @@ def _refusals(test: ast.expr) -> Iterator[ast.Compare]:
         yield test
 
 
-def _is_limit(node: ast.AST) -> bool:
+def _is_limit(node: ast.AST, defaulted: Set[str] = frozenset()) -> bool:
     if isinstance(node, ast.Constant):
         return type(node.value) in (int, float)
     if isinstance(node, ast.Name):
-        return node.id.isupper()
+        return node.id.isupper() or node.id in defaulted
     if isinstance(node, ast.Attribute):
         return node.attr.isupper()
     if isinstance(node, ast.UnaryOp):
-        return _is_limit(node.operand)
-    return isinstance(node, ast.BinOp) and _is_limit(node.left) and _is_limit(node.right)
+        return _is_limit(node.operand, defaulted)
+    return isinstance(node, ast.BinOp) and all(
+        _is_limit(side, defaulted) for side in (node.left, node.right)
+    )
+
+
+def _limits_by_default(scope: ast.AST, outer: set[str]) -> set[str]:
+    """Parameters in reach of *scope* whose default is a number or an UPPERCASE name."""
+    if not isinstance(scope, _FUNCTIONS):
+        return outer
+    arguments = scope.args
+    own = {node.arg for node in ast.walk(arguments) if isinstance(node, ast.arg)}
+    positional = [*arguments.posonlyargs, *arguments.args]
+    defaults = [
+        *zip(reversed(positional), reversed(arguments.defaults)),
+        *zip(arguments.kwonlyargs, arguments.kw_defaults),
+    ]
+    limits = {parameter.arg for parameter, default in defaults if default and _is_limit(default)}
+    return (outer - own) | limits
 
 
 def _upper_limits(
-    test: ast.expr, negated: bool = False
+    test: ast.expr, defaulted: set[str], negated: bool = False
 ) -> Iterator[tuple[ast.expr, str, ast.expr]]:
     """``(value, ">" or ">=", limit)`` for each value that *test* finds past an upper limit."""
     if isinstance(test, ast.BoolOp):
         for value in test.values:
-            yield from _upper_limits(value, negated)
+            yield from _upper_limits(value, defaulted, negated)
     elif isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
-        yield from _upper_limits(test.operand, not negated)
+        yield from _upper_limits(test.operand, defaulted, not negated)
     elif isinstance(test, ast.Compare):
         past: tuple[type[ast.cmpop], ...] = (ast.Gt, ast.GtE)
         short: tuple[type[ast.cmpop], ...] = (ast.Lt, ast.LtE)
@@ -173,13 +193,13 @@ def _upper_limits(
         sides = [test.left, *test.comparators]
         for left, op, right in zip(sides, test.ops, sides[1:]):
             refused = ">=" if isinstance(op, ast.GtE | ast.LtE) != negated else ">"
-            if isinstance(op, past) and _is_limit(right) and not _is_limit(left):
+            if isinstance(op, past) and _is_limit(right, defaulted) and not _is_limit(left):
                 yield left, refused, right
-            elif isinstance(op, short) and _is_limit(left) and not _is_limit(right):
+            elif isinstance(op, short) and _is_limit(left, defaulted) and not _is_limit(right):
                 yield right, refused, left
 
 
-def _helper_limit(call: ast.Call) -> Iterator[tuple[ast.expr, str, ast.expr]]:
+def _helper_limit(call: ast.Call, defaulted: set[str]) -> Iterator[tuple[ast.expr, str, ast.expr]]:
     """``(value, ">", limit)`` if *call* gives a limit helper a limit written in the SDK."""
     name = call.func.attr if isinstance(call.func, ast.Attribute) else ast.unparse(call.func)
     if name in LIMIT_HELPERS:
@@ -187,7 +207,7 @@ def _helper_limit(call: ast.Call) -> Iterator[tuple[ast.expr, str, ast.expr]]:
         given = dict(zip(parameters, call.args))
         given |= {keyword.arg: keyword.value for keyword in call.keywords if keyword.arg}
         value, limit = given.get("value"), given.get(parameters[-1])
-        if value is not None and limit is not None and _is_limit(limit):
+        if value is not None and limit is not None and _is_limit(limit, defaulted):
             yield value, ">", limit
 
 
@@ -228,19 +248,27 @@ def find_server_rules(path: str, source: str) -> list[tuple[str, Finding]]:
                     detail = f"{value} is refused unless it is in {values}"
                     report(node, f"{value} not in {values}", detail)
 
+    def visit_limits(scope: ast.AST, outer: set[str]) -> None:
+        defaulted = _limits_by_default(scope, outer)
+        for node in _own_nodes(scope):
+            if isinstance(node, _FUNCTIONS):
+                visit_limits(node, defaulted)
+            elif isinstance(node, ast.If | ast.Call):
+                if isinstance(node, ast.Call):
+                    limits = _helper_limit(node, defaulted)
+                elif _raises(node.body):
+                    limits = _upper_limits(node.test, defaulted)
+                else:
+                    continue
+                for value_node, refused, limit_node in limits:
+                    if _asks_for_any_or_several(value_node, refused, limit_node):
+                        continue
+                    value, limit = ast.unparse(value_node), ast.unparse(limit_node)
+                    detail = f"{value} is refused past the limit {limit}"
+                    report(node, f"{value} > {limit}", detail)
+
     visit(tree, set())
-    for node in ast.walk(tree):
-        limits: list[tuple[ast.expr, str, ast.expr]] = []
-        if isinstance(node, ast.If) and _raises(node.body):
-            limits = list(_upper_limits(node.test))
-        elif isinstance(node, ast.Call):
-            limits = list(_helper_limit(node))
-        for value_node, refused, limit_node in limits:
-            if isinstance(node, ast.If | ast.Call) and not _asks_for_any_or_several(
-                value_node, refused, limit_node
-            ):
-                value, limit = ast.unparse(value_node), ast.unparse(limit_node)
-                report(node, f"{value} > {limit}", f"{value} is refused past the limit {limit}")
+    visit_limits(tree, set())
     return found
 
 
@@ -339,6 +367,40 @@ def test_check_flags_each_kind_of_limit(source: str, check: str) -> None:
     assert "is refused past the limit " in text
 
 
+@pytest.mark.parametrize(
+    ("source", "check"),
+    [
+        ("def f(x, cap=45):\n    if len(x) > cap:\n        raise X\n", "len(x) > cap"),
+        ("def f(x, cap=MAX):\n    if len(x) > cap:\n        raise X\n", "len(x) > cap"),
+        ("def f(x, cap=limits.MAX):\n    if cap < x:\n        raise X\n", "x > cap"),
+        ("def f(x, cap=5, /, y=None):\n    if x > cap:\n        raise X\n", "x > cap"),
+        ("def f(x, *, cap=MAX):\n    if not x <= cap:\n        raise X\n", "x > cap"),
+        ("def f(x, *, y, cap=45):\n    if x > cap:\n        raise X\n", "x > cap"),
+        ("def f(x, cap=45):\n    require_in_range('x', x, 1, cap)\n", "x > cap"),
+        ("def f(n=MAX):\n    if not 1 <= n <= MAX:\n        raise X\n", "n > MAX"),
+        ("def f(n=10):\n    if n > 100:\n        raise X\n", "n > 100"),
+    ],
+)
+def test_check_flags_a_limit_that_is_a_parameter_default(source: str, check: str) -> None:
+    ((name, text),), _ = unexcused("example.py", source)
+    assert name == f"example.py f: {check}"
+    assert "is refused past the limit " in text
+
+
+def test_check_flags_a_parameter_default_used_in_a_nested_function() -> None:
+    source = textwrap.dedent("""\
+        def f(cap=45):
+            def g(x):
+                if x > cap:
+                    raise X
+            def h(x, cap):
+                if x > cap:
+                    raise X
+    """)
+    ((_, text),), _ = unexcused("example.py", source)
+    assert text == "example.py:3  x is refused past the limit cap"
+
+
 def test_an_entry_excuses_one_limit_in_one_function() -> None:
     source = textwrap.dedent("""\
         class Things:
@@ -389,6 +451,12 @@ def test_an_entry_whose_limit_is_gone_is_stale() -> None:
         "if not 1 > len(unexpected):\n    raise ValueError(unexpected)\n",
         "if value > max_val:\n    raise ValueError(value)\n",
         "require_in_range('limit', limit, 1, max_val)\n",
+        "def f(x, cap):\n    if x > cap:\n        raise ValueError(x)\n",
+        "def f(x, cap=None):\n    if x > cap:\n        raise ValueError(x)\n",
+        "def f(x, *, cap, y=5):\n    if x > cap:\n        raise ValueError(x)\n",
+        "def f(x, cap, y=5):\n    if x > cap:\n        raise ValueError(x)\n",
+        "def f(top_k=10):\n    if top_k < 1:\n        raise ValueError(top_k)\n",
+        "def f(top_k=10):\n    if not 1 <= top_k:\n        raise ValueError(top_k)\n",
         "if size > MAX:  # sdk-lint: allow value-list - an SDK option\n    raise ValueError\n",
         "if n < 1 or n > MAX:  # sdk-lint: allow value-list - an SDK option\n    raise ValueError\n",
         "require_in_range('n', n, 1, 64)  # sdk-lint: allow value-list - an SDK option\n",
