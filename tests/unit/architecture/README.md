@@ -87,12 +87,15 @@ Send every request through `HTTPClient` or `AsyncHTTPClient` in `pinecone/_inter
 
 ### Rule 6: the server decides which values are valid
 
-Send an unknown region, mode, type or filter value as the caller wrote it. When a response holds a value or a field this version does not know, decode the rest of it. A fixed list is fine only for an option the SDK itself invented.
+Send an unknown region, mode, type or filter value as the caller wrote it. Don't check how long, large or many the values are either. When a response holds a value or a field this version does not know, decode the rest of it.
 
-- **Why:** A closed list breaks every installed version the day the server adds a value.
+A fixed list or an upper limit is fine only for an option the SDK itself invented, or when HTTP, protobuf or JSON sets the limit.
+
+- **Why:** A closed list or a copied limit breaks every installed version the day the server adds a value or raises the limit.
 - **Copy this:** `BackupModel.status` in `pinecone/models/backups/model.py` is a plain `str`.
 - **Enforced by:** `test_no_closed_value_lists.py` for requests, `test_open_response_fuzz.py` for responses, and `test_response_models.py` for the fields of every struct.
-- **Not covered yet:** The request check misses an `if x in LIST` that returns or has an `else` that raises, `get_args(...)`, `Enum(value)`, dict keys, and a list held in an attribute with a lowercase name.
+- **Not covered yet, for lists:** an `if x in LIST` that returns or has an `else` that raises, `get_args(...)`, `Enum(value)`, dict keys, and a list held in an attribute with a lowercase name.
+- **Not covered yet, for limits:** a limit held in a lowercase name, `x not in range(...)`, and lower limits.
 
 ### Rule 7: every SDK failure is a PineconeError
 

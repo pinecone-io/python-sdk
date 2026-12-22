@@ -100,7 +100,7 @@ class GateCore:
     )
 
     def __init__(self, initial_limit: int = GATE_CEILING) -> None:
-        if not 1 <= initial_limit <= GATE_CEILING:
+        if not 1 <= initial_limit <= GATE_CEILING:  # sdk-lint: allow value-list - an SDK option
             raise PineconeValueError(f"initial_limit must be in [1, {GATE_CEILING}]")
         self._limit = initial_limit
         self._inflight = 0
