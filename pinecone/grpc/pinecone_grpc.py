@@ -18,6 +18,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from pinecone._client import Pinecone
+from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.kwargs_aliases import legacy_pool_threads
 from pinecone.errors.exceptions import PineconeValueError
 
@@ -31,6 +32,7 @@ def _check_index_arguments(name: str, host: str, kwargs: dict[str, Any]) -> None
     legacy_pool_threads(kwargs, method_name="PineconeGRPC.Index")
 
 
+@keyword_only_methods
 class PineconeGRPC(Pinecone):
     """Legacy gRPC client. Subclass of :class:`Pinecone`; data-plane
     calls via :meth:`Index` use gRPC instead of HTTP.
