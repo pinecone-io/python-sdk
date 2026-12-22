@@ -32,7 +32,7 @@ uv run pytest tests/unit/architecture -q
 
 An exemption takes one of two forms. Both need a reason, and both fail the check once they excuse nothing.
 
-- **A line of code:** a marker on that line, `# sdk-lint: allow <name> - <reason>`. `MARKER_NAMES` in `_exemptions.py` lists the names.
+- **A line of code:** a marker on that line, `# sdk-lint: allow <name> - <reason>`. `MARKERS` in `_exemptions.py` lists the names and the files each check reads.
 - **A name, such as a method or a class:** an entry in the check's table, written as `{name: reason}` in the test or as `name - reason` in a `.txt` file.
 
 `# docs-lint: allow <Rule>` is a different marker. It silences a prose rule in `scripts/lint_docstrings.py`.

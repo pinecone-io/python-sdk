@@ -24,22 +24,20 @@ import ast
 import re
 from pathlib import Path
 
-from tests.unit.architecture._exemptions import Finding, how_to_mark, without_marked
+from tests.unit.architecture._exemptions import (
+    Finding,
+    files_read_for,
+    how_to_mark,
+    without_marked,
+)
 from tests.unit.architecture._rules import RULES, enforce
 
 RULE = RULES["13"]
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-SCANNED = ("pinecone", "tests")
-CONSTANTS = Path("pinecone/_internal/constants.py")
 
 VERSION = re.compile(r"^20\d\d-(01|04|07|10)$")
 DETAIL_KEYS = frozenset({"minimum_api_version", "preview_api_version"})
-
-
-def _sources(root: Path) -> list[Path]:
-    files = sorted(p for d in SCANNED for p in (root / d).rglob("*.py"))
-    return [p for p in files if p != root / CONSTANTS]
 
 
 def _detail_fixture_ids(tree: ast.AST) -> set[int]:
@@ -96,7 +94,7 @@ def check_tree(root: Path) -> tuple[list[Finding], list[str]]:
     """Each version literal under *root* no marker excuses, and problems with markers."""
     violations: list[Finding] = []
     marker_problems: list[str] = []
-    for path in _sources(root):
+    for path in files_read_for("api-version-literal", root):
         found, problems = find_violations(path.read_text(), path.relative_to(root).as_posix())
         violations += found
         marker_problems += problems
@@ -105,7 +103,7 @@ def check_tree(root: Path) -> tuple[list[Finding], list[str]]:
 
 def test_api_version_literals_come_from_constants() -> None:
     violations, marker_problems = check_tree(REPO_ROOT)
-    assert len(_sources(REPO_ROOT)) > 500
+    assert len(files_read_for("api-version-literal")) > 500
     enforce(
         RULE,
         [f"{violation} is a hard-coded API version" for violation in violations],
@@ -180,7 +178,7 @@ def test_check_flags_a_marker_that_excuses_nothing() -> None:
 
 def test_check_reads_every_file_but_the_constants_module(tmp_path: Path) -> None:
     source = 'API_VERSION = "2026-10"\n'
-    for name in ("pinecone/core/openapi/db_data/models.py", str(CONSTANTS)):
+    for name in ("pinecone/core/openapi/db_data/models.py", "pinecone/_internal/constants.py"):
         path = tmp_path / name
         path.parent.mkdir(parents=True)
         path.write_text(source)

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.architecture._exemptions import Finding, how_to_mark, without_marked
+from tests.unit.architecture._exemptions import Finding, files_read_for, how_to_mark, without_marked
 from tests.unit.architecture._names import calls_to, dotted_name, imported_names, source_files
 from tests.unit.architecture._rules import REPO_ROOT, RULES, enforce
 
@@ -29,8 +29,9 @@ def hand_written_sleeps(root: Path) -> tuple[list[Finding], list[str]]:
     """Sleeps that neither the helper nor a marker accounts for, and problems with markers."""
     findings: list[Finding] = []
     problems: list[str] = []
+    read = set(files_read_for("sleep", root))
     for source in source_files(root):
-        if source.path.startswith("pinecone/_internal/"):
+        if root / source.path not in read:
             continue
         names = imported_names(ast.parse(source.text), source.module, source.is_package)
         found = [
