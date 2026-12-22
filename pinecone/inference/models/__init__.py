@@ -1,9 +1,9 @@
 """Backwards-compatibility shim for :mod:`pinecone.inference.models`.
 
 Re-exports the inference result classes that used to live here, plus
-:class:`~pinecone.inference.models.index_embed.IndexEmbed`, which is still
-defined in this package. Preserved to keep pre-rewrite callers working. New
-code should import these names from the top-level :mod:`pinecone` namespace.
+``IndexEmbed`` from :mod:`pinecone.models.indexes.index_embed`. Preserved to
+keep pre-rewrite callers working. New code should import these names from the
+top-level :mod:`pinecone` namespace.
 
 :meta private:
 """

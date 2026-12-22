@@ -21,8 +21,8 @@ not heuristics:
   resource, ``pinecone.admin`` or the HTTP client at runtime.
 * C10 only the root package itself imports from ``pinecone`` directly. The exceptions
   are in ``ROOT_IMPORTS``.
-* C11 only a backwards-compatibility module, or the root package, imports from a path
-  in ``OLD_PATHS``.
+* C11 only a backwards-compatibility module imports from a path in ``OLD_PATHS``. The
+  root package may do so under ``TYPE_CHECKING``.
 * C12 only ``pinecone/_internal/http_client.py`` imports ``httpx`` at runtime.
 
 An import that must break a contract carries a marker on one of its lines::
@@ -181,7 +181,9 @@ CONTRACTS = (
         "import from the module that defines the name, not from its old path, the way "
         "pinecone/_client.py imports IndexEmbed from pinecone.models.indexes.index_embed",
         lambda src, dst, kind: (
-            src != "pinecone" and _under(dst, *OLD_PATHS) and not _under(src, *OLD_PATHS)
+            _under(dst, *OLD_PATHS)
+            and not _under(src, *OLD_PATHS)
+            and not (src == "pinecone" and kind == "typing")
         ),
         OLD_NAMES_RULE,
     ),
@@ -394,6 +396,7 @@ def _write(root: Path, rel: str, source: str) -> None:
         ),
         ("pinecone/models/thing.py", "def f():\n    from ..exceptions import X\n", "C11"),
         ("pinecone/index/__init__.py", "from pinecone._legacy import async_req\n", "C11"),
+        ("pinecone/__init__.py", "from pinecone.exceptions import X\n", "C11"),
         ("pinecone/client/things.py", "import httpx\n", "C12"),
         ("pinecone/client/things.py", "def f():\n    from httpx import Client\n", "C12"),
         (
@@ -435,7 +438,10 @@ def test_check_catches_a_deliberate_violation(
         ("pinecone/client/indexes.py", "from pinecone.utils.filter_builder import Field\n"),
         ("pinecone/client/indexes.py", "from pinecone._internal.config import PineconeConfig\n"),
         ("pinecone/db_control/models/thing.py", "from pinecone.db_control.enums import X\n"),
-        ("pinecone/__init__.py", "from pinecone.exceptions import X\n"),
+        (
+            "pinecone/__init__.py",
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from pinecone.exceptions import X\n",
+        ),
         ("pinecone/_internal/http_client.py", "import httpx\n"),
         (
             "pinecone/client/things.py",
