@@ -22,8 +22,8 @@ import difflib
 import re
 from typing import Any
 
-from pinecone._internal.json_codec import dumps
-from pinecone._internal.json_errors import locate_unencodable
+from pinecone._internal.json_codec import RECURSION_LIMIT, dumps
+from pinecone._internal.json_errors import TOO_DEEP_REASON, locate_unencodable
 from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError
 
 __all__ = ["Document", "DocumentRecord", "UpdateDocumentRecord"]
@@ -68,9 +68,9 @@ def _to_json(data: dict[str, Any]) -> str:
     try:
         return dumps(data).decode()
     except TypeError as exc:
-        too_deep = str(exc) == "Recursion limit reached"
-        located = None if too_deep else locate_unencodable(data)
-        path, reason = located or (None, str(exc))
+        if str(exc) == RECURSION_LIMIT:
+            raise PineconeTypeError(f"Cannot be written as JSON: {TOO_DEEP_REASON}") from exc
+        path, reason = locate_unencodable(data) or (None, str(exc))
         raise PineconeTypeError(f"Cannot be written as JSON: {reason}", path) from exc
 
 
@@ -194,7 +194,9 @@ class Document:
 
         Raises:
             PineconeTypeError: If a value cannot be written as JSON, such as a ``set``
-                or an integer past 64 bits. ``path`` names the field.
+                or an integer past 64 bits. ``path`` names the field. Also raised, with
+                ``path`` set to ``None``, if the dicts and lists nest more than 254
+                levels deep.
         """
         return _to_json(self._data)
 
@@ -392,7 +394,9 @@ class DocumentRecord:
 
         Raises:
             PineconeTypeError: If a value cannot be written as JSON, such as a ``set``
-                or an integer past 64 bits. ``path`` names the field.
+                or an integer past 64 bits. ``path`` names the field. Also raised, with
+                ``path`` set to ``None``, if the dicts and lists nest more than 254
+                levels deep.
         """
         return _to_json(self._data)
 
@@ -522,7 +526,9 @@ class UpdateDocumentRecord:
 
         Raises:
             PineconeTypeError: If a value cannot be written as JSON, such as a ``set``
-                or an integer past 64 bits. ``path`` names the field.
+                or an integer past 64 bits. ``path`` names the field. Also raised, with
+                ``path`` set to ``None``, if the dicts and lists nest more than 254
+                levels deep.
         """
         return _to_json(self._data)
 

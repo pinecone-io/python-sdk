@@ -61,6 +61,8 @@ def test_a_value_json_cannot_hold_names_its_field(
     assert isinstance(excinfo.value, PineconeTypeError)
     assert isinstance(excinfo.value, TypeError)
     assert excinfo.value.path == path
+    too_deep = "it nests dicts and lists more than 254 levels deep. Flatten the structure"
+    assert (too_deep in str(excinfo.value)) is (path is None)
 
 
 @pytest.mark.parametrize("cls", TYPES)

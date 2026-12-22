@@ -19,6 +19,8 @@ JSON_INT_MAX = 2**64 - 1
 ENCODE_WALK_MAX_DEPTH = 256
 """The encoder refuses anything nested past 254 levels, so past this depth no value is at fault."""
 
+TOO_DEEP_REASON = "it nests dicts and lists more than 254 levels deep. Flatten the structure"
+
 _VALUE_REPR_MAX_LEN = 60
 
 _STRING_ENCODED_TYPES = (datetime.datetime, datetime.date, datetime.time, uuid.UUID)
