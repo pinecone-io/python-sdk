@@ -25,18 +25,13 @@ import pytest
 from pinecone import Admin, AsyncIndex, AsyncPinecone, Index, Pinecone
 from pinecone.grpc import GrpcIndex, PineconeGRPC
 from tests.unit.architecture._exemptions import without_listed
+from tests.unit.architecture._import_scan import RESOURCE_PACKAGES
 from tests.unit.architecture._rules import RULES, enforce, where
 
 RULE = RULES["1"]
 
 CLASSES = (Pinecone, AsyncPinecone, PineconeGRPC, Index, AsyncIndex, GrpcIndex, Admin)
 
-RESOURCE_PACKAGES = (
-    "pinecone.client",
-    "pinecone.async_client",
-    "pinecone.admin",
-    "pinecone.grpc",
-)
 TRANSPORTS = frozenset({"_http", "_channel"})
 PLAIN_VALUES = frozenset({"config", "host"})
 LIFECYCLE_METHODS = frozenset({"close"})
