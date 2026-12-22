@@ -124,13 +124,11 @@ def _default_pool_size() -> int:
 def _encode_error(
     body: Any, exc: TypeError, path_prefix: str = ""
 ) -> PineconeTypeError | PineconeValueError:
-    """Build the Pinecone-typed replacement for an encoder ``TypeError``.
+    """Build the replacement for an encoder ``JSONEncodeError``, naming the value at fault.
 
-    ``PineconeTypeError`` subclasses both ``PineconeError`` and the built-in
-    ``TypeError``, so this swap is strictly additive: callers who were catching
-    the bare ``TypeError`` still catch it, and ``except PineconeError`` now
-    works too. A body nested past the encoder's depth limit is the exception: its
-    depth is at fault, not the type of a value, so it is a ``PineconeValueError``.
+    The replacement is a ``PineconeTypeError``, the base class of ``JSONEncodeError``.
+    A body nested past the encoder's depth limit is the exception: its depth is at
+    fault, not the type of a value, so it is a ``PineconeValueError``.
     """
     if str(exc) == RECURSION_LIMIT:
         return PineconeValueError(
