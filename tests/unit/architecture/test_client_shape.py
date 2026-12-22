@@ -59,15 +59,31 @@ VECTOR_METHODS = frozenset(
     }
 )
 
+_ASSISTANT = "an alias that wraps pc.assistants in a new proxy on each access"
+_RESTORE = "restore from a backup, not yet on a resource"
 _IMPORT = "bulk import, not yet on a resource"
 EXEMPT = {
-    "assistant": "an alias that wraps pc.assistants in a new proxy on each access",
-    "create_index_from_backup": "restore from a backup, not yet on a resource",
-    "cancel_import": _IMPORT,
-    "describe_import": _IMPORT,
-    "list_imports": _IMPORT,
-    "list_imports_paginated": _IMPORT,
-    "start_import": _IMPORT,
+    "Pinecone.assistant": _ASSISTANT,
+    "Pinecone.create_index_from_backup": _RESTORE,
+    "AsyncPinecone.assistant": _ASSISTANT,
+    "AsyncPinecone.create_index_from_backup": _RESTORE,
+    "PineconeGRPC.assistant": _ASSISTANT,
+    "PineconeGRPC.create_index_from_backup": _RESTORE,
+    "Index.cancel_import": _IMPORT,
+    "Index.describe_import": _IMPORT,
+    "Index.list_imports": _IMPORT,
+    "Index.list_imports_paginated": _IMPORT,
+    "Index.start_import": _IMPORT,
+    "AsyncIndex.cancel_import": _IMPORT,
+    "AsyncIndex.describe_import": _IMPORT,
+    "AsyncIndex.list_imports": _IMPORT,
+    "AsyncIndex.list_imports_paginated": _IMPORT,
+    "AsyncIndex.start_import": _IMPORT,
+    "GrpcIndex.cancel_import": _IMPORT,
+    "GrpcIndex.describe_import": _IMPORT,
+    "GrpcIndex.list_imports": _IMPORT,
+    "GrpcIndex.list_imports_paginated": _IMPORT,
+    "GrpcIndex.start_import": _IMPORT,
 }
 
 
@@ -162,7 +178,7 @@ def sends_requests(cls: type, name: str) -> bool:
 
 
 def findings(cls: type) -> Iterator[tuple[str, str]]:
-    """``(member, path:line  problem)`` for each public member that breaks the rule."""
+    """``(Class.member, path:line  problem)`` for each public member that breaks the rule."""
     for name in dir(cls):
         if name.startswith("_"):
             continue
@@ -171,15 +187,15 @@ def findings(cls: type) -> Iterator[tuple[str, str]]:
         if isinstance(member, property):
             problem = None if name in PLAIN_VALUES else property_problem(name, member.fget)
             if problem is not None:
-                yield name, f"{where(member)}  the property {label} {problem}"
+                yield label, f"{where(member)}  the property {label} {problem}"
         elif not isinstance(member, (staticmethod, classmethod)) and not inspect.isfunction(member):
-            yield name, f"{where(cls)}  {label} is neither a method nor a property"
+            yield label, f"{where(cls)}  {label} is neither a method nor a property"
         elif name in LIFECYCLE_METHODS:
             continue
         elif issubclass(cls, Admin):
-            yield name, f"{where(getattr(cls, name))}  {label} is a flat method on Admin"
+            yield label, f"{where(getattr(cls, name))}  {label} is a flat method on Admin"
         elif name not in VECTOR_METHODS and sends_requests(cls, name):
-            yield name, f"{where(getattr(cls, name))}  {label} sends its own request"
+            yield label, f"{where(getattr(cls, name))}  {label} sends its own request"
 
 
 def test_clients_only_hand_out_resources() -> None:
@@ -190,7 +206,7 @@ def test_clients_only_hand_out_resources() -> None:
         dict.fromkeys(violations),
         change="move the operation to a resource class and expose it through a lazy, cached "
         "property, the way pc.backups.create() works",
-        exemption="add the name and a reason to EXEMPT in this file",
+        exemption="add `Class.name` and a reason to EXEMPT in this file",
         stale=stale,
     )
 
@@ -293,12 +309,30 @@ class _BadAdmin(Admin):
     ],
 )
 def test_check_flags_each_way_around_a_resource(name: str, problem: str) -> None:
-    assert problem in dict(findings(_BadPinecone))[name]
+    assert problem in dict(findings(_BadPinecone))[f"_BadPinecone.{name}"]
 
 
 def test_check_flags_a_flat_method_on_admin() -> None:
-    assert [name for name, _ in findings(_BadAdmin)] == ["create_project"]
+    assert [name for name, _ in findings(_BadAdmin)] == ["_BadAdmin.create_project"]
 
 
 def test_check_accepts_a_lazy_resource_and_a_method_that_forwards_to_it() -> None:
     assert list(findings(_GoodPinecone)) == []
+
+
+def test_an_exemption_covers_only_the_class_it_names() -> None:
+    borrowed = type(
+        "Index", (), {"create_index_from_backup": _BadPinecone.__dict__["returns_a_function"]}
+    )
+    (violation,), _ = without_listed(Path(__file__), EXEMPT, findings(borrowed))
+    assert "the property Index.create_index_from_backup imports no resource class" in violation
+
+
+def test_an_exemption_is_stale_once_its_own_class_is_fixed() -> None:
+    fixed = type("Fixed", (), {"start": _GoodPinecone.create_backup})
+    broken = type("Broken", (), {"start": _BadPinecone.sends})
+    exempt = {"Fixed.start": "a reason", "Broken.start": "a reason"}
+    found = [finding for cls in (fixed, broken) for finding in findings(cls)]
+    violations, (stale,) = without_listed(Path(__file__), exempt, found)
+    assert violations == []
+    assert "Fixed.start is exempt but no longer breaks the rule" in stale
