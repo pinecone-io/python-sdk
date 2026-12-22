@@ -1,4 +1,4 @@
-"""Backups namespace: create, list, describe, and delete backups."""
+"""Backups namespace: create, list, describe, restore, and delete backups."""
 
 from __future__ import annotations
 
@@ -482,8 +482,8 @@ class Backups:
             'Ready'
 
         .. versionadded:: 11.2.0
-           Earlier versions restore with ``pc.create_index_from_backup()``, which takes the
-           same arguments and still works.
+           Before 11.2.0, use ``pc.create_index_from_backup()``, which takes the same
+           arguments and still works.
         """
         from pinecone.client.indexes import Indexes
 

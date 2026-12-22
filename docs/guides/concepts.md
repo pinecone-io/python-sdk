@@ -395,7 +395,7 @@ methods. Each is a lazily created property, so nothing is constructed until you 
 |---|---|
 | `pc.indexes` | Create, list, describe, configure, delete indexes |
 | `pc.collections` | Create, list, describe, delete collections |
-| `pc.backups` | Create, list, describe, delete backups |
+| `pc.backups` | Create, list, describe, restore, delete backups |
 | `pc.backup_schedules` | Manage recurring backup schedules |
 | `pc.restore_jobs` | Track restores of a backup into a new index |
 | `pc.inference` | Embed text, rerank results |
