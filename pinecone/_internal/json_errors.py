@@ -19,6 +19,8 @@ JSON_INT_MAX = 2**64 - 1
 ENCODE_WALK_MAX_DEPTH = 256
 """The encoder refuses anything nested past 254 levels, so past this depth no value is at fault."""
 
+TOO_DEEP_REASON = "it nests dicts and lists more than 254 levels deep. Flatten the structure"
+
 _VALUE_REPR_MAX_LEN = 60
 
 _STRING_ENCODED_TYPES = (datetime.datetime, datetime.date, datetime.time, uuid.UUID)
@@ -78,6 +80,15 @@ def wrapped_fields(value: Any, path: str) -> list[tuple[Any, str]] | None:
     return None
 
 
+class _DictKey:
+    """A dict key waiting its turn in the walk, just before the value it names."""
+
+    __slots__ = ("key",)
+
+    def __init__(self, key: Any) -> None:
+        self.key = key
+
+
 def locate_unencodable(body: Any, path_prefix: str = "") -> tuple[str, str] | None:
     """Find the value in *body* that the encoder refused, as ``(path, reason)``.
 
@@ -110,9 +121,12 @@ def locate_unencodable(body: Any, path_prefix: str = "") -> tuple[str, str] | No
             if not _is_valid_utf8(value):
                 return where, f"string {_clip_repr(value)} is not valid UTF-8"
             continue
-        if type(value) in _STRING_ENCODED_TYPES and not (
-            type(value) is datetime.time and value.tzinfo is not None
-        ):
+        if type(value) is datetime.time and value.tzinfo is not None:
+            return where, (
+                "a time with a tzinfo is not JSON-serializable. Remove the tzinfo, or "
+                "convert the time to a str first"
+            )
+        if type(value) in _STRING_ENCODED_TYPES:
             continue
         if isinstance(value, int):
             if not JSON_INT_MIN <= value <= JSON_INT_MAX:
@@ -122,19 +136,22 @@ def locate_unencodable(body: Any, path_prefix: str = "") -> tuple[str, str] | No
                     f"string, or use a value within that range"
                 )
             continue
+        if isinstance(value, _DictKey):
+            key = value.key
+            if not isinstance(key, str):
+                return where, (
+                    f"dict key {_clip_repr(key)} is not a string. JSON object keys must be strings"
+                )
+            if not _is_valid_utf8(key):
+                return where, f"dict key {_clip_repr(key)} is not valid UTF-8"
+            continue
         if isinstance(value, dict):
-            items = list(value.items())
-            for key, _ in items:
-                if not isinstance(key, str):
-                    return where, (
-                        f"dict key {_clip_repr(key)} is not a string. JSON object keys "
-                        f"must be strings"
-                    )
-                if not _is_valid_utf8(key):
-                    return where, f"dict key {_clip_repr(key)} is not valid UTF-8"
-            for key, item in reversed(items):
-                child = f"{path}.{key}" if path else str(key)
-                stack.append((item, child, depth + 1))
+            for key, item in reversed(list(value.items())):
+                if isinstance(key, str):
+                    name = str.__str__(key)
+                    child = f"{path}.{name}" if path else name or '""'
+                    stack.append((item, child, depth + 1))
+                stack.append((_DictKey(key), path, depth))
             continue
         if isinstance(value, list) or type(value) is tuple:
             stack.extend(

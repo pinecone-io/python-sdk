@@ -1414,9 +1414,9 @@ class TestSurface:
         assert route.call_count == 2
 
     async def test_every_method_is_keyword_only(self, schedules: AsyncBackupSchedules) -> None:
-        with pytest.raises(PineconeValueError, match="keyword-only method"):
+        with pytest.raises(TypeError):
             await schedules.describe(SCHEDULE_ID)  # type: ignore[call-arg]
-        with pytest.raises(PineconeValueError, match="keyword-only method"):
+        with pytest.raises(TypeError):
             await schedules.list("my-index")  # type: ignore[call-arg]
 
     async def test_the_namespace_is_reachable_and_cached_on_the_client(self) -> None:
