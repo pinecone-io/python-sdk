@@ -32,7 +32,12 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.architecture._exemptions import Finding, how_to_mark, without_marked
+from tests.unit.architecture._exemptions import (
+    Finding,
+    files_read_for,
+    how_to_mark,
+    without_marked,
+)
 from tests.unit.architecture._rules import RULES, enforce
 
 RULE = RULES["13"]
@@ -129,18 +134,15 @@ def scan_file(rel: str, source: str) -> dict[str, list[Finding]]:
     return {"url-scheme": schemes, "pinecone-host": hosts}
 
 
-def _python_files(root: Path) -> list[Path]:
-    return sorted((root / "pinecone").rglob("*.py"))
-
-
 def check_tree(root: Path) -> tuple[dict[str, list[Finding]], list[str]]:
     """Findings no marker excuses, by rule, and problems with markers."""
     findings: dict[str, list[Finding]] = {rule: [] for rule in _INSTEAD}
     marker_problems: list[str] = []
-    for path in _python_files(root):
-        rel = path.relative_to(root).as_posix()
-        source = path.read_text(encoding="utf-8")
-        for rule, found in scan_file(rel, source).items():
+    for rule in _INSTEAD:
+        for path in files_read_for(rule, root):
+            rel = path.relative_to(root).as_posix()
+            source = path.read_text(encoding="utf-8")
+            found = scan_file(rel, source)[rule]
             remaining, problems = without_marked(rule, rel, source, found)
             findings[rule] += remaining
             marker_problems += problems
@@ -159,9 +161,10 @@ def test_no_hand_built_schemes_or_hard_coded_pinecone_hosts(rule: str) -> None:
     )
 
 
-def test_scan_is_not_vacuous() -> None:
+@pytest.mark.parametrize("rule", _INSTEAD)
+def test_scan_is_not_vacuous(rule: str) -> None:
     """Guard against a scan that walks no files and passes vacuously."""
-    files = _python_files(REPO_ROOT)
+    files = files_read_for(rule)
     assert len(files) > 100
     strings = sum(
         isinstance(node, ast.Constant) and isinstance(node.value, str)
