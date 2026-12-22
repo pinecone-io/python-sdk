@@ -12,7 +12,7 @@ literal in the header of a compound statement, to the end of the header::
 
     client = HTTPClient(config, "2025-10")  # sdk-lint: allow api-version-literal - must differ from current
 
-Exempt without a marker: the constants module, generated code, and
+Exempt without a marker: the constants module, and
 error-detail fixtures, i.e. values keyed by
 ``minimum_api_version`` or ``preview_api_version`` in a dict literal, passed as the ``minimum_api_version``/``preview_api_version`` keyword,
 or compared with an attribute of that name.
@@ -90,13 +90,20 @@ def find_violations(source: str, label: str) -> tuple[list[Finding], list[str]]:
     return without_marked("api-version-literal", label, source, found)
 
 
-def test_api_version_literals_come_from_constants() -> None:
+def check_tree(root: Path) -> tuple[list[Finding], list[str]]:
+    """Each version literal under *root* no marker excuses, and problems with markers."""
     violations: list[Finding] = []
     marker_problems: list[str] = []
-    for path in files_read_for("api-version-literal"):
-        found, problems = find_violations(path.read_text(), str(path.relative_to(REPO_ROOT)))
+    for path in files_read_for("api-version-literal", root):
+        found, problems = find_violations(path.read_text(), path.relative_to(root).as_posix())
         violations += found
         marker_problems += problems
+    return violations, marker_problems
+
+
+def test_api_version_literals_come_from_constants() -> None:
+    violations, marker_problems = check_tree(REPO_ROOT)
+    assert len(files_read_for("api-version-literal")) > 500
     enforce(
         RULE,
         [f"{violation} is a hard-coded API version" for violation in violations],
@@ -167,3 +174,13 @@ def test_check_accepts_a_marker_on_a_compound_header() -> None:
 def test_check_flags_a_marker_that_excuses_nothing() -> None:
     src = "v = 1  # sdk-lint: allow api-version-literal - left over\n"
     assert _check(src) == ["x.py:1  this api-version-literal marker excuses nothing"]
+
+
+def test_check_reads_every_file_but_the_constants_module(tmp_path: Path) -> None:
+    source = 'API_VERSION = "2026-10"\n'
+    for name in ("pinecone/core/openapi/db_data/models.py", "pinecone/_internal/constants.py"):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True)
+        path.write_text(source)
+    violations, _ = check_tree(tmp_path)
+    assert [str(v) for v in violations] == ["pinecone/core/openapi/db_data/models.py:1  '2026-10'"]
