@@ -33,6 +33,8 @@ _ClassT = TypeVar("_ClassT", bound=type)
 
 _MAX_EXAMPLE_PARAMS = 3
 
+DECORATED_MARK = "_keyword_only_methods_applied"
+
 
 def _keyword_only_names(func: Callable[..., Any]) -> list[str]:
     return [
@@ -160,4 +162,5 @@ def keyword_only_methods(cls: _ClassT) -> _ClassT:
             continue
         if _is_keyword_only_method(member):
             setattr(cls, name, _guard(member))
+    setattr(cls, DECORATED_MARK, True)
     return cls
