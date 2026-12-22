@@ -659,7 +659,7 @@ def line_settings(registry: Table, name: str) -> Table:
         "suites": line["suites"],
         "checks": {"rust": [], **line["checks"]},
         "integration": line.get("integration"),
-        "recipe": {"name": line["recipe"], **recipe, "wheels": wheels},
+        "recipe": {"name": line["recipe"], "protoc": None, **recipe, "wheels": wheels},
         "build_constraints": line.get("build_constraints", []),
         "import_check": line["import_check"],
         "forbid": line["forbid"],
