@@ -37,7 +37,12 @@ forbid = ["orjson"]             # never a dependency of the built package; test 
 latest = true
 docs = "prod"                   # prod: sdk.pinecone.io/python/ | none: no docs
 notes_header = ""
-import_check = "import pinecone._grpc"
+# Loading every public name also proves that each package it needs is declared.
+import_check = """
+import pinecone, pinecone._grpc
+assert len(pinecone._LAZY_IMPORTS) > 100
+[getattr(pinecone, name) for name in pinecone._LAZY_IMPORTS]
+"""
 
 [[lines."11.x".suites]]
 name = "unit"
