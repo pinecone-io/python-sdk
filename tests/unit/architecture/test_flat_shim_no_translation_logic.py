@@ -38,17 +38,31 @@ CLASSES = {
     GrpcIndex: "index_client_methods.txt",
 }
 
+_RESTORE = "restore from a backup, not yet on a resource"
 _IMPORT = "bulk import, not yet on a resource"
 _CLIENT = "builds a client, so there is no replacement to call"
 EXEMPT = {
-    "index": _CLIENT,
-    "IndexAsyncio": _CLIENT,
-    "create_index_from_backup": "restore from a backup, not yet on a resource",
-    "cancel_import": _IMPORT,
-    "describe_import": _IMPORT,
-    "list_imports": _IMPORT,
-    "list_imports_paginated": _IMPORT,
-    "start_import": _IMPORT,
+    "Pinecone.index": _CLIENT,
+    "Pinecone.IndexAsyncio": _CLIENT,
+    "Pinecone.create_index_from_backup": _RESTORE,
+    "AsyncPinecone.index": _CLIENT,
+    "AsyncPinecone.IndexAsyncio": _CLIENT,
+    "AsyncPinecone.create_index_from_backup": _RESTORE,
+    "Index.cancel_import": _IMPORT,
+    "Index.describe_import": _IMPORT,
+    "Index.list_imports": _IMPORT,
+    "Index.list_imports_paginated": _IMPORT,
+    "Index.start_import": _IMPORT,
+    "AsyncIndex.cancel_import": _IMPORT,
+    "AsyncIndex.describe_import": _IMPORT,
+    "AsyncIndex.list_imports": _IMPORT,
+    "AsyncIndex.list_imports_paginated": _IMPORT,
+    "AsyncIndex.start_import": _IMPORT,
+    "GrpcIndex.cancel_import": _IMPORT,
+    "GrpcIndex.describe_import": _IMPORT,
+    "GrpcIndex.list_imports": _IMPORT,
+    "GrpcIndex.list_imports_paginated": _IMPORT,
+    "GrpcIndex.start_import": _IMPORT,
 }
 
 LOGIC: dict[type[ast.AST], str] = {
@@ -114,18 +128,18 @@ def logic_in(func: Callable[..., Any]) -> Iterator[tuple[int, str]]:
         yield before[0].lineno, "does more before the call than validate its arguments"
 
 
-def findings(name: str, func: Callable[..., Any]) -> Iterator[tuple[str, str]]:
+def findings(func: Callable[..., Any]) -> Iterator[tuple[str, str]]:
     path, start = where(func).rsplit(":", 1)
     for line, problem in logic_in(func):
-        yield name, f"{path}:{int(start) + line - 1}  {func.__qualname__} {problem}"
+        yield func.__qualname__, f"{path}:{int(start) + line - 1}  {func.__qualname__} {problem}"
 
 
 def test_old_names_only_forward() -> None:
     found = [
         finding
         for cls, file in CLASSES.items()
-        for name, func in forwarding_methods(cls, (HERE / file).read_text("utf-8")).items()
-        for finding in findings(name, func)
+        for func in forwarding_methods(cls, (HERE / file).read_text("utf-8")).values()
+        for finding in findings(func)
     ]
     violations, stale = without_listed(Path(__file__), EXEMPT, found)
     enforce(
@@ -133,7 +147,7 @@ def test_old_names_only_forward() -> None:
         dict.fromkeys(violations),
         change="move the logic into the replacement method or a helper in pinecone/_internal, "
         "and leave one call behind, the way Pinecone.delete_index does",
-        exemption="add the method and a reason to EXEMPT in this file",
+        exemption="add `Class.method` and a reason to EXEMPT in this file",
         stale=stale,
     )
 
@@ -145,6 +159,7 @@ def test_the_names_come_from_the_allowlists() -> None:
     }
     assert {"create_index", "delete_index", "has_index", "Index"} <= names["Pinecone"]
     assert {"describe_namespace", "start_import"} <= names["AsyncIndex"]
+    assert all("search_records" in names[cls] for cls in ("Index", "AsyncIndex", "GrpcIndex"))
     assert not {"query", "query_async", "close"} & names["GrpcIndex"]
     assert "delete_index" in forwarding_methods(Pinecone, "delete_index - an older name\n")
 
@@ -209,6 +224,20 @@ class _Old:
             yield thing.name
 
 
+class _Fixed:
+    things: Any = None
+
+    def create_index_from_backup(self, name: str) -> Any:
+        return self.things.get(name)
+
+
+class _Broken:
+    _http: Any = None
+
+    def create_index_from_backup(self, name: str) -> Any:
+        return self._http.get(name)
+
+
 def _reject(name: str) -> None:
     """Stands in for a validation helper."""
 
@@ -225,7 +254,7 @@ def _reject(name: str) -> None:
     ],
 )
 def test_check_accepts_a_forward(name: str) -> None:
-    assert list(findings(name, getattr(_Old, name))) == []
+    assert list(findings(getattr(_Old, name))) == []
 
 
 @pytest.mark.parametrize(
@@ -243,4 +272,23 @@ def test_check_accepts_a_forward(name: str) -> None:
     ],
 )
 def test_check_flags_logic(name: str, problem: str) -> None:
-    assert any(problem in text for _, text in findings(name, getattr(_Old, name)))
+    assert any(problem in text for _, text in findings(getattr(_Old, name)))
+
+
+def test_an_exemption_covers_only_the_class_it_names() -> None:
+    found = findings(_Broken.create_index_from_backup)
+    (violation,), _ = without_listed(Path(__file__), EXEMPT, found)
+    assert "_Broken.create_index_from_backup sends its own request" in violation
+
+
+def test_an_exemption_is_stale_once_its_own_class_is_fixed() -> None:
+    exempt = {
+        "_Fixed.create_index_from_backup": "a reason",
+        "_Broken.create_index_from_backup": "a reason",
+    }
+    found = [
+        finding for cls in (_Fixed, _Broken) for finding in findings(cls.create_index_from_backup)
+    ]
+    violations, (stale,) = without_listed(Path(__file__), exempt, found)
+    assert violations == []
+    assert "_Fixed.create_index_from_backup is exempt but no longer breaks the rule" in stale
