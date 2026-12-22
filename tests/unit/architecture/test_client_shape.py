@@ -61,7 +61,6 @@ VECTOR_METHODS = frozenset(
 
 EXEMPT = {
     "assistant": "an alias that wraps pc.assistants in a new proxy on each access",
-    "create_index_from_backup": "restore from a backup, not yet on a resource",
 }
 
 

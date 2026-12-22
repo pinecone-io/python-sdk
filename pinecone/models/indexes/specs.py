@@ -176,8 +176,8 @@ class PodSpec(StructDictMixin, Struct, frozen=True, kw_only=True):  # type: igno
             nothing to declare at create time.
         source_collection: Rejected with
             :exc:`~pinecone.errors.exceptions.PineconeTypeError` when set.
-            Use :meth:`Pinecone.create_index_from_backup
-            <pinecone.Pinecone.create_index_from_backup>` to restore a backup
+            Use :meth:`pc.backups.restore()
+            <pinecone.client.backups.Backups.restore>` to restore a backup
             instead.
 
     .. deprecated:: 10.0

@@ -234,9 +234,9 @@ async def test_create_restore_from_backup_example_is_guided_away(indexes: AsyncI
     The 2026-07 backend rejects any source_backup_id/source_collection with
     400 'Creating an index from collection or backup is not yet supported'
     (question #144); the SDK omits the kwargs and points at
-    create_index_from_backup instead.
+    pc.backups.restore instead.
     """
-    with pytest.raises(PineconeTypeError, match="create_index_from_backup"):
+    with pytest.raises(PineconeTypeError, match=r"pc\.backups\.restore"):
         await indexes.create(
             name="xr-restore-test",
             schema=DENSE_SCHEMA,
@@ -481,7 +481,7 @@ async def test_create_legacy_pod_spec_source_collection_is_guided_away(
 
     message = str(exc_info.value)
     assert "source_collection" in message
-    assert "create_index_from_backup" in message
+    assert "pc.backups.restore" in message
 
 
 async def test_create_legacy_pod_spec_metadata_config_is_guided_away(

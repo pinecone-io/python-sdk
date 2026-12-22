@@ -433,7 +433,7 @@ the result.
 |---|---|---|
 | Source index | Pod-based | Serverless or BYOC |
 | Sub-client | `pc.collections` | `pc.backups` |
-| Restorable | No | Yes, with `pc.create_index_from_backup()` |
+| Restorable | No | Yes, with `pc.backups.restore()` |
 
 ```python
 from pinecone import Pinecone

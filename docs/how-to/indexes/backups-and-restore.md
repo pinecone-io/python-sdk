@@ -115,12 +115,13 @@ field, and `None` otherwise.
 
 ## Restore a backup to a new index
 
-{meth}`~pinecone.Pinecone.create_index_from_backup` restores a backup into a new index.
-It is the only way to restore; {meth}`~pinecone.client.indexes.Indexes.create` does not
-accept a backup ID.
+{meth}`pc.backups.restore() <pinecone.client.backups.Backups.restore>` restores a
+backup into a new index. {meth}`~pinecone.client.indexes.Indexes.create` does not accept a
+backup ID. The older name, `pc.create_index_from_backup()`, takes the same arguments and
+still works.
 
 ```python
-index = pc.create_index_from_backup(
+index = pc.backups.restore(
     name="product-search-restored",
     backup_id="bk-abc123",
     deletion_protection="enabled",
@@ -136,7 +137,7 @@ a larger `timeout` to wait longer, or `timeout=-1` to return as soon as the rest
 starts:
 
 ```python
-result = pc.create_index_from_backup(
+result = pc.backups.restore(
     name="product-search-restored",
     backup_id="bk-abc123",
     timeout=-1,
@@ -156,7 +157,7 @@ print(result.restore_job_id)
   server rejects a dedicated configuration too small to hold the backup.
 
 ```python
-index = pc.create_index_from_backup(
+index = pc.backups.restore(
     name="product-search-restored",
     backup_id="bk-abc123",
     read_capacity={
@@ -178,7 +179,7 @@ not yet `"Ready"` fails with {exc}`~pinecone.errors.exceptions.FailedPreconditio
 
 ## Monitor restore jobs
 
-Each call to `create_index_from_backup` starts a restore job. Describe one by ID:
+Each call to `pc.backups.restore()` starts a restore job. Describe one by ID:
 
 ```python
 job = pc.restore_jobs.describe(job_id="rj-abc123")
@@ -225,7 +226,7 @@ The restore-job listing is not exhaustive. Pages can overlap, pagination can end
 jobs remain, and jobs whose target index has been deleted are left out. Key the results
 by `restore_job_id` as above, and never conclude a job does not exist because the
 listing omits it. To track a specific restore, keep the `restore_job_id` that
-`create_index_from_backup(..., timeout=-1)` returns and describe it.
+`pc.backups.restore(..., timeout=-1)` returns and describe it.
 ```
 
 

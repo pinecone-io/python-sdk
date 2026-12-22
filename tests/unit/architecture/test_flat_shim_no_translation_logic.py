@@ -42,7 +42,6 @@ _CLIENT = "builds a client, so there is no replacement to call"
 EXEMPT = {
     "index": _CLIENT,
     "IndexAsyncio": _CLIENT,
-    "create_index_from_backup": "restore from a backup, not yet on a resource",
 }
 
 LOGIC: dict[type[ast.AST], str] = {

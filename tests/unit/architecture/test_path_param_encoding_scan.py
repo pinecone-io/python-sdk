@@ -104,7 +104,6 @@ def scan_package() -> list[str]:
 
 
 CONVERTED_MODULES = (
-    "pinecone/_client.py",
     "pinecone/admin/api_keys.py",
     "pinecone/admin/invites.py",
     "pinecone/admin/organizations.py",
@@ -117,7 +116,6 @@ CONVERTED_MODULES = (
     "pinecone/async_client/backups.py",
     "pinecone/async_client/collections.py",
     "pinecone/async_client/indexes.py",
-    "pinecone/async_client/pinecone.py",
     "pinecone/async_client/restore_jobs.py",
     "pinecone/client/assistants.py",
     "pinecone/client/backup_schedules.py",

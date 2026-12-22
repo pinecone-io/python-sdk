@@ -33,7 +33,7 @@ class AsyncCollections:
     :class:`~pinecone.async_client.backups.AsyncBackups` is the one for serverless and
     BYOC indexes. The difference that decides which you want is restore: a backup can
     be restored into a new index with
-    :meth:`~pinecone.async_client.pinecone.AsyncPinecone.create_index_from_backup`.
+    :meth:`~pinecone.async_client.backups.AsyncBackups.restore`.
     This SDK cannot restore a collection: only a 9.x release (``pinecone<10``)
     creates an index from one.
 
@@ -121,7 +121,7 @@ class AsyncCollections:
            :meth:`AsyncBackups.create() <pinecone.async_client.backups.AsyncBackups.create>` and
            restore it
            with
-           :meth:`~pinecone.async_client.pinecone.AsyncPinecone.create_index_from_backup`.
+           :meth:`~pinecone.async_client.backups.AsyncBackups.restore`.
 
         .. seealso::
            :meth:`AsyncBackups.create() <pinecone.async_client.backups.AsyncBackups.create>`, the

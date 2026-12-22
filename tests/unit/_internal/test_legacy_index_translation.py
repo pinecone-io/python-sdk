@@ -283,7 +283,7 @@ class TestPodSpecFieldsWithNoDestination:
         assert expected in str(exc.value)
 
     def test_source_collection_names_the_supported_restore_path(self) -> None:
-        with pytest.raises(PineconeTypeError, match="create_index_from_backup"):
+        with pytest.raises(PineconeTypeError, match=r"pc\.backups\.restore"):
             spec_to_deployment(
                 PodSpec(environment="us-east-1-aws", source_collection="movie-embeddings")
             )

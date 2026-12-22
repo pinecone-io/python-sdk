@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 class AsyncRestoreJobs:
     """Progress reports for restores of a backup into a new index.
 
-    :meth:`~pinecone.AsyncPinecone.create_index_from_backup` hands back a
+    :meth:`~pinecone.async_client.backups.AsyncBackups.restore` hands back a
     ``restore_job_id`` and leaves the restore running in the background; use
     this namespace to follow it to completion. Reached as
     ``pc.restore_jobs``; not constructed directly.

@@ -7,13 +7,22 @@ query strings from the same code.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
+from typing import TYPE_CHECKING, Any
 
+from pinecone._internal.validation import require_non_empty
 from pinecone.errors.exceptions import (
     ForbiddenError,
     PineconeError,
     PineconeValueError,
 )
+
+if TYPE_CHECKING:
+    from pinecone.models.backups.model import CreateIndexFromBackupRequest
+    from pinecone.models.enums import DeletionProtection
+
+RESTORE_TIMEOUT_SECONDS = 300
+"""How long a restore waits for the new index when the caller gives no timeout."""
 
 INCLUDE_DELETED_IS_INDEX_SCOPED = (
     "include_deleted only applies when listing the backups of one index: "
@@ -101,6 +110,38 @@ def restore_job_list_params(
     how it inherits :data:`LIMIT_AND_PAGINATION_ARE_EXCLUSIVE`.
     """
     return backup_list_params(limit=limit, pagination_token=pagination_token)
+
+
+def restore_request(
+    *,
+    name: str,
+    backup_id: str,
+    deletion_protection: DeletionProtection | str | None,
+    tags: Mapping[str, str] | None,
+    read_capacity: Mapping[str, Any] | None,
+    deployment: Mapping[str, Any] | None,
+) -> CreateIndexFromBackupRequest:
+    """Check a restore's arguments and build its request body.
+
+    Raises:
+        PineconeValueError: If *name* or *backup_id* is empty, or *read_capacity* is an
+            empty dict.
+        PineconeTypeError: If *name* or *backup_id* is not a ``str``.
+    """
+    from pinecone._internal.indexes_helpers import hoist_legacy_manual_shards
+    from pinecone.models.backups.model import CreateIndexFromBackupRequest
+
+    require_non_empty("name", name)
+    require_non_empty("backup_id", backup_id)
+    if read_capacity is not None and not read_capacity:
+        raise PineconeValueError("read_capacity cannot be an empty dict")
+    return CreateIndexFromBackupRequest(
+        name=name,
+        tags=dict(tags) if tags is not None else None,
+        deletion_protection=getattr(deletion_protection, "value", deletion_protection),
+        read_capacity=hoist_legacy_manual_shards(read_capacity, patch=False),
+        deployment=dict(deployment) if deployment is not None else None,
+    )
 
 
 @contextlib.contextmanager

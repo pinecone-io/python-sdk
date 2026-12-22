@@ -53,6 +53,9 @@ SYNC_CALLS: dict[str, Callable[[Pinecone], object]] = {
         name="idx", cloud="aws", region="us-east-1", embed=EMBED, read_capacity=LEGACY, timeout=-1
     ),
     "indexes.configure": lambda pc: pc.indexes.configure("idx", read_capacity=LEGACY),
+    "backups.restore": lambda pc: pc.backups.restore(
+        name="idx", backup_id="bk-1", read_capacity=LEGACY, timeout=-1
+    ),
     "create_index_from_backup": lambda pc: pc.create_index_from_backup(
         name="idx", backup_id="bk-1", read_capacity=LEGACY, timeout=-1
     ),
@@ -73,6 +76,9 @@ ASYNC_CALLS: dict[str, Callable[[AsyncPinecone], Awaitable[object]]] = {
         name="idx", cloud="aws", region="us-east-1", embed=EMBED, read_capacity=LEGACY, timeout=-1
     ),
     "indexes.configure": lambda pc: pc.indexes.configure("idx", read_capacity=LEGACY),
+    "backups.restore": lambda pc: pc.backups.restore(
+        name="idx", backup_id="bk-1", read_capacity=LEGACY, timeout=-1
+    ),
     "create_index_from_backup": lambda pc: pc.create_index_from_backup(
         name="idx", backup_id="bk-1", read_capacity=LEGACY, timeout=-1
     ),
