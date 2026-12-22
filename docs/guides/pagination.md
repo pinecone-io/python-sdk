@@ -335,12 +335,10 @@ rejected without a `filter`.
 
 ## Listings on the index
 
-The data-plane listings on `Index` keep their own shape. The auto-following
-form is a plain generator, not a paginator, so `.pages()`,
-`.to_list()`, and `.pagination_token` are not available on it.
-
-`idx.list()` and `idx.namespaces.list()` yield **one response object per page**,
-not one row at a time, so the loop body iterates the page as well:
+`idx.list()` and `idx.namespaces.list()` each return a plain generator, not a
+paginator, so `.pages()`, `.to_list()`, and `.pagination_token` are not available
+on them. They yield **one response object per page**, not one row at a time, so the
+loop body iterates the page as well:
 
 ```python
 from pinecone import Pinecone
