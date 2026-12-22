@@ -1677,7 +1677,8 @@ def request_oauth_token(
     """Send one OAuth token request and return its successful response.
 
     The request carries no API key, and its connection closes when it returns. It
-    retries like every other request.
+    retries like every other request. An encoding error does not quote *body*, because
+    it holds the client secret.
 
     Raises:
         ApiError: If the token endpoint refuses the request, with the reason it gave.
@@ -1694,7 +1695,7 @@ def request_oauth_token(
         try:
             response = client.post(
                 url,
-                content=_encode_json(body),
+                content=dumps(body),
                 headers={
                     "Content-Type": "application/json",
                     "User-Agent": build_user_agent(__version__, source_tag),
