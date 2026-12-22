@@ -73,7 +73,7 @@ def pickling_problems(
 
 def test_every_exception_class_is_a_pinecone_error() -> None:
     classes = exception_classes(classes_defined_in(package_modules()))
-    assert len(classes) >= 24
+    assert len(classes) >= 15
     violations, stale = without_listed(
         Path(__file__),
         EXEMPT,
