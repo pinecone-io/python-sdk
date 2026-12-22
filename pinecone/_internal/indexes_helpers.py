@@ -322,7 +322,7 @@ def require_semantic_text_keys(index: IndexModel, schema: Any) -> None:
 _TERMINAL_STATES = ("Failed", "Terminating", "Disabled")
 
 
-def validate_wait_timeout(timeout: float | None) -> None:
+def validate_wait_timeout(timeout: float | None, *, none_means: str = "wait indefinitely") -> None:
     """Reject a ``timeout`` that is neither ``None``, ``-1`` nor non-negative.
 
     Raises:
@@ -330,7 +330,7 @@ def validate_wait_timeout(timeout: float | None) -> None:
     """
     if timeout is not None and timeout < 0 and timeout != -1:
         raise PineconeValueError(
-            f"timeout must be None (wait indefinitely), -1 (do not wait), or a "
+            f"timeout must be None ({none_means}), -1 (do not wait), or a "
             f"non-negative number of seconds, got {timeout}. Pass -1 to skip waiting."
         )
 
