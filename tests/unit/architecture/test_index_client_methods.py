@@ -18,27 +18,13 @@ import pytest
 
 from pinecone import AsyncIndex, Index
 from pinecone.grpc import GrpcIndex
-from tests.unit.architecture._rules import RULES, enforce, where_member, where_text
+from tests.unit.architecture._exemptions import allowed_on, without_listed
+from tests.unit.architecture._rules import RULES, enforce, where_member
 
 RULE = RULES["1"]
 
 ALLOWLIST = Path(__file__).with_name("index_client_methods.txt")
 CLASSES = (Index, AsyncIndex, GrpcIndex)
-
-
-def _allowed() -> dict[str, set[str]]:
-    allowed: dict[str, set[str]] = {cls.__name__: set() for cls in CLASSES}
-    for raw in ALLOWLIST.read_text().splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        if ":" in line:
-            cls_name, name = (part.strip() for part in line.split(":", 1))
-            allowed[cls_name].add(name)
-        else:
-            for names in allowed.values():
-                names.add(line)
-    return allowed
 
 
 def _public_methods(cls: type) -> set[str]:
@@ -55,27 +41,26 @@ def _public_methods(cls: type) -> set[str]:
 
 @pytest.mark.parametrize("cls", CLASSES, ids=lambda c: c.__name__)
 def test_no_new_top_level_methods(cls: type) -> None:
-    unexpected = sorted(_public_methods(cls) - _allowed()[cls.__name__])
+    unexpected, stale = without_listed(
+        ALLOWLIST,
+        allowed_on(
+            cls.__name__, [c.__name__ for c in CLASSES], ALLOWLIST.read_text(encoding="utf-8")
+        ),
+        [
+            (
+                name,
+                f"{where_member(cls, name)}  {cls.__name__}.{name} is a new top-level method",
+            )
+            for name in sorted(_public_methods(cls))
+        ],
+        owner=cls.__name__,
+    )
     enforce(
         RULE,
-        [
-            f"{where_member(cls, name)}  {cls.__name__}.{name} is a new top-level method"
-            for name in unexpected
-        ],
+        unexpected,
         change="move the operation under a resource property (index.documents, index.namespaces, index.namespace_aliases, or a new one), on every "
         "client in the same change, the way index.documents.upsert() works",
-        exemption="add the name to tests/unit/architecture/index_client_methods.txt; that also needs human "
-        "code-owner approval, and agents must not add names on their own",
-    )
-
-
-@pytest.mark.parametrize("cls", CLASSES, ids=lambda c: c.__name__)
-def test_allowlist_has_no_stale_names(cls: type) -> None:
-    enforce(
-        RULE,
-        stale=[
-            f"{where_text(ALLOWLIST, rf'^({cls.__name__}: )?{name}$')}  lists {name}, which "
-            f"{cls.__name__} no longer has"
-            for name in sorted(_allowed()[cls.__name__] - _public_methods(cls))
-        ],
+        exemption="add the name and a reason to tests/unit/architecture/index_client_methods.txt; that also needs "
+        "human code-owner approval, and agents must not add names on their own",
+        stale=stale,
     )

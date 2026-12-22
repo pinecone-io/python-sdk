@@ -752,22 +752,25 @@ def test_version_constants_extraction() -> None:
         SOME_DATE = "2026-10"
         """
     )
-    assert cov.version_constants(source) == {
-        "CONTROL_PLANE_API_VERSION": "2026-10",  # api-version-literal: ok - parser fixture
-        "ASSISTANT_API_VERSION": "2025-10",  # api-version-literal: ok - parser fixture
-    }
+    assert (
+        cov.version_constants(source)
+        == {
+            "CONTROL_PLANE_API_VERSION": "2026-10",  # sdk-lint: allow api-version-literal - parser fixture
+            "ASSISTANT_API_VERSION": "2025-10",  # sdk-lint: allow api-version-literal - parser fixture
+        }
+    )
 
 
 def test_unexcepted_constants_honors_decision_comments() -> None:
     constants = {
-        "CONTROL_PLANE_API_VERSION": "2026-10",  # api-version-literal: ok - parser fixture
-        "ASSISTANT_API_VERSION": "2025-10",  # api-version-literal: ok - parser fixture
-        "ADMIN_API_VERSION": "2025-10",  # api-version-literal: ok - parser fixture
+        "CONTROL_PLANE_API_VERSION": "2026-10",  # sdk-lint: allow api-version-literal - parser fixture
+        "ASSISTANT_API_VERSION": "2025-10",  # sdk-lint: allow api-version-literal - parser fixture
+        "ADMIN_API_VERSION": "2025-10",  # sdk-lint: allow api-version-literal - parser fixture
     }
     decisions = ["DECISION: ASSISTANT_API_VERSION stays at 2025-10 until assistants GA"]
     assert cov.unexcepted_constants(constants, decisions) == {
         "ADMIN_API_VERSION": "2025-10"
-    }  # api-version-literal: ok - parser fixture
+    }  # sdk-lint: allow api-version-literal - parser fixture
 
 
 def test_real_constants_file_parses() -> None:
@@ -1121,7 +1124,7 @@ def test_an_annotated_operation_still_has_to_assert_the_version_header() -> None
     with pytest.raises(ConformanceError, match="x-pinecone-api-version"):
         recorder.assert_api_version(
             _request("GET", "/bulk/imports", version="2025-10")
-        )  # api-version-literal: ok - stale on purpose
+        )  # sdk-lint: allow api-version-literal - stale on purpose
 
     recorder.assert_request(_request("GET", "/bulk/imports"))
     with pytest.raises(ConformanceError, match=f"{VACUOUS_OP}: api_version"):
@@ -1252,7 +1255,7 @@ def test_an_in_tree_decision_excepts_the_constant_it_names() -> None:
     assert cov.unexcepted_constants(constants, cov.in_tree_decisions(source)) == {}
     assert cov.unexcepted_constants(constants, []) == {
         "ASSISTANT_API_VERSION": "2026-07"
-    }  # api-version-literal: ok - parser fixture
+    }  # sdk-lint: allow api-version-literal - parser fixture
 
 
 def test_every_real_version_constant_is_at_the_release_version() -> None:
@@ -1490,7 +1493,7 @@ def test_recorder_rejects_wrong_or_missing_version() -> None:
     with pytest.raises(ConformanceError, match="expected '2026-10'"):
         recorder.assert_api_version(
             _request("GET", "/indexes", version="2025-10")
-        )  # api-version-literal: ok - stale on purpose
+        )  # sdk-lint: allow api-version-literal - stale on purpose
     with pytest.raises(ConformanceError, match="is None"):
         recorder.assert_api_version(_request("GET", "/indexes", version=None))
 

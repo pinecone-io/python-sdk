@@ -28,15 +28,18 @@ The scan is over the AST (see ``_import_scan.py``), never the file text.
 from __future__ import annotations
 
 import ast
-import io
-import re
-import tokenize
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
+from tests.unit.architecture._exemptions import (
+    Finding,
+    files_read_for,
+    how_to_mark,
+    without_marked,
+)
 from tests.unit.architecture._import_scan import ImportKind, iter_import_sites
 from tests.unit.architecture._rules import RULES, Rule, enforce
 
@@ -44,8 +47,6 @@ RULE = RULES["4"]
 LAZY_RULE = RULES["2"]
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-
-_MARKER = re.compile(r"#\s*sdk-lint:\s*allow\s+import-layer\b\s*(?:-\s*(?P<reason>.*))?$")
 
 CLIENTS = (
     "pinecone._client",
@@ -139,53 +140,25 @@ def _module_name(path: Path, root: Path) -> tuple[str, bool]:
     return ".".join(parts[:-1] if is_package else parts), is_package
 
 
-def _python_files(root: Path) -> list[Path]:
-    return sorted((root / "pinecone").rglob("*.py"))
-
-
-def _markers(source: str) -> dict[int, str]:
-    """Line number to reason (possibly empty) for each ``import-layer`` marker."""
-    found: dict[int, str] = {}
-    for token in tokenize.generate_tokens(io.StringIO(source).readline):
-        if token.type == tokenize.COMMENT:
-            match = _MARKER.search(token.string)
-            if match:
-                found[token.start[0]] = (match.group("reason") or "").strip()
-    return found
-
-
 def check_layers(root: Path) -> tuple[list[Violation], list[str]]:
     """Contract violations under ``root/pinecone``, and problems with markers."""
     violations: list[Violation] = []
     marker_problems: list[str] = []
-    files = _python_files(root)
+    files = files_read_for("import-layer", root)
     known = frozenset(_module_name(path, root)[0] for path in files)
     for path in files:
         rel = str(path.relative_to(root))
         source = path.read_text(encoding="utf-8")
         module, is_package = _module_name(path, root)
-        tree = ast.parse(source, filename=rel)
-        markers = _markers(source)
-        excused: set[int] = set()
-        seen: set[tuple[int, str]] = set()
-        for site in iter_import_sites(tree, module, is_package, known):
+        broken: dict[Finding, Violation] = {}
+        for site in iter_import_sites(ast.parse(source, filename=rel), module, is_package, known):
             for contract in CONTRACTS:
-                if not contract.breaks(module, site.target, site.kind):
-                    continue
-                if site.lineno in markers:
-                    excused.add(site.lineno)
-                    continue
-                if (site.lineno, contract.key) not in seen:
-                    seen.add((site.lineno, contract.key))
-                    violations.append(Violation(rel, site.lineno, contract, site.target))
-        for lineno, reason in markers.items():
-            if not reason:
-                marker_problems.append(
-                    f"{rel}:{lineno}  the import-layer marker needs a reason: "
-                    "`# sdk-lint: allow import-layer - <why this import must cross the layer>`"
-                )
-            elif lineno not in excused:
-                marker_problems.append(f"{rel}:{lineno}  this import-layer marker excuses nothing")
+                if contract.breaks(module, site.target, site.kind):
+                    violation = Violation(rel, site.lineno, contract, site.target)
+                    broken.setdefault(Finding(rel, site.lineno, contract.key), violation)
+        remaining, problems = without_marked("import-layer", rel, source, broken)
+        violations += [broken[finding] for finding in remaining]
+        marker_problems += problems
     return violations, marker_problems
 
 
@@ -197,14 +170,14 @@ def test_import_layer_contracts_hold(rule: Rule) -> None:
         rule,
         [str(v) for v in broken],
         change="; ".join(dict.fromkeys(v.contract.instead for v in broken)),
-        exemption="append `# sdk-lint: allow import-layer - <reason>` to the import line",
+        exemption=how_to_mark("import-layer"),
         stale=marker_problems if rule is RULE else (),
     )
 
 
 def test_scan_is_not_vacuous() -> None:
     """Guard against a scan that walks no files and passes vacuously."""
-    files = _python_files(REPO_ROOT)
+    files = files_read_for("import-layer")
     assert len(files) > 100
     sites = sum(
         len(
@@ -327,7 +300,7 @@ def test_marker_without_a_reason_fails(tmp_path: Path) -> None:
     )
     violations, problems = check_layers(tmp_path)
     assert violations == []
-    assert len(problems) == 1 and "needs a reason" in problems[0]
+    assert len(problems) == 1 and "has no reason" in problems[0]
 
 
 def test_marker_that_excuses_nothing_fails(tmp_path: Path) -> None:

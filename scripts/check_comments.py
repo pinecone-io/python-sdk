@@ -7,9 +7,8 @@ allows a comment only when a tool reads it:
 - ``# noqa``, ``# noqa: E501``, ``# type: ignore``, ``# type: ignore[code]``,
   ``# pragma: no cover``, ``# fmt: off`` and ``# isort: skip``. Several can share
   one comment (``# type: ignore[x]  # noqa: F401``), with no other text.
-- The repository's own lint markers, which take a reason after the marker:
-  ``# api-version-literal: ok - <reason>``, ``# raise-builtin: <reason>``,
-  ``# sdk-lint: allow <rule>`` and ``# docs-lint: allow <rule>``.
+- The repository's own lint markers: ``# sdk-lint: allow <rule> - <reason>`` for a
+  design rule and ``# docs-lint: allow <rule>`` for a prose rule.
 - A shebang on line 1, and a PEP 263 encoding cookie where Python reads one: on a
   line of its own, either line 1 or line 2 below a blank or comment-only line.
 
@@ -84,9 +83,7 @@ _CHAINABLE_DIRECTIVE = re.compile(
     """,
     re.VERBOSE,
 )
-_MARKER_WITH_REASON = re.compile(
-    r"\#\s*(?:api-version-literal:\s*ok\b|raise-builtin:|sdk-lint:\s*allow\s|docs-lint:\s*allow\s)"
-)
+_LINT_MARKER = re.compile(r"\#\s*(?:sdk-lint|docs-lint):\s*allow\s")
 _ENCODING_COOKIE = re.compile(rb"[ \t\f]*#.*?coding[:=][ \t]*[-\w.]+")
 _BLANK_OR_COMMENT_LINE = re.compile(rb"[ \t\f]*(?:#|$)")
 
@@ -109,7 +106,7 @@ def is_allowed(comment: str, line: int, col: int) -> bool:
         return True
     pos = 0
     while pos < len(comment):
-        if _MARKER_WITH_REASON.match(comment, pos):
+        if _LINT_MARKER.match(comment, pos):
             return True
         directive = _CHAINABLE_DIRECTIVE.match(comment, pos)
         if directive is None:
