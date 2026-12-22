@@ -94,7 +94,7 @@ RULES: dict[str, Rule] = {
             "10",
             "list() on a new resource returns a paginator over every item",
             "return Paginator[Item] or AsyncPaginator[Item] from list(), and give the "
-            "method that returns one page a name of its own, the way Documents does",
+            "method that returns one page a name of its own, the way Assistants does",
         ),
         Rule(
             "11",
@@ -106,8 +106,9 @@ RULES: dict[str, Rule] = {
         Rule(
             "12",
             "responses are msgspec structs that share to_dict()",
-            "define the response as a msgspec.Struct with StructDictMixin and "
-            "kw_only=True, the way ContextOptions in pinecone/models/assistant/options.py does",
+            "define the response as a msgspec.Struct with kw_only=True and StructDictMixin (or "
+            "DictLikeStruct, if a field is named keys, values or items), the way "
+            "ListAssistantsResponse in pinecone/models/assistant/list.py does",
         ),
         Rule(
             "13",
@@ -119,9 +120,10 @@ RULES: dict[str, Rule] = {
         Rule(
             "14",
             "waiting uses the shared helper",
-            "compute each sleep with poll_sleep_seconds and check the limit with "
-            "validate_wait_timeout, both in pinecone/_internal/indexes_helpers.py, the way "
-            "Indexes.delete does",
+            "wait for an index to be ready with poll_index_until_ready or "
+            "async_poll_index_until_ready, and in any other wait compute each sleep with "
+            "poll_sleep_seconds and check the limit with validate_wait_timeout, all in "
+            "pinecone/_internal/indexes_helpers.py, the way Indexes.delete does",
         ),
         Rule(
             "15",
