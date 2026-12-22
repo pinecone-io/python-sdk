@@ -23,6 +23,7 @@ import pytest
 
 from tests.unit.architecture._exemptions import (
     Finding,
+    files_read_for,
     how_to_mark,
     without_listed,
     without_marked,
@@ -149,7 +150,7 @@ def unexcused(path: str, source: str) -> tuple[list[tuple[str, str]], list[str]]
 
 
 def test_request_values_are_not_checked_against_a_fixed_list() -> None:
-    files = sorted((REPO_ROOT / "pinecone").rglob("*.py"))
+    files = files_read_for("value-list")
     assert len(files) > 100
     found: list[tuple[str, str]] = []
     marker_problems: list[str] = []
