@@ -10,7 +10,7 @@ import pytest
 import respx
 
 from pinecone import AsyncPinecone, Pinecone
-from pinecone.errors.exceptions import PineconeError, PineconeValueError
+from pinecone.errors.exceptions import ApiError, PineconeValueError
 
 HOST = "https://api.test.pinecone.io"
 SCHEMA = {"fields": {"v": {"type": "dense_vector", "dimension": 3, "metric": "cosine"}}}
@@ -55,20 +55,20 @@ def send(request: pytest.FixtureRequest) -> Any:
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
 @pytest.mark.parametrize("operation", CALLS)
-@respx.mock
 async def test_a_non_finite_float_is_refused_and_nothing_is_sent(
     send: Any, operation: str, value: float
 ) -> None:
-    route = respx.route().mock(return_value=httpx.Response(400, json={}))
-    with pytest.raises(PineconeValueError, match=r"^at read_capacity\.dedicated\.shards: "):
-        await send(CALLS[operation], _read_capacity(value))
-    assert not route.called
+    with respx.mock(assert_all_called=False) as router:
+        router.route().mock(return_value=httpx.Response(400, json={}))
+        with pytest.raises(PineconeValueError, match=r"^at read_capacity\.dedicated\.shards: "):
+            await send(CALLS[operation], _read_capacity(value))
+    assert not router.calls
 
 
 @pytest.mark.parametrize("operation", CALLS)
-@respx.mock
 async def test_a_valid_body_is_sent_byte_for_byte(send: Any, operation: str) -> None:
-    route = respx.route().mock(return_value=httpx.Response(400, json={}))
-    with pytest.raises(PineconeError):
-        await send(CALLS[operation], _read_capacity(2))
-    assert route.calls.last.request.content == BODIES[operation]
+    with respx.mock() as router:
+        router.route().mock(return_value=httpx.Response(400, json={}))
+        with pytest.raises(ApiError):
+            await send(CALLS[operation], _read_capacity(2))
+        assert router.calls.last.request.content == BODIES[operation]
