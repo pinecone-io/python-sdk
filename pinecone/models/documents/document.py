@@ -68,7 +68,9 @@ def _to_json(data: dict[str, Any]) -> str:
     try:
         return dumps(data).decode()
     except TypeError as exc:
-        path, reason = locate_unencodable(data) or (None, str(exc))
+        too_deep = str(exc) == "Recursion limit reached"
+        located = None if too_deep else locate_unencodable(data)
+        path, reason = located or (None, str(exc))
         raise PineconeTypeError(f"Cannot be written as JSON: {reason}", path) from exc
 
 

@@ -22,6 +22,7 @@ ambiguous, which is a limitation of the notation, not of the encoder.
 from __future__ import annotations
 
 import json
+from datetime import time, timezone
 from enum import Enum
 from typing import Any
 
@@ -180,8 +181,8 @@ class _EnumKey(str, Enum):
 
 
 @pytest.mark.parametrize("key", [_Key("a"), _EnumKey.A])
-def test_the_path_is_a_plain_string_for_a_key_that_subclasses_str(key: str) -> None:
-    for body, path in (({key: object()}, str(key)), ({"x": {key: object()}}, f"x.{key}")):
+def test_the_path_names_a_key_as_the_encoder_writes_it(key: str) -> None:
+    for body, path in (({key: object()}, "a"), ({"x": {key: object()}}, "x.a")):
         with pytest.raises(PineconeTypeError) as excinfo:
             _encode_json(body)
         assert excinfo.value.path == path
@@ -199,6 +200,9 @@ def test_the_path_is_a_plain_string_for_a_key_that_subclasses_str(key: str) -> N
         ({"a": {"b": 1, 5: 1}, "c": object()}, "a", _KEY_NOT_A_STRING, "Dict key"),
         ([{"a": 1}, {5: object()}], "[1]", _KEY_NOT_A_STRING, "Dict key"),
         ({"a": 1, 10**5000: object()}, "<body>", "is not a string", "Dict key"),
+        ({"": object()}, '""', _NOT_JSON, "object"),
+        ({"": {"b": object()}}, '"".b', _NOT_JSON, "object"),
+        ({"t": time(1, tzinfo=timezone.utc)}, "t", "Remove the tzinfo", "tzinfo"),
     ],
 )
 def test_the_error_names_the_item_the_encoder_stopped_at(

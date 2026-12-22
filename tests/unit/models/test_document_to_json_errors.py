@@ -33,8 +33,7 @@ class _Level(int, Enum):
         return member
 
 
-def _nested(depth: int) -> Any:
-    value: Any = 1
+def _nested(depth: int, value: Any = 1) -> Any:
     for _ in range(depth):
         value = [value]
     return value
@@ -50,8 +49,9 @@ def _nested(depth: int) -> Any:
         ({"x": {1: "a"}}, "x"),
         ({"x": "\ud800"}, "x"),
         ({"x": _nested(300)}, None),
+        ({"x": _nested(255, object())}, None),
     ],
-    ids=["object", "nested-set", "integer", "key", "surrogate", "depth"],
+    ids=["object", "nested-set", "integer", "key", "surrogate", "depth", "depth-hides-value"],
 )
 def test_a_value_json_cannot_hold_names_its_field(
     cls: type, fields: dict[str, Any], path: str | None
