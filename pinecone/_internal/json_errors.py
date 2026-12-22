@@ -101,7 +101,10 @@ def locate_unencodable(body: Any, path_prefix: str = "") -> tuple[str, str] | No
         if depth > ENCODE_WALK_MAX_DEPTH:
             return None
         where = path or "<body>"
-        if value is None or isinstance(value, (bool, float)):
+        if value is None or type(value) in (bool, float):
+            continue
+        if isinstance(value, Enum):
+            stack.append((value.value, path, depth + 1))
             continue
         if isinstance(value, str):
             if not _is_valid_utf8(value):
@@ -133,7 +136,7 @@ def locate_unencodable(body: Any, path_prefix: str = "") -> tuple[str, str] | No
                 child = f"{path}.{key}" if path else str(key)
                 stack.append((item, child, depth + 1))
             continue
-        if isinstance(value, (list, tuple)):
+        if isinstance(value, list) or type(value) is tuple:
             stack.extend(
                 (value[index], f"{path}[{index}]", depth + 1)
                 for index in reversed(range(len(value)))
