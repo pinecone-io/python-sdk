@@ -5,15 +5,12 @@
 two transports should differ only in ``await``. These tests hold them to that on
 the axes a transport port can quietly break: identical request snapshots on the
 wire (method, path — including the percent-encoded namespace segment — query,
-body, and the 2026-07 version header), identical signatures, and byte-identical
+body, and the 2026-07 version header), and byte-identical
 exception types and messages for the full client-side rejection matrix.
 
-Follows the pattern of ``tests/unit/test_async_documents_parity.py``.
+``tests/unit/architecture/test_client_parity.py`` compares the signatures.
 
-One divergence is asserted rather than papered over: ``list_namespaces`` returns
-``Iterator[ListNamespacesResponse]`` in sync and ``AsyncIterator[...]`` in async,
-which is the whole point of the async lane, so its return annotation is compared
-modulo that one word.
+Follows the pattern of ``tests/unit/test_async_documents_parity.py``.
 """
 
 from __future__ import annotations
@@ -204,42 +201,6 @@ async def test_encoded_namespace_segment_parity(sync_index: Index, async_index: 
 
     paths = [call.request.url.raw_path.decode() for call in respx.calls]
     assert paths == [f"/namespaces/{ENCODED_NS}"] * 4
-
-
-@pytest.mark.parametrize("method_name", _METHODS)
-def test_parameter_parity(method_name: str) -> None:
-    sync_params = dict(inspect.signature(getattr(Index, method_name)).parameters)
-    async_params = dict(inspect.signature(getattr(AsyncIndex, method_name)).parameters)
-
-    assert set(sync_params) == set(async_params), (
-        f"{method_name}: parameter names differ — "
-        f"sync-only={set(sync_params) - set(async_params)}, "
-        f"async-only={set(async_params) - set(sync_params)}"
-    )
-
-    for name, sync_param in sync_params.items():
-        async_param = async_params[name]
-        assert sync_param.kind == async_param.kind, (
-            f"{method_name}.{name}: kind differs (sync={sync_param.kind}, async={async_param.kind})"
-        )
-        assert sync_param.default == async_param.default, (
-            f"{method_name}.{name}: default differs "
-            f"(sync={sync_param.default!r}, async={async_param.default!r})"
-        )
-        assert str(sync_param.annotation) == str(async_param.annotation), (
-            f"{method_name}.{name}: annotation differs "
-            f"(sync={sync_param.annotation}, async={async_param.annotation})"
-        )
-
-
-@pytest.mark.parametrize("method_name", _METHODS)
-def test_return_annotation_parity_modulo_async_iterator(method_name: str) -> None:
-    sync_return = str(inspect.signature(getattr(Index, method_name)).return_annotation)
-    async_return = str(inspect.signature(getattr(AsyncIndex, method_name)).return_annotation)
-
-    assert async_return.replace("AsyncIterator", "Iterator") == sync_return, (
-        f"{method_name}: return annotation differs (sync={sync_return}, async={async_return})"
-    )
 
 
 @pytest.mark.parametrize("method_name", _METHODS)

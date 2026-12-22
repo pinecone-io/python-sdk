@@ -6,14 +6,15 @@ callables, build their query strings and bodies through the same
 decode through the same ``BackupSchedulesAdapter``, so the two transports
 should differ only in ``await``. These tests hold them to that on the axes a
 transport port can quietly break: identical request snapshots on the wire
-(method, path, query, body, and the version header), identical signatures, and
+(method, path, query, body, and the version header), and
 byte-identical exception types and messages for the client-side rejection
 matrix — including the 403 plan-hint annotation, which is the one place the SDK
 rewrites a server message.
 
+``tests/unit/architecture/test_client_parity.py`` compares the signatures.
+
 Follows the pattern of ``tests/unit/test_async_backups_parity.py`` (#240) and
-``tests/unit/test_async_assistant_files_parity.py`` (#268), which is also where
-the ``AsyncPaginator`` annotation normalisation comes from.
+``tests/unit/test_async_assistant_files_parity.py`` (#268).
 
 Three divergences are asserted rather than papered over:
 
@@ -23,8 +24,7 @@ Three divergences are asserted rather than papered over:
   ``Returns``, ``Raises``, ``Note``) and the ``.. important:: / .. warning:: /
   .. note::`` directives rather than the whole string.
 * ``iter_schedules`` and ``iter_history`` return ``Paginator`` on the sync lane
-  and ``AsyncPaginator`` on the async one, in both the annotation and the
-  ``Returns`` prose. Normalised, not exempted.
+  and ``AsyncPaginator`` on the async one, in the ``Returns`` prose. Normalised, not exempted.
 * Those two are the only methods that are *not* coroutine functions on the
   async lane: they return the paginator without a round trip, so awaiting them
   would be awaiting the wrong thing. Pinned explicitly below.
@@ -493,42 +493,6 @@ async def test_the_paginators_annotate_the_403_identically(
 
 
 @pytest.mark.parametrize("method_name", _METHODS)
-def test_parameter_parity(method_name: str) -> None:
-    sync_params = dict(inspect.signature(getattr(BackupSchedules, method_name)).parameters)
-    async_params = dict(inspect.signature(getattr(AsyncBackupSchedules, method_name)).parameters)
-
-    assert set(sync_params) == set(async_params), (
-        f"{method_name}: parameter names differ — "
-        f"sync-only={set(sync_params) - set(async_params)}, "
-        f"async-only={set(async_params) - set(sync_params)}"
-    )
-
-    for name, sync_param in sync_params.items():
-        async_param = async_params[name]
-        assert sync_param.kind == async_param.kind, (
-            f"{method_name}.{name}: kind differs (sync={sync_param.kind}, async={async_param.kind})"
-        )
-        assert sync_param.default == async_param.default, (
-            f"{method_name}.{name}: default differs "
-            f"(sync={sync_param.default!r}, async={async_param.default!r})"
-        )
-        assert _comparable(sync_param.annotation) == _comparable(async_param.annotation), (
-            f"{method_name}.{name}: annotation differs "
-            f"(sync={sync_param.annotation}, async={async_param.annotation})"
-        )
-
-
-@pytest.mark.parametrize("method_name", _METHODS)
-def test_return_annotation_parity(method_name: str) -> None:
-    sync_return = inspect.signature(getattr(BackupSchedules, method_name)).return_annotation
-    async_return = inspect.signature(getattr(AsyncBackupSchedules, method_name)).return_annotation
-
-    assert _comparable(sync_return) == _comparable(async_return), (
-        f"{method_name}: return annotation differs (sync={sync_return}, async={async_return})"
-    )
-
-
-@pytest.mark.parametrize("method_name", _METHODS)
 def test_keyword_only_parity(method_name: str) -> None:
     for cls in (BackupSchedules, AsyncBackupSchedules):
         params = inspect.signature(getattr(cls, method_name)).parameters
@@ -543,28 +507,11 @@ def test_keyword_only_parity(method_name: str) -> None:
         )
 
 
-@pytest.mark.parametrize("method_name", _AWAITED_METHODS)
-def test_sync_is_blocking_and_async_is_a_coroutine(method_name: str) -> None:
-    assert inspect.iscoroutinefunction(getattr(AsyncBackupSchedules, method_name))
-    assert not inspect.iscoroutinefunction(getattr(BackupSchedules, method_name))
-
-
 @pytest.mark.parametrize("method_name", _ITERATOR_METHODS)
 def test_the_paginator_factories_are_plain_calls_on_both_lanes(method_name: str) -> None:
     """They hand back a paginator without a round trip, so neither lane awaits."""
     assert not inspect.iscoroutinefunction(getattr(AsyncBackupSchedules, method_name))
     assert not inspect.iscoroutinefunction(getattr(BackupSchedules, method_name))
-
-
-def test_no_public_method_drift() -> None:
-    def public(cls: type) -> set[str]:
-        return {
-            name
-            for name, _ in inspect.getmembers(cls, callable)
-            if not name.startswith("_") or name == "__repr__"
-        }
-
-    assert public(BackupSchedules) == public(AsyncBackupSchedules)
 
 
 @pytest.mark.parametrize("method_name", _METHODS)

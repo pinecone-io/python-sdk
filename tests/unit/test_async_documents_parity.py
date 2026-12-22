@@ -6,19 +6,19 @@ the same ``DocumentsAdapter`` envelopes, so the two transports should differ
 only in ``await``. These tests hold them to that on the axes a transport port
 can quietly break: identical request snapshots on the wire (method, path —
 including the URL-encoded namespace segment — query, body, and the 2026-07
-version header) for identical arguments, identical signatures and return
-annotations, and identical exception types and messages for the full
+version header) for identical arguments, and identical exception types and messages for the full
 client-side rejection matrix, which is where the mutual-exclusion rules live.
+
+``tests/unit/architecture/test_client_parity.py`` compares the signatures.
 
 Follows the pattern of ``tests/unit/test_async_inference_parity.py``.
 
 Two divergences are asserted rather than papered over. ``batch_upsert`` runs on
-a thread pool in sync and an ``asyncio.Semaphore`` in async, so only its
-signature is compared — the per-request body it emits is already covered by
-the single-request ``upsert`` snapshot. And ``list`` returns a ``Paginator``
-in sync and an ``AsyncPaginator`` in async, so its return annotation is
-checked for equality modulo that one type name, and its request snapshot is
-taken after draining the paginator rather than from a bare call.
+a thread pool in sync and an ``asyncio.Semaphore`` in async, so it has no
+snapshot of its own — the per-request body it emits is already covered by the
+single-request ``upsert`` snapshot. And ``list`` returns a ``Paginator`` in sync
+and an ``AsyncPaginator`` in async, so its request snapshot is taken after
+draining the paginator rather than from a bare call.
 """
 
 from __future__ import annotations
@@ -51,7 +51,6 @@ ENCODED_NS = "live%20ns%2Fv1"
 
 _METHODS = ["batch_upsert", "delete", "fetch", "list", "search", "update", "upsert"]
 
-_PAGINATED_METHODS = ["list"]
 
 _CALLS: dict[str, dict[str, Any]] = {
     "upsert": {
@@ -318,54 +317,6 @@ async def test_paginated_request_snapshot_parity(
     assert async_snapshot["api_version"] == DATA_PLANE_API_VERSION
     assert async_snapshot["raw_path"] == f"/namespaces/{ENCODED_NS}/documents/list"
     assert [item.id for item in async_items] == [item.id for item in sync_items]
-
-
-@pytest.mark.parametrize("method_name", _METHODS)
-def test_parameter_parity(method_name: str) -> None:
-    sync_params = dict(inspect.signature(getattr(Documents, method_name)).parameters)
-    async_params = dict(inspect.signature(getattr(AsyncDocuments, method_name)).parameters)
-
-    assert set(sync_params) == set(async_params), (
-        f"{method_name}: parameter names differ — "
-        f"sync-only={set(sync_params) - set(async_params)}, "
-        f"async-only={set(async_params) - set(sync_params)}"
-    )
-
-    for name, sync_param in sync_params.items():
-        async_param = async_params[name]
-        assert sync_param.kind == async_param.kind, (
-            f"{method_name}.{name}: kind differs (sync={sync_param.kind}, async={async_param.kind})"
-        )
-        assert sync_param.default == async_param.default, (
-            f"{method_name}.{name}: default differs "
-            f"(sync={sync_param.default!r}, async={async_param.default!r})"
-        )
-        assert str(sync_param.annotation) == str(async_param.annotation), (
-            f"{method_name}.{name}: annotation differs "
-            f"(sync={sync_param.annotation}, async={async_param.annotation})"
-        )
-
-
-@pytest.mark.parametrize(
-    "method_name", [name for name in _METHODS if name not in _PAGINATED_METHODS]
-)
-def test_return_annotation_parity(method_name: str) -> None:
-    sync_return = inspect.signature(getattr(Documents, method_name)).return_annotation
-    async_return = inspect.signature(getattr(AsyncDocuments, method_name)).return_annotation
-
-    assert str(sync_return) == str(async_return), (
-        f"{method_name}: return annotation differs (sync={sync_return}, async={async_return})"
-    )
-
-
-@pytest.mark.parametrize("method_name", _PAGINATED_METHODS)
-def test_paginated_return_annotation_differs_only_in_the_paginator_type(method_name: str) -> None:
-    sync_return = str(inspect.signature(getattr(Documents, method_name)).return_annotation)
-    async_return = str(inspect.signature(getattr(AsyncDocuments, method_name)).return_annotation)
-
-    assert sync_return.startswith("Paginator[")
-    assert async_return.startswith("AsyncPaginator[")
-    assert sync_return.removeprefix("Paginator[") == async_return.removeprefix("AsyncPaginator[")
 
 
 @pytest.mark.parametrize("method_name", _METHODS)

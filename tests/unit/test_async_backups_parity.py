@@ -5,8 +5,10 @@ their query strings through the same ``pinecone/_internal/backups_helpers.py``,
 and decode through the same ``BackupsAdapter``, so the two transports should
 differ only in ``await``. These tests hold them to that on the axes a transport
 port can quietly break: identical request snapshots on the wire (method, path,
-query, body, and the version header), identical signatures, and byte-identical
-exception types and messages for the client-side rejection matrix.
+query, body, and the version header), and byte-identical exception types and
+messages for the client-side rejection matrix.
+
+``tests/unit/architecture/test_client_parity.py`` compares the signatures.
 
 Follows the pattern of ``tests/unit/test_async_namespace_parity.py`` (#228).
 
@@ -209,42 +211,6 @@ async def test_list_query_string_parity(
 
 
 @pytest.mark.parametrize("method_name", _METHODS)
-def test_parameter_parity(method_name: str) -> None:
-    sync_params = dict(inspect.signature(getattr(Backups, method_name)).parameters)
-    async_params = dict(inspect.signature(getattr(AsyncBackups, method_name)).parameters)
-
-    assert set(sync_params) == set(async_params), (
-        f"{method_name}: parameter names differ — "
-        f"sync-only={set(sync_params) - set(async_params)}, "
-        f"async-only={set(async_params) - set(sync_params)}"
-    )
-
-    for name, sync_param in sync_params.items():
-        async_param = async_params[name]
-        assert sync_param.kind == async_param.kind, (
-            f"{method_name}.{name}: kind differs (sync={sync_param.kind}, async={async_param.kind})"
-        )
-        assert sync_param.default == async_param.default, (
-            f"{method_name}.{name}: default differs "
-            f"(sync={sync_param.default!r}, async={async_param.default!r})"
-        )
-        assert str(sync_param.annotation) == str(async_param.annotation), (
-            f"{method_name}.{name}: annotation differs "
-            f"(sync={sync_param.annotation}, async={async_param.annotation})"
-        )
-
-
-@pytest.mark.parametrize("method_name", _METHODS)
-def test_return_annotation_parity(method_name: str) -> None:
-    sync_return = str(inspect.signature(getattr(Backups, method_name)).return_annotation)
-    async_return = str(inspect.signature(getattr(AsyncBackups, method_name)).return_annotation)
-
-    assert async_return == sync_return, (
-        f"{method_name}: return annotation differs (sync={sync_return}, async={async_return})"
-    )
-
-
-@pytest.mark.parametrize("method_name", _METHODS)
 def test_keyword_only_parity(method_name: str) -> None:
     for cls in (Backups, AsyncBackups):
         params = inspect.signature(getattr(cls, method_name)).parameters
@@ -257,23 +223,6 @@ def test_keyword_only_parity(method_name: str) -> None:
         assert positional == [], (
             f"{cls.__name__}.{method_name} must be keyword-only, found {positional}"
         )
-
-
-@pytest.mark.parametrize("method_name", _METHODS)
-def test_sync_is_blocking_and_async_is_a_coroutine(method_name: str) -> None:
-    assert inspect.iscoroutinefunction(getattr(AsyncBackups, method_name))
-    assert not inspect.iscoroutinefunction(getattr(Backups, method_name))
-
-
-def test_no_public_method_drift() -> None:
-    def public(cls: type) -> set[str]:
-        return {
-            name
-            for name, _ in inspect.getmembers(cls, callable)
-            if not name.startswith("_") or name == "__repr__"
-        }
-
-    assert public(Backups) == public(AsyncBackups)
 
 
 @pytest.mark.parametrize("method_name", _METHODS)
@@ -345,42 +294,3 @@ async def test_validation_error_parity(
 
     assert async_type is sync_type
     assert async_message == sync_message
-
-
-# ---------------------------------------------------------------------------
-# Top-level shim parity (#133, orchestrator-routed from #114): the async
-# Pinecone.create_index_from_backup gained read_capacity and the legacy
-# list_backups shim gained include_deleted — both must match the sync
-# top-level signatures parameter-for-parameter.
-# ---------------------------------------------------------------------------
-
-_SHIM_METHODS = ["create_index_from_backup", "list_backups"]
-
-
-@pytest.mark.parametrize("method_name", _SHIM_METHODS)
-def test_top_level_shim_parameter_parity(method_name: str) -> None:
-    from pinecone import Pinecone
-    from pinecone.async_client.pinecone import AsyncPinecone
-
-    sync_params = dict(inspect.signature(getattr(Pinecone, method_name)).parameters)
-    async_params = dict(inspect.signature(getattr(AsyncPinecone, method_name)).parameters)
-
-    assert set(sync_params) == set(async_params), (
-        f"{method_name}: parameter names differ — "
-        f"sync-only={set(sync_params) - set(async_params)}, "
-        f"async-only={set(async_params) - set(sync_params)}"
-    )
-
-    for name, sync_param in sync_params.items():
-        async_param = async_params[name]
-        assert sync_param.kind == async_param.kind, (
-            f"{method_name}.{name}: kind differs (sync={sync_param.kind}, async={async_param.kind})"
-        )
-        assert sync_param.default == async_param.default, (
-            f"{method_name}.{name}: default differs "
-            f"(sync={sync_param.default!r}, async={async_param.default!r})"
-        )
-        assert str(sync_param.annotation) == str(async_param.annotation), (
-            f"{method_name}.{name}: annotation differs "
-            f"(sync={sync_param.annotation}, async={async_param.annotation})"
-        )

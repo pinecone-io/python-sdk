@@ -1799,7 +1799,7 @@ class GrpcIndex:
     def upsert_from_dataframe(
         self,
         df: pd.DataFrame,
-        namespace: str = "",
+        namespace: str | None = None,
         batch_size: int = 100,
         show_progress: bool = True,
         timeout: float | None = None,
@@ -1824,8 +1824,8 @@ class GrpcIndex:
             df: A ``pandas.DataFrame`` with ``id`` and ``values`` columns and, optionally,
                 ``sparse_values`` and ``metadata`` columns. A missing cell (``None`` or
                 ``NaN``) in an optional column leaves that field off the vector.
-            namespace (str): Target namespace, e.g. ``"articles-en"``. Defaults to the
-                index's default namespace.
+            namespace (str | None): Target namespace, e.g. ``"articles-en"``. ``None``
+                (default) writes to the index's default namespace.
             batch_size (int): Rows per upsert request, e.g. ``50``. Defaults to ``100``.
                 A batch the server rejects as over its request-size cap is halved and
                 resent, so wide vectors or large metadata need no smaller value; a
@@ -3092,6 +3092,10 @@ class GrpcIndex:
     def __exit__(self, *args: Any) -> None:
         """Exit the context manager block, calling :meth:`close`."""
         self.close()
+
+    def __repr__(self) -> str:
+        """Return developer-friendly representation."""
+        return f"GrpcIndex(host='{self._host}')"
 
 
 # Legacy capitalisation alias (BCG-141).

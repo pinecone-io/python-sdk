@@ -2,18 +2,16 @@
 
 Now that ``Assistants`` and ``AsyncAssistants`` speak one
 ``ASSISTANT_API_VERSION`` against the same handlers, the two
-clients differ only in ``await``. These tests hold them to that: identical
-parameter names, kinds, defaults and annotations, identical return
-annotations modulo ``AsyncPaginator``, and identical exception types and
-messages for the failures a caller can trigger.
+clients differ only in ``await``. These tests hold them to identical exception
+types and messages for the failures a caller can trigger.
+
+``tests/unit/architecture/test_client_parity.py`` compares the signatures.
 
 Follows the pattern of ``tests/unit/preview/test_async_parity.py``.
 """
 
 from __future__ import annotations
 
-import inspect
-from typing import Any
 from unittest.mock import patch
 
 import httpx
@@ -28,20 +26,6 @@ from tests.factories import make_assistant_response
 
 BASE_URL = "https://api.test.pinecone.io"
 
-_METHODS = [
-    "create",
-    "delete",
-    "describe",
-    "evaluate_alignment",
-    "list",
-    "list_page",
-    "update",
-]
-
-
-def _comparable(annotation: Any) -> str:
-    return str(annotation).replace("AsyncPaginator[", "Paginator[")
-
 
 @pytest.fixture
 def sync_assistants() -> Assistants:
@@ -51,42 +35,6 @@ def sync_assistants() -> Assistants:
 @pytest.fixture
 def async_assistants() -> AsyncAssistants:
     return AsyncAssistants(config=PineconeConfig(api_key="test-key", host=BASE_URL))
-
-
-@pytest.mark.parametrize("method_name", _METHODS)
-def test_assistants_parameter_parity(method_name: str) -> None:
-    sync_params = dict(inspect.signature(getattr(Assistants, method_name)).parameters)
-    async_params = dict(inspect.signature(getattr(AsyncAssistants, method_name)).parameters)
-
-    assert set(sync_params) == set(async_params), (
-        f"{method_name}: parameter names differ — "
-        f"sync-only={set(sync_params) - set(async_params)}, "
-        f"async-only={set(async_params) - set(sync_params)}"
-    )
-
-    for name, sync_param in sync_params.items():
-        async_param = async_params[name]
-        assert sync_param.kind == async_param.kind, (
-            f"{method_name}.{name}: kind differs (sync={sync_param.kind}, async={async_param.kind})"
-        )
-        assert sync_param.default == async_param.default, (
-            f"{method_name}.{name}: default differs "
-            f"(sync={sync_param.default!r}, async={async_param.default!r})"
-        )
-        assert _comparable(sync_param.annotation) == _comparable(async_param.annotation), (
-            f"{method_name}.{name}: annotation differs "
-            f"(sync={sync_param.annotation}, async={async_param.annotation})"
-        )
-
-
-@pytest.mark.parametrize("method_name", _METHODS)
-def test_assistants_return_annotation_parity(method_name: str) -> None:
-    sync_return = inspect.signature(getattr(Assistants, method_name)).return_annotation
-    async_return = inspect.signature(getattr(AsyncAssistants, method_name)).return_annotation
-
-    assert _comparable(sync_return) == _comparable(async_return), (
-        f"{method_name}: return annotation differs (sync={sync_return}, async={async_return})"
-    )
 
 
 @pytest.mark.parametrize("method_name", ["create", "delete", "describe", "update"])
