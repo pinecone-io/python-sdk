@@ -752,9 +752,8 @@ index.documents.fetch(namespace="products", ids=["sku-1"], timeout=5.0)
 ```
 
 **NaN and infinity.** A NaN or infinite float in a REST request body raises
-`PineconeValueError` naming the field, except in the bodies of `indexes.create`,
-`indexes.configure`, and `create_index_from_backup`, which aren't checked. `10.x`
-sent it as `null`, so the value was not stored.
+`PineconeValueError` naming the field. `10.x` sent it as `null`, so the value was
+not stored.
 
 ```python
 index.documents.upsert(
