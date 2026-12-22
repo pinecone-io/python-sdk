@@ -1,8 +1,8 @@
 """Every data-plane method accepts ``timeout=``, so a caller can bound any request.
 
 The check covers the index clients and the resources their properties return, and expects
-``timeout: float | None = None`` on every public method. A method that sends nothing, such
-as ``close``, is listed in ``EXEMPT``.
+a keyword-only ``timeout: float | None = None`` on every public method. A method that sends
+nothing, such as ``close``, or that keeps its 9.x positional order is listed in ``EXEMPT``.
 """
 
 from __future__ import annotations
@@ -19,7 +19,10 @@ from tests.unit.architecture._subjects import client_classes, family_name, publi
 
 RULE = RULES["8"]
 
-EXEMPT = {"Index.close": "releases the connections and sends no request"}
+EXEMPT = {
+    "Index.close": "releases the connections and sends no request",
+    "Index.upsert_from_dataframe": "keeps its 9.x positional order, which includes timeout",
+}
 
 
 def data_plane_classes() -> list[type]:
@@ -43,6 +46,8 @@ def without_timeout(classes: Iterable[type]) -> Iterator[tuple[str, str]]:
                 problem = "takes no timeout"
             elif parameter.default is not None:
                 problem = "takes a timeout whose default is not None"
+            elif parameter.kind is not inspect.Parameter.KEYWORD_ONLY:
+                problem = "takes a timeout that is not keyword-only"
             else:
                 continue
             yield family_name(function), f"{where(function)}  {cls.__name__}.{name} {problem}"
@@ -57,9 +62,10 @@ def test_every_data_plane_method_accepts_timeout() -> None:
     enforce(
         RULE,
         violations,
-        change="add `timeout: float | None = None` to the method and pass it to the request, "
-        "the way Index.fetch does",
-        exemption="add the method and a reason to EXEMPT in this file, if it sends no request",
+        change="add `timeout: float | None = None` to the method, after the `*` that makes it "
+        "keyword-only, and pass it to the request, the way Index.fetch does",
+        exemption="add the method and a reason to EXEMPT in this file, if it sends no request "
+        "or keeps its 9.x positional order",
         stale=stale,
     )
 
@@ -87,9 +93,12 @@ class _Things:
 
     def fixed(self, *, timeout: float | None = 30.0) -> None: ...
 
+    def positional(self, timeout: float | None = None) -> None: ...
 
-def test_check_flags_a_missing_timeout_and_a_fixed_default() -> None:
+
+def test_check_flags_a_missing_a_fixed_and_a_positional_timeout() -> None:
     assert [text.split("  ")[1] for _, text in without_timeout([_Things])] == [
         "_Things.fixed takes a timeout whose default is not None",
+        "_Things.positional takes a timeout that is not keyword-only",
         "_Things.unbounded takes no timeout",
     ]
