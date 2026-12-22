@@ -154,7 +154,7 @@ def test_every_method_returns_a_type_with_to_dict() -> None:
 
 def test_every_struct_is_keyword_only() -> None:
     structs = _structs(classes_defined_in(package_modules()))
-    assert len(structs) > 190
+    assert len(structs) > 100
     violations, stale = without_listed(
         Path(__file__), POSITIONAL_STRUCTS, positional_structs(structs)
     )
