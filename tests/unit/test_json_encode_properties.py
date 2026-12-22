@@ -22,6 +22,7 @@ ambiguous, which is a limitation of the notation, not of the encoder.
 from __future__ import annotations
 
 import json
+from enum import Enum
 from typing import Any
 
 import pytest
@@ -168,6 +169,23 @@ def test_wide_int_in_a_list_element_names_the_index(value: int, index: int) -> N
 _NOT_JSON = "value of type object is not JSON-serializable"
 _KEY_NOT_A_STRING = "dict key 5 is not a string"
 _KEY_NOT_UTF8 = r"dict key '\ud800' is not valid UTF-8"
+
+
+class _Key(str):
+    pass
+
+
+class _EnumKey(str, Enum):
+    A = "a"
+
+
+@pytest.mark.parametrize("key", [_Key("a"), _EnumKey.A])
+def test_the_path_is_a_plain_string_for_a_key_that_subclasses_str(key: str) -> None:
+    for body, path in (({key: object()}, str(key)), ({"x": {key: object()}}, f"x.{key}")):
+        with pytest.raises(PineconeTypeError) as excinfo:
+            _encode_json(body)
+        assert excinfo.value.path == path
+        assert type(excinfo.value.path) is str
 
 
 @pytest.mark.parametrize(
