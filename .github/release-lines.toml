@@ -1,0 +1,100 @@
+# Release lines that main's release workflow can publish. Read from main only:
+# a line branch never carries a copy. scripts/release/lines.py validates it.
+schema = 1
+
+# ---------------------------------------------------------------- recipes
+[recipes.maturin-abi3]
+# Rust extension, abi3. One wheel per platform serves every Python from the
+# line's floor up, so this matrix lists platforms, not Pythons.
+backend = "maturin"
+protoc = "28.3"
+sdist = true
+wheels = [
+  { target = "x86_64-unknown-linux-gnu",   runner = "ubuntu-latest",    manylinux = "auto" },
+  { target = "aarch64-unknown-linux-gnu",  runner = "ubuntu-24.04-arm", manylinux = "auto" },
+  { target = "x86_64-unknown-linux-musl",  runner = "ubuntu-latest",    manylinux = "musllinux_1_2" },
+  { target = "aarch64-unknown-linux-musl", runner = "ubuntu-24.04-arm", manylinux = "musllinux_1_2" },
+  { target = "x86_64-apple-darwin",        runner = "macos-15", install_check = false },  # cross-built on arm64
+  { target = "aarch64-apple-darwin",       runner = "macos-15" },
+  { target = "x86_64-pc-windows-msvc",     runner = "windows-latest" },
+]
+
+[recipes.pure-python]
+# No compiled code: one py3-none-any wheel from the tree's own build backend.
+backend = "pyproject"
+sdist = true
+wheels = [{ target = "py3-none-any", runner = "ubuntu-latest" }]
+
+# ------------------------------------------------------------------ 11.x
+[lines."11.x"]
+branch = "main"
+status = "current"              # current | maintained | retired
+recipe = "maturin-abi3"
+rust = "1.98.0"
+python = ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+version_files = ["pyproject.toml", "rust/Cargo.toml", "pinecone/__init__.py", "docs/conf.py"]
+forbid = ["orjson"]             # never a dependency of the built package; test environments may use it
+latest = true
+docs = "prod"                   # prod: sdk.pinecone.io/python/ | none: no docs
+notes_header = ""
+import_check = "import pinecone._grpc"
+
+[[lines."11.x".suites]]
+name = "unit"
+setup = "uv sync --locked --group dev"
+run = "uv run --no-sync pytest tests/unit -v"
+
+[lines."11.x".checks]
+setup = "uv sync --locked --group dev"
+run = [
+  "uv run --no-sync ruff check",
+  "uv run --no-sync ruff format --check",
+  "uv run --no-sync mypy --strict pinecone/ tests/",
+]
+rust = [
+  "cargo fmt --all --check",
+  "cargo clippy --all-targets -- -D warnings",
+  "cargo test --no-default-features",
+]
+
+[lines."11.x".integration]      # once per release, against a live test project
+setup = "uv sync --locked --group dev"
+run = "uv run --no-sync pytest tests/integration -n 6 --dist=loadfile -v"
+secrets = ["PINECONE_API_KEY"]
+
+# ------------------------------------------------------------------ 10.x
+[lines."10.x"]
+branch = "release-10.x"
+status = "maintained"
+recipe = "maturin-abi3"
+rust = "1.98.0"
+python = ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+version_files = ["pyproject.toml", "rust/Cargo.toml", "pinecone/__init__.py", "docs/conf.py"]
+forbid = ["orjson"]
+latest = false
+docs = "none"
+notes_header = "Maintenance release of the 10.x line. The current line is 11.x."
+import_check = "import pinecone._grpc"
+
+[[lines."10.x".suites]]
+name = "unit"
+setup = "uv sync --locked --group dev"
+run = "uv run --no-sync pytest tests/unit -v"
+
+[lines."10.x".checks]
+setup = "uv sync --locked --group dev"
+run = [
+  "uv run --no-sync ruff check",
+  "uv run --no-sync ruff format --check",
+  "uv run --no-sync mypy --strict pinecone/ tests/",
+]
+rust = [
+  "cargo fmt --all --check",
+  "cargo clippy --all-targets -- -D warnings",
+  "cargo check --all-targets",
+]
+
+[lines."10.x".integration]
+setup = "uv sync --locked --group dev"
+run = "uv run --no-sync pytest tests/integration -n 6 --dist=loadfile -v"
+secrets = ["PINECONE_API_KEY"]
