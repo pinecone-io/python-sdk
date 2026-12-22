@@ -28,6 +28,7 @@ from pinecone._internal.http_client import (
     _RetryTransport,
 )
 from pinecone._internal.json_codec import dumps
+from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.user_agent import build_user_agent
 from pinecone._internal.validation import RequestTimeout
 from pinecone.errors.exceptions import (
@@ -169,6 +170,7 @@ class _TokenRefreshingHTTPClient(HTTPClient):
         return self._with_refresh(lambda: bound(path, timeout=timeout, **kwargs))
 
 
+@keyword_only_methods
 class Admin:
     """Manage Pinecone organizations, projects, and the credentials that reach them.
 
