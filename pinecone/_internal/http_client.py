@@ -1664,3 +1664,57 @@ class AsyncHTTPClient:
         client, self._client = self._client, None
         if client is not None and self._loop in (None, asyncio.get_running_loop()):
             await client.aclose()
+
+
+def request_oauth_token(
+    url: str,
+    body: dict[str, str],
+    *,
+    api_version: str,
+    proxy_url: str | None,
+    ssl_verify: bool,
+    source_tag: str | None,
+) -> httpx.Response:
+    """Send one OAuth token request and return its successful response.
+
+    The request carries no API key, and its connection closes when it returns. It
+    retries like every other request.
+
+    Raises:
+        ApiError: If the token endpoint refuses the request, with the reason it gave.
+    """
+    transport = _RetryTransport(
+        transport=httpx.HTTPTransport(
+            verify=ssl_verify,
+            http2=False,
+            proxy=proxy_url or None,
+            socket_options=_build_socket_options(),
+        ),
+    )
+    with httpx.Client(transport=transport) as client:
+        try:
+            response = client.post(
+                url,
+                content=_encode_json(body),
+                headers={
+                    "Content-Type": "application/json",
+                    "User-Agent": build_user_agent(__version__, source_tag),
+                    API_VERSION_HEADER: api_version,
+                },
+            )
+        except httpx.TransportError as exc:
+            _raise_transport_error(exc)
+    if not response.is_success:
+        _raise_for_status(response, message=_oauth_error_message(response))
+    return response
+
+
+def _oauth_error_message(response: httpx.Response) -> str | None:
+    try:
+        body = response.json()
+    except Exception:
+        return None
+    if not isinstance(body, dict):
+        return None
+    reasons = (body.get("error_description"), body.get("error"))
+    return next((reason for reason in reasons if isinstance(reason, str) and reason), None)

@@ -178,7 +178,7 @@ def test_the_guide_says_admin_covers_both_of_its_clients_and_that_is_true() -> N
         created.append(transport)
         return transport
 
-    with patch("pinecone.admin.admin.httpx.HTTPTransport", spy):
+    with patch("pinecone._internal.http_client.httpx.HTTPTransport", spy):
         admin = Admin(client_id="i", client_secret="s", ssl_verify=False)
     admin.close()
 

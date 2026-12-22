@@ -34,7 +34,6 @@ ENCODERS = frozenset(
 _OUTPUT = "writes JSON for the caller, not a request"
 EXEMPT = {
     "pinecone/_internal/vector_factory.py: _render_metadata_value": "text of an error message",
-    "pinecone/admin/admin.py: Admin._fetch_token": "a login body that holds only strings",
     "pinecone/models/batch.py: BatchError.to_json": _OUTPUT,
     "pinecone/models/batch.py: BatchResult.to_json": _OUTPUT,
     "pinecone/models/documents/document.py: _to_json": _OUTPUT,

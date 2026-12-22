@@ -381,7 +381,7 @@ class TestAdminProxyAndSsl:
             created.append(transport)
             return transport
 
-        with patch("pinecone.admin.admin.httpx.HTTPTransport", spy):
+        with patch("pinecone._internal.http_client.httpx.HTTPTransport", spy):
             admin = Admin(client_id="test-id", client_secret="test-secret", **kwargs)
         admin.close()
         assert created, "the OAuth token exchange built no transport"
@@ -419,7 +419,7 @@ class TestAdminProxyAndSsl:
             created.append(transport)
             return transport
 
-        with patch("pinecone.admin.admin.httpx.HTTPTransport", spy):
+        with patch("pinecone._internal.http_client.httpx.HTTPTransport", spy):
             admin = Admin(client_id="test-id", client_secret="test-secret", **kwargs)
         admin.close()
         assert created, "the OAuth token exchange built no transport"
@@ -445,7 +445,7 @@ class TestAdminProxyAndSsl:
             captured.append(client_kwargs)
             return real_client(**client_kwargs)
 
-        with patch("pinecone.admin.admin.httpx.Client", spy):
+        with patch("pinecone._internal.http_client.httpx.Client", spy):
             admin = Admin(
                 client_id="test-id",
                 client_secret="test-secret",
