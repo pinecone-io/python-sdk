@@ -11,9 +11,10 @@ not heuristics:
 * C3 ``pinecone._internal`` never imports a client, a resource namespace or
   ``pinecone.admin`` at runtime (``TYPE_CHECKING`` imports are fine).
 * C5 only ``pinecone/grpc/**`` imports the Rust extension ``pinecone._grpc``.
-* C7 client modules import resource modules only lazily, inside a function or
-  under ``TYPE_CHECKING``. This is what makes ``from pinecone import
-  Pinecone`` load a couple of dozen modules instead of a hundred.
+* C7 client modules and package ``__init__`` files import resource modules only
+  lazily, inside a function or under ``TYPE_CHECKING``. This is what makes
+  ``from pinecone import Pinecone`` load a couple of dozen modules instead of a
+  hundred.
 
 An import that must break a contract carries a marker on its own line::
 

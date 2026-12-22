@@ -5,6 +5,9 @@ eagerly; ``test_import_layers.py`` asks which ``pinecone`` modules each file
 imports and when. Both need the same two judgments about a statement: is it
 behind ``if TYPE_CHECKING:``, and does a ``try`` around it absorb
 ``ImportError``. They live here so the two checks cannot disagree.
+
+The lists of client modules and resource packages are here for the same reason:
+the layer, budget and client-shape checks all read them.
 """
 
 from __future__ import annotations
