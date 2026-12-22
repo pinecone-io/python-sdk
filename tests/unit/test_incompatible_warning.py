@@ -128,7 +128,9 @@ def test_the_text_is_fixed_names_the_type_and_says_what_to_do(kind: str) -> None
     assert f"Some {kind} in this project" in message
     assert "not included in list results" in message
     assert ".incompatible" in message
-    assert "Upgrade the Pinecone SDK" in message
+    assert message.endswith(
+        "Upgrade the Pinecone SDK to work with those that name a `minimum_api_version`."
+    )
     assert not any(ch.isdigit() for ch in message.replace(CONTROL_PLANE_API_VERSION, ""))
 
 
