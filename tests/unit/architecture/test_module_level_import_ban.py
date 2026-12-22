@@ -4,7 +4,7 @@
 multiprocessing and the Rust extension ``pinecone._grpc`` under ``pinecone/``.
 The lint job enforces it; this file proves the configuration is live, so
 deleting or misspelling the setting fails a test instead of silently turning
-the rule off. The escape hatch is ruff's own ``# noqa: TID253``.
+the rule off.
 """
 
 from __future__ import annotations

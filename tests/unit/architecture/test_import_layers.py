@@ -42,6 +42,7 @@ import pytest
 
 from tests.unit.architecture._exemptions import (
     Finding,
+    files_read_for,
     how_to_mark,
     without_listed,
     without_marked,
@@ -185,15 +186,11 @@ def _module_name(path: Path, root: Path) -> tuple[str, bool]:
     return ".".join(parts[:-1] if is_package else parts), is_package
 
 
-def _python_files(root: Path) -> list[Path]:
-    return sorted((root / "pinecone").rglob("*.py"))
-
-
 def check_layers(root: Path) -> tuple[list[Violation], list[str]]:
     """Contract violations under ``root/pinecone``, and problems with markers."""
     violations: list[Violation] = []
     marker_problems: list[str] = []
-    files = _python_files(root)
+    files = files_read_for("import-layer", root)
     known = frozenset(_module_name(path, root)[0] for path in files)
     for path in files:
         rel = str(path.relative_to(root))
@@ -228,7 +225,7 @@ def test_import_layer_contracts_hold(rule: Rule) -> None:
 
 def root_imports(root: Path) -> list[tuple[str, str]]:
     """``(module: name, path:line  problem)`` for each name a module takes from the root package."""
-    files = _python_files(root)
+    files = files_read_for("import-layer", root)
     known = frozenset(_module_name(path, root)[0] for path in files) | {"pinecone._grpc"}
     found = []
     for path in files:
@@ -266,7 +263,7 @@ def test_only_the_root_package_imports_from_pinecone_directly() -> None:
 
 def test_scan_is_not_vacuous() -> None:
     """Guard against a scan that walks no files and passes vacuously."""
-    files = _python_files(REPO_ROOT)
+    files = files_read_for("import-layer")
     assert len(files) > 100
     sites = sum(
         len(
