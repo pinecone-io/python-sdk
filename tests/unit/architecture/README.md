@@ -89,7 +89,7 @@ Send an unknown region, mode, type or filter value as the caller wrote it. When 
 - **Why:** A closed list breaks every installed version the day the server adds a value.
 - **Copy this:** `BackupModel.status` in `pinecone/models/backups/model.py` is a plain `str`.
 - **Enforced by:** `test_no_closed_value_lists.py` for requests, `test_open_response_fuzz.py` for responses.
-- **Not covered yet:** The request check misses other ways to close a list, such as `Enum(value)`.
+- **Not covered yet:** The request check misses an `if x in LIST` that returns or has an `else` that raises, `get_args(...)`, `Enum(value)`, dict keys, and a list held in an attribute with a lowercase name.
 
 ### Rule 7: every SDK failure is a PineconeError
 
