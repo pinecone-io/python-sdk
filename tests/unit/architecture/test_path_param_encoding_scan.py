@@ -104,6 +104,7 @@ def scan_package() -> list[str]:
 
 
 CONVERTED_MODULES = (
+    "pinecone/_internal/imports_helpers.py",
     "pinecone/admin/api_keys.py",
     "pinecone/admin/invites.py",
     "pinecone/admin/organizations.py",
