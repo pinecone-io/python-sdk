@@ -43,7 +43,9 @@ def _public_methods(cls: type) -> set[str]:
 def test_no_new_top_level_methods(cls: type) -> None:
     unexpected, stale = without_listed(
         ALLOWLIST,
-        allowed_on(cls.__name__, ALLOWLIST.read_text(encoding="utf-8")),
+        allowed_on(
+            cls.__name__, [c.__name__ for c in CLASSES], ALLOWLIST.read_text(encoding="utf-8")
+        ),
         [
             (
                 name,
