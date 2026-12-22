@@ -180,7 +180,7 @@ class _Old:
         return self.things.list()
 
     def picks(self, name: str) -> Any:
-        return self.things.get(name or "x")
+        return self.things.get(name) if name else self.things.list()
 
     def defaults(self, name: str) -> Any:
         return self.things.get(name or "x")
