@@ -235,6 +235,8 @@ def _line_problems(name: str, line: Table, recipes: Table) -> list[str]:
             problems.append(f'{where}: docs = "prod" is only for the current line')
     if not line["suites"]:
         problems.append(f"{where}: no test suites")
+    if not line["checks"]["run"]:
+        problems.append(f"{where}.checks: no commands to run")
     problems += _duplicate_problems(where, "suite", [suite["name"] for suite in line["suites"]])
     problems += _duplicate_problems(where, "Python", line["python"])
     problems += [
@@ -634,6 +636,27 @@ def required_run_urls(workflows: list[str], sha: str, findings: Findings) -> dic
     return urls
 
 
+def line_settings(registry: Table, name: str) -> Table:
+    """The part of a plan that is the same for every commit of the line."""
+    line = registry["lines"][name]
+    return {
+        "line": name,
+        "branch": line["branch"],
+        "python": line["python"],
+        "rust": line.get("rust"),
+        "suites": line["suites"],
+        "checks": {"rust": [], **line["checks"]},
+        "integration": line.get("integration"),
+        "recipe": {"name": line["recipe"], **registry["recipes"][line["recipe"]]},
+        "build_constraints": line.get("build_constraints", []),
+        "import_check": line["import_check"],
+        "forbid": line["forbid"],
+        "latest": line["latest"],
+        "docs": line["docs"],
+        "notes_header": line["notes_header"],
+    }
+
+
 def make_plan(
     registry_path: Path,
     name: str,
@@ -666,24 +689,11 @@ def make_plan(
     runs = {} if check_only else required_run_urls(required, sha, findings)
 
     return {
-        "line": name,
-        "branch": line["branch"],
+        **line_settings(registry, name),
         "sha": sha,
         "version": version,
         "previous_tag": previous,
-        "python": line["python"],
-        "rust": line.get("rust"),
-        "suites": line["suites"],
-        "checks": {"rust": [], **line["checks"]},
-        "integration": line.get("integration"),
-        "recipe": {"name": line["recipe"], **recipe},
-        "build_constraints": line.get("build_constraints", []),
-        "import_check": line["import_check"],
-        "forbid": line["forbid"],
         "required_runs": runs,
-        "latest": line["latest"],
-        "docs": line["docs"],
-        "notes_header": line["notes_header"],
         "refusals": findings.refusals,
         "warnings": findings.warnings,
     }

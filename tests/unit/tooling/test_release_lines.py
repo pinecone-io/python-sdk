@@ -624,6 +624,8 @@ def _drop(*path: Any) -> Callable[[Registry], None]:
             _set("lines", "8.x", "branch", to="main"),
             "registry: branch 'main' is listed 2 times",
         ),
+        (_set("lines", "10.x", "suites", to=[]), "lines.10.x: no test suites"),
+        (_set("lines", "10.x", "checks", "run", to=[]), "lines.10.x.checks: no commands to run"),
         (_drop("lines", "10.x", "checks", "setup"), "lines.10.x.checks: missing key 'setup'"),
         (
             _drop("lines", "10.x", "integration", "secrets"),
