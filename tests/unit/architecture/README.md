@@ -74,6 +74,7 @@ Sync and async code share only `_internal` and `models`. Only the root package i
 
 - **Why:** It prevents import cycles, and it keeps rule 2 true.
 - **Copy this:** `pinecone/_internal/indexes_helpers.py`, which serves the sync and the async client.
+- **Exceptions:** The `ROOT_IMPORTS` table in the test lists the modules that may import `__version__` from the root package.
 - **Enforced by:** `test_import_layers.py` (contracts C1, C3, C5, C8, C9 and C10).
 
 ### Rule 5: one HTTP client and one JSON encoder send every request
