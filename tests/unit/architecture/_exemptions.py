@@ -138,30 +138,35 @@ def without_marked(
 
 
 def _entry(name: str) -> str:
-    return rf'^\s*(?:\w+: )?"?{re.escape(name)}"?(?::| -|,|$)'
+    return rf'^[ \t]*(?:"{re.escape(name)}"|{re.escape(name)}(?: -|[ \t]*$))'
 
 
 def without_listed(
-    table: Path, exemptions: Mapping[str, str], findings: Iterable[tuple[str, str]]
+    table: Path,
+    exemptions: Mapping[str, str],
+    findings: Iterable[tuple[str, str]],
+    owner: str = "",
 ) -> tuple[list[str], list[str]]:
     """The findings no entry of *exemptions* excuses, and what is wrong with its entries.
 
     Args:
         table: The file that holds the table.
-        exemptions: Exempt name to reason.
+        exemptions: Exempt name to reason. ``owner: name`` is the same as ``name``.
         findings: The name that breaks the rule and its ``path:line  problem`` text. A
             name may break the rule in several places.
+        owner: What the findings are about, such as a class, if the table covers several.
     """
     found = list(findings)
     broken = {name for name, _ in found}
+    names = {entry: entry.removeprefix(f"{owner}:").strip() for entry in exemptions}
+    where = f" on {owner}" if owner else ""
     problems = [
-        f"{where_text(table, _entry(name))}  {name} is exempt but no longer breaks the rule"
-        if name not in broken
-        else f"{where_text(table, _entry(name))}  {name} is exempt without a reason"
-        for name, reason in exemptions.items()
-        if name not in broken or not reason.strip()
+        f"{where_text(table, _entry(entry))}  {entry} is exempt{where} "
+        + ("without a reason" if names[entry] in broken else "but no longer breaks the rule")
+        for entry, reason in exemptions.items()
+        if names[entry] not in broken or not reason.strip()
     ]
-    return [text for name, text in found if name not in exemptions], problems
+    return [text for name, text in found if name not in names.values()], problems
 
 
 def names_listed_in(text: str) -> list[tuple[str, str]]:
@@ -176,17 +181,15 @@ def names_listed_in(text: str) -> list[tuple[str, str]]:
 
 
 def allowed_on(class_name: str, checked: Collection[str], text: str) -> dict[str, str]:
-    """``{name: reason}`` for one class of an allowlist file.
+    """``{entry: reason}`` for one class of an allowlist file, each entry as written.
 
     A bare ``name`` is allowed on every class, ``Class: name`` on that class only.
-    An entry for a class that is not in *checked* is kept whole, so it matches no
+    An entry for a class that is not in *checked* is included, so it matches no
     method and ``without_listed`` reports it as stale.
     """
-    allowed = {}
-    for entry, reason in names_listed_in(text):
-        owner, _, name = entry.rpartition(":")
-        if owner.strip() in ("", class_name):
-            allowed[name.strip()] = reason
-        elif owner.strip() not in checked:
-            allowed[entry] = reason
-    return allowed
+    others = set(checked) - {class_name}
+    return {
+        entry: reason
+        for entry, reason in names_listed_in(text)
+        if entry.rpartition(":")[0] not in others
+    }

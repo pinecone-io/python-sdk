@@ -142,6 +142,7 @@ def test_entry_point_stays_within_its_import_budget(budget: Budget) -> None:
             (module, f"{site}  {budget.statement!r} now loads {module} here")
             for module, site in sorted(reached.items())
         ],
+        owner=repr(budget.statement),
     )
     enforce(
         RULE,

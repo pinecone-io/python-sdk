@@ -174,23 +174,45 @@ def test_an_allowlist_line_is_a_name_and_a_reason() -> None:
     ]
 
 
-@pytest.mark.parametrize("line", ["ping - an older name", "Index: ping - an older name", "ping"])
+@pytest.mark.parametrize("line", ["ping - an older name", "ping"])
 def test_a_stale_allowlist_line_is_located(line: str, tmp_path: Path) -> None:
     allowlist = tmp_path / "names.txt"
-    allowlist.write_text(f"# names\npings - another\n{line}\n")
+    allowlist.write_text(f"# names\npings - another\nping: x - y\nIndex: ping - z\n\n{line}\n")
     _, (problem,) = without_listed(allowlist, {"ping": "an older name"}, [])
-    assert problem.startswith(f"{allowlist.resolve().as_posix()}:3  ping is exempt")
+    assert problem.startswith(f"{allowlist.resolve().as_posix()}:6  ping is exempt")
 
 
 def test_an_allowlist_line_can_name_one_class() -> None:
     text = "query - a\nIndex: ping - b\nGrpcIndex: pong - c\n"
-    assert allowed_on("Index", ["Index", "GrpcIndex"], text) == {"query": "a", "ping": "b"}
+    assert allowed_on("Index", ["Index", "GrpcIndex"], text) == {
+        "query": "a",
+        "Index: ping": "b",
+    }
+
+
+@pytest.mark.parametrize(
+    ("reason", "findings", "problem"),
+    [
+        (" - b", [], "but no longer breaks the rule"),
+        ("", [("ping", "x.py:1  a")], "without a reason"),
+    ],
+)
+def test_a_bad_allowlist_line_is_located_by_its_class(
+    reason: str, findings: list[tuple[str, str]], problem: str, tmp_path: Path
+) -> None:
+    allowlist = tmp_path / "names.txt"
+    allowlist.write_text(f"Index: ping - a\nGrpcIndex: ping{reason}\n")
+    allowed = allowed_on("GrpcIndex", ["Index", "GrpcIndex"], allowlist.read_text())
+    assert without_listed(allowlist, allowed, findings, owner="GrpcIndex") == (
+        [],
+        [f"{allowlist.resolve().as_posix()}:2  GrpcIndex: ping is exempt on GrpcIndex {problem}"],
+    )
 
 
 def test_an_allowlist_line_for_an_unchecked_class_is_stale(tmp_path: Path) -> None:
     allowlist = tmp_path / "names.txt"
     allowlist.write_text("ping - a\nGrpcIndx: ping - b\n")
     allowed = allowed_on("Index", ["Index", "GrpcIndex"], allowlist.read_text())
-    remaining, (problem,) = without_listed(allowlist, allowed, [("ping", "x.py:1  a")])
+    remaining, (problem,) = without_listed(allowlist, allowed, [("ping", "x.py:1  a")], "Index")
     assert remaining == []
     assert problem.startswith(f"{allowlist.resolve().as_posix()}:2  GrpcIndx: ping is exempt")
