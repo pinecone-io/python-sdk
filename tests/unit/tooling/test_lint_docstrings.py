@@ -208,10 +208,9 @@ def test_map_alerts_reports_source_position_and_honors_allow(tmp_path: Path) -> 
     assert lines[alert.line - 1][alert.col - 1 :].startswith("Takes about")
 
 
-def test_generated_code_is_skipped() -> None:
-    files = mod.source_files()
-    assert files
-    assert not any("core/openapi" in str(p) for p in files)
+def test_every_file_in_the_package_is_linted(tmp_path: Path) -> None:
+    shim = _write(tmp_path, "pinecone/core/openapi/models.py", '"""A shim."""\n')
+    assert mod.source_files(tmp_path / "pinecone") == [shim]
 
 
 @needs_vale

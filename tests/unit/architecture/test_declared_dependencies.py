@@ -27,15 +27,17 @@ from __future__ import annotations
 
 import ast
 import re
-import subprocess
 import sys
-import textwrap
 from importlib.metadata import Distribution, distributions, packages_distributions
 from pathlib import Path, PurePosixPath
 
 import pytest
 
-from tests.unit.tooling._import_scan import catches_import_error, is_type_checking_guard
+from tests.unit.architecture._child import findings_from
+from tests.unit.architecture._import_scan import catches_import_error, is_type_checking_guard
+from tests.unit.architecture._rules import RULES, enforce
+
+RULE = RULES["11"]
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PYPROJECT = REPO_ROOT / "pyproject.toml"
@@ -57,7 +59,7 @@ def declared_runtime_dependencies() -> frozenset[str]:
     Read by regex rather than ``tomllib``: the unit suite is a CI gate on
     Python 3.10, which has no ``tomllib``, and the repo declares no TOML
     parser as a runtime dependency. Same approach as
-    ``test_smoke_ci_plugin_deps.py``.
+    ``tests/unit/tooling/test_smoke_ci_plugin_deps.py``.
     """
     text = PYPROJECT.read_text(encoding="utf-8")
     match = re.search(r"^dependencies\s*=\s*\[(.*?)^\]", text, re.MULTILINE | re.DOTALL)
@@ -72,47 +74,52 @@ def declared_runtime_dependencies() -> frozenset[str]:
     return frozenset(names)
 
 
-def eager_import_roots(body: list[ast.stmt]) -> set[str]:
-    """Top-level module names imported unconditionally when *body*'s module loads.
+def eager_imports(body: list[ast.stmt]) -> set[tuple[str, int]]:
+    """Top-level modules imported unconditionally when *body*'s module loads, with the line.
 
     Descends through ``if``/``try``/``with``/loop bodies, which all execute at
     import time, but stops at function and class bodies (deferred to call time),
     at ``if TYPE_CHECKING:`` (never executed) and at a ``try`` whose handler
     absorbs ``ImportError`` (an optional dependency, by construction).
     """
-    roots: set[str] = set()
+    found: set[tuple[str, int]] = set()
     for node in body:
         if isinstance(node, ast.Import):
-            roots.update(alias.name.split(".")[0] for alias in node.names)
+            found.update((alias.name.split(".")[0], node.lineno) for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
             if node.level == 0 and node.module:
-                roots.add(node.module.split(".")[0])
+                found.add((node.module.split(".")[0], node.lineno))
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             continue
         elif isinstance(node, ast.If):
             if not is_type_checking_guard(node.test):
-                roots |= eager_import_roots(node.body)
-            roots |= eager_import_roots(node.orelse)
+                found |= eager_imports(node.body)
+            found |= eager_imports(node.orelse)
         elif isinstance(node, ast.Try):
             if not catches_import_error(node.handlers):
-                roots |= eager_import_roots(node.body)
-            roots |= eager_import_roots(node.orelse)
-            roots |= eager_import_roots(node.finalbody)
+                found |= eager_imports(node.body)
+            found |= eager_imports(node.orelse)
+            found |= eager_imports(node.finalbody)
         elif isinstance(node, (ast.With, ast.AsyncWith, ast.For, ast.AsyncFor, ast.While)):
-            roots |= eager_import_roots(node.body)
-            roots |= eager_import_roots(getattr(node, "orelse", []))
-    return roots
+            found |= eager_imports(node.body)
+            found |= eager_imports(getattr(node, "orelse", []))
+    return found
 
 
-def _scan_package() -> dict[str, set[Path]]:
-    """Map each eagerly-imported third-party root to the files that import it."""
-    by_root: dict[str, set[Path]] = {}
+def eager_import_roots(body: list[ast.stmt]) -> set[str]:
+    """The module names in :func:`eager_imports`."""
+    return {root for root, _ in eager_imports(body)}
+
+
+def _scan_package() -> dict[str, list[str]]:
+    """Map each eagerly-imported third-party root to the ``path:line`` of each import."""
+    by_root: dict[str, list[str]] = {}
     for path in sorted(PACKAGE_DIR.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for root in eager_import_roots(tree.body):
+        for root, line in sorted(eager_imports(tree.body)):
             if root in FIRST_PARTY_ROOTS or root in sys.stdlib_module_names:
                 continue
-            by_root.setdefault(root, set()).add(path.relative_to(REPO_ROOT))
+            by_root.setdefault(root, []).append(f"{path.relative_to(REPO_ROOT).as_posix()}:{line}")
     return by_root
 
 
@@ -221,23 +228,23 @@ def test_distribution_lookup_resolves_the_declared_dependencies() -> None:
 def test_eager_imports_are_declared_dependencies() -> None:
     declared = declared_runtime_dependencies()
     mapping = module_to_distributions()
-    undeclared: dict[str, tuple[set[str], set[Path]]] = {}
-    for root, files in sorted(_scan_package().items()):
+    undeclared: dict[str, tuple[set[str], list[str]]] = {}
+    for root, sites in sorted(_scan_package().items()):
         providers = mapping.get(root, set())
         if not providers & declared:
-            undeclared[root] = (providers, files)
+            undeclared[root] = (providers, sites)
 
-    if undeclared:
-        lines = [
-            f"  {root}: imported by {sorted(str(f) for f in files)[:3]}; "
-            f"provided by {sorted(providers) or 'nothing installed'}"
-            for root, (providers, files) in undeclared.items()
-        ]
-        pytest.fail(
-            "these modules are imported at module scope by pinecone/ but are not in "
-            "[project].dependencies, so they reach users only if some other "
-            "dependency happens to pull them in:\n" + "\n".join(lines)
-        )
+    enforce(
+        RULE,
+        [
+            f"{site}  imports {root} at module scope, but [project].dependencies does "
+            f"not declare it (provided by {sorted(providers) or 'nothing installed'})"
+            for root, (providers, sites) in undeclared.items()
+            for site in sites
+        ],
+        change="import the module inside the function that needs it, the way pinecone/_internal/dataframe.py imports pandas, or declare it in "
+        "[project].dependencies in pyproject.toml if every user needs it",
+    )
 
 
 @pytest.mark.timeout(60)
@@ -254,9 +261,12 @@ def test_public_surface_imports_without_undeclared_typing_extensions() -> None:
     #411. Each lazy attribute is touched, which is what pulls in the modules
     that do the importing.
     """
-    program = textwrap.dedent(
-        """
+    program = """
         import sys
+        from pathlib import Path
+
+        from tests.unit.architecture._child import raised_at
+        from tests.unit.architecture._rules import where_text
 
         class _Refuse:
             def find_spec(self, fullname, path=None, target=None):
@@ -269,33 +279,34 @@ def test_public_surface_imports_without_undeclared_typing_extensions() -> None:
         sys.meta_path.insert(0, _Refuse())
         sys.modules.pop("typing_extensions", None)
 
-        import pinecone
+        def refused_at(exc):
+            if (exc.name or "").split(".")[0] != "typing_extensions":
+                raise exc
+            return raised_at(exc)
 
-        names = sorted(pinecone._LAZY_IMPORTS)
+        try:
+            import pinecone
+        except ModuleNotFoundError as exc:
+            print(f"{refused_at(exc)}  needs typing_extensions, so import pinecone fails")
+            raise SystemExit
+
+        names = sorted(getattr(pinecone, "_LAZY_IMPORTS", ()))
         if len(names) < 100:
-            print(f"FAIL only {len(names)} lazy exports found", flush=True)
-            raise SystemExit(1)
+            at = where_text(Path("pinecone/__init__.py"), "^_LAZY_IMPORTS")
+            print(f"{at}  only {len(names)} names are exported lazily, expected 100 or more")
 
-        broken = []
+        first_broken = {}
         for name in names:
             try:
                 getattr(pinecone, name)
             except ModuleNotFoundError as exc:
-                broken.append(f"{name}: missing {exc.name}")
-        if broken:
-            print("FAIL " + "; ".join(broken[:8]), flush=True)
-            raise SystemExit(1)
-        print(f"OK {len(names)}", flush=True)
-        """
+                first_broken.setdefault(refused_at(exc), name)
+        for site, name in first_broken.items():
+            print(f"{site}  needs typing_extensions at runtime, so pinecone.{name} cannot load")
+    """
+    enforce(
+        RULE,
+        findings_from(program),
+        change="import typing_extensions under `if TYPE_CHECKING:`, the way pinecone/_internal/dataframe.py imports pandas, or declare it in "
+        "[project].dependencies in pyproject.toml",
     )
-    result = subprocess.run(  # noqa: S603 — fixed argv, program is a literal above
-        [sys.executable, "-c", program],
-        capture_output=True,
-        text=True,
-        cwd=REPO_ROOT,
-    )
-    assert result.returncode == 0, (
-        f"the public surface needs typing_extensions at runtime:\n"
-        f"stdout: {result.stdout}\nstderr: {result.stderr[-3000:]}"
-    )
-    assert result.stdout.startswith("OK ")

@@ -1,0 +1,35 @@
+# Public top-level methods allowed on the Pinecone clients.
+# Checked by tests/unit/architecture/test_pinecone_client_methods.py.
+#
+# New operations go under a resource property (pc.indexes, pc.collections,
+# pc.backups, pc.restore_jobs, pc.backup_schedules, pc.inference,
+# pc.assistants), not here. Add a name only when the task explicitly asks for
+# a new top-level method. Adding a name also needs human code-owner approval;
+# agents must not add names on their own.
+#
+# Write each entry as "name - reason".
+# A bare name is allowed on Pinecone, AsyncPinecone and PineconeGRPC.
+# "Class: name" is allowed on that class only.
+IndexAsyncio - older name for AsyncPinecone.index
+close - client lifecycle
+configure_index - older name for pc.indexes.configure
+create_backup - older name for pc.backups.create
+create_collection - older name for pc.collections.create
+create_index - older name for pc.indexes.create
+create_index_for_model - older name for pc.indexes.create_for_model
+create_index_from_backup - restore from a backup, not yet on a resource
+delete_backup - older name for pc.backups.delete
+delete_collection - older name for pc.collections.delete
+delete_index - older name for pc.indexes.delete
+describe_backup - older name for pc.backups.describe
+describe_collection - older name for pc.collections.describe
+describe_index - older name for pc.indexes.describe
+describe_restore_job - older name for pc.restore_jobs.describe
+has_index - older name for pc.indexes.exists
+index - builds an index client
+list_backups - older name for pc.backups.list
+list_collections - older name for pc.collections.list
+list_indexes - older name for pc.indexes.list
+list_restore_jobs - older name for pc.restore_jobs.list
+Pinecone: Index - older name for pc.index
+PineconeGRPC: Index - older name for pc.index

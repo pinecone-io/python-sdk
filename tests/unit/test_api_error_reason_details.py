@@ -325,7 +325,7 @@ INCOMPATIBLE_BODY: dict[str, Any] = {
         "reason": "RESOURCE_INCOMPATIBLE_WITH_API_VERSION",
         "message": "Index 'movie-recommendations' uses features API version 2026-10 can't represent.",
         "details": {
-            "api_version": "2026-10",  # api-version-literal: ok - server error detail fixture
+            "api_version": "2026-10",  # sdk-lint: allow api-version-literal - server error detail fixture
             "minimum_api_version": "2027-04",
             "preview_api_version": "2027-01-alpha",
         },
@@ -533,10 +533,13 @@ class TestTypedDetails:
         exc = _raise(412, INCOMPATIBLE_BODY)
         assert isinstance(exc, FailedPreconditionError)
         assert exc.reason == ErrorReason.RESOURCE_INCOMPATIBLE_WITH_API_VERSION
-        assert exc.typed_details == ErrorDetails(
-            api_version="2026-10",  # api-version-literal: ok - server error detail fixture
-            minimum_api_version="2027-04",
-            preview_api_version="2027-01-alpha",
+        assert (
+            exc.typed_details
+            == ErrorDetails(
+                api_version="2026-10",  # sdk-lint: allow api-version-literal - server error detail fixture
+                minimum_api_version="2027-04",
+                preview_api_version="2027-01-alpha",
+            )
         )
 
     def test_too_many_documents(self) -> None:
@@ -584,14 +587,14 @@ class TestTypedDetails:
     def test_unknown_keys_are_kept_in_details(self) -> None:
         exc = ApiError(
             "m", 412, details={"api_version": "2026-10", "new_key": 3}
-        )  # api-version-literal: ok - server error detail fixture
+        )  # sdk-lint: allow api-version-literal - server error detail fixture
         assert exc.typed_details == ErrorDetails(
             api_version="2026-10"
-        )  # api-version-literal: ok - server error detail fixture
+        )  # sdk-lint: allow api-version-literal - server error detail fixture
         assert exc.details == {
             "api_version": "2026-10",
             "new_key": 3,
-        }  # api-version-literal: ok - server error detail fixture
+        }  # sdk-lint: allow api-version-literal - server error detail fixture
 
     def test_equality_and_repr(self) -> None:
         assert ErrorDetails(field="body") == ErrorDetails(field="body")

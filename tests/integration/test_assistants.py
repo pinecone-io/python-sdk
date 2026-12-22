@@ -3737,7 +3737,7 @@ def test_upload_file_content_hash_populated(client: Pinecone) -> None:
             f"{host}/assistant/files/{name}/{file_id}",
             headers={
                 "Api-Key": api_key,
-                "X-Pinecone-API-Version": "2025-10",  # api-version-literal: ok - raw pinned request
+                "X-Pinecone-API-Version": "2025-10",  # sdk-lint: allow api-version-literal - raw pinned request
             },
             timeout=30,
         )
@@ -3860,19 +3860,21 @@ def test_streaming_chunks_model_field(client: Pinecone) -> None:
 
         raw_chunks_by_type: dict[str, list[dict[str, object]]] = {}
 
-        with httpx.stream(
-            "POST",
-            f"{host}/assistant/chat/{name}",
-            headers={
-                "Api-Key": api_key,
-                "X-Pinecone-API-Version": "2025-10",  # api-version-literal: ok - raw pinned request
-                "Content-Type": "application/json",
-            },
-            content=_json.dumps(
-                {"messages": [{"role": "user", "content": "What is Pinecone?"}], "stream": True}
-            ).encode(),
-            timeout=60,
-        ) as response:
+        with (
+            httpx.stream(
+                "POST",
+                f"{host}/assistant/chat/{name}",
+                headers={
+                    "Api-Key": api_key,
+                    "X-Pinecone-API-Version": "2025-10",  # sdk-lint: allow api-version-literal - raw pinned request
+                    "Content-Type": "application/json",
+                },
+                content=_json.dumps(
+                    {"messages": [{"role": "user", "content": "What is Pinecone?"}], "stream": True}
+                ).encode(),
+                timeout=60,
+            ) as response
+        ):
             response.raise_for_status()
             for line in response.iter_lines():
                 line = line.strip()

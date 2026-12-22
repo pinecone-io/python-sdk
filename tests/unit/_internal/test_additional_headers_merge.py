@@ -25,10 +25,10 @@ def _values(headers: httpx.Headers, name: str) -> list[str]:
 def test_build_headers_caller_version_replaces_sdk_version(key: str) -> None:
     headers = _build_headers(
         _config(**{key: "2025-10"}), "2026-07"
-    )  # api-version-literal: ok - must differ from default
+    )  # sdk-lint: allow api-version-literal - must differ from default
 
     versions = [v for k, v in headers.items() if k.lower() == "x-pinecone-api-version"]
-    assert versions == ["2025-10"]  # api-version-literal: ok - must differ from default
+    assert versions == ["2025-10"]  # sdk-lint: allow api-version-literal - must differ from default
 
 
 def test_build_headers_without_override_keeps_sdk_version() -> None:
@@ -54,12 +54,12 @@ def test_build_headers_other_sdk_headers_are_replaced_case_insensitively(
 def test_sync_client_sends_a_single_version_value() -> None:
     client = HTTPClient(
         _config(**{"X-Pinecone-API-Version": "2025-10"}), "2026-07"
-    )  # api-version-literal: ok - must differ from default
+    )  # sdk-lint: allow api-version-literal - must differ from default
     try:
         request = client._client.build_request("GET", "https://example.test/indexes")
         assert _values(request.headers, "x-pinecone-api-version") == [
             "2025-10"
-        ]  # api-version-literal: ok - must differ from default
+        ]  # sdk-lint: allow api-version-literal - must differ from default
     finally:
         client.close()
 
@@ -67,11 +67,11 @@ def test_sync_client_sends_a_single_version_value() -> None:
 async def test_async_client_sends_a_single_version_value() -> None:
     client = AsyncHTTPClient(
         _config(**{"X-Pinecone-API-Version": "2025-10"}), "2026-07"
-    )  # api-version-literal: ok - must differ from default
+    )  # sdk-lint: allow api-version-literal - must differ from default
     try:
         request = client._ensure_client().build_request("GET", "https://example.test/indexes")
         assert _values(request.headers, "x-pinecone-api-version") == [
             "2025-10"
-        ]  # api-version-literal: ok - must differ from default
+        ]  # sdk-lint: allow api-version-literal - must differ from default
     finally:
         await client.close()
