@@ -2998,6 +2998,10 @@ class GrpcIndex:
         """Exit the context manager block, calling :meth:`close`."""
         self.close()
 
+    def __repr__(self) -> str:
+        """Return developer-friendly representation."""
+        return f"GrpcIndex(host='{self._host}')"
+
 
 # Legacy capitalisation alias (BCG-141).
 GRPCIndex = GrpcIndex
