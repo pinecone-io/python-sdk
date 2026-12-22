@@ -64,14 +64,6 @@ OLD_NAMES_RULE = RULES["9"]
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
-CLIENTS = (
-    "pinecone._client",
-    "pinecone.index",
-    "pinecone.async_client.pinecone",
-    "pinecone.async_client.async_index",
-    "pinecone.grpc",
-)
-RESOURCES = ("pinecone.client", "pinecone.async_client")
 SYNC = ("pinecone._client", "pinecone.client", "pinecone.index", "pinecone.grpc")
 ASYNC = ("pinecone.async_client",)
 OLD_PATHS = (
@@ -134,7 +126,7 @@ CONTRACTS = (
         lambda src, dst, kind: (
             kind != "typing"
             and _under(src, "pinecone._internal")
-            and _under(dst, *CLIENTS, *RESOURCES, "pinecone.admin")
+            and _under(dst, *CLIENT_MODULES, *RESOURCE_PACKAGES)
         ),
     ),
     Contract(
