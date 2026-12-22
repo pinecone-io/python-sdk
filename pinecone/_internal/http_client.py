@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import dataclasses
-import datetime
 import logging
 import math
 import os
@@ -15,7 +13,6 @@ import ssl
 import sys
 import threading
 import time
-import uuid
 from collections import OrderedDict
 from collections.abc import AsyncGenerator, Generator, Mapping, Sequence
 from enum import Enum
@@ -28,7 +25,13 @@ import httpx
 from pinecone import __version__
 from pinecone._internal.config import PineconeConfig, RetryConfig
 from pinecone._internal.constants import API_VERSION_HEADER, DEFAULT_BASE_URL
-from pinecone._internal.json_codec import JSONDecodeError, dumps, loads
+from pinecone._internal.json_codec import RECURSION_LIMIT, JSONDecodeError, dumps, loads
+from pinecone._internal.json_errors import (
+    ENCODE_WALK_MAX_DEPTH,
+    TOO_DEEP_REASON,
+    locate_unencodable,
+    wrapped_fields,
+)
 from pinecone._internal.user_agent import build_user_agent
 from pinecone._internal.validation import RequestTimeout, validate_request_timeout
 from pinecone.errors.exceptions import (
@@ -118,137 +121,6 @@ def _default_pool_size() -> int:
     return max(5 * (os.cpu_count() or 1), 20)
 
 
-# Asymmetric on purpose: the encoder accepts a signed 64-bit minimum through an
-# unsigned 64-bit maximum, and rejects either side of that.
-_JSON_INT_MIN = -(2**63)
-_JSON_INT_MAX = 2**64 - 1
-
-# An out-of-range integer can carry thousands of digits; a diagnostic does not
-# need all of them.
-_VALUE_REPR_MAX_LEN = 60
-
-# The encoder gives up past 254 levels of nesting, so a body deeper than this
-# failed for its depth, not for a value the walk could name.
-_ENCODE_WALK_MAX_DEPTH = 256
-
-
-# Types the encoder writes as strings. A ``time`` with a ``tzinfo`` is the one it refuses.
-_STRING_ENCODED_TYPES = (datetime.datetime, datetime.date, datetime.time, uuid.UUID)
-
-
-def _clip_repr(value: Any) -> str:
-    try:
-        text = repr(value)
-    except Exception:
-        return "<unrenderable>"
-    if len(text) > _VALUE_REPR_MAX_LEN:
-        return text[:_VALUE_REPR_MAX_LEN] + "..."
-    return text
-
-
-def _describe_int(value: int) -> str:
-    """Render *value* for a diagnostic without tripping over its own size.
-
-    ``str()`` on an integer wider than ``sys.get_int_max_str_digits()`` raises,
-    so an absurd value would otherwise turn its own error message into a second
-    error. ``bit_length`` has no such limit.
-    """
-    try:
-        text = str(value)
-    except ValueError:
-        return f"<{value.bit_length()}-bit integer>"
-    if len(text) > _VALUE_REPR_MAX_LEN:
-        return f"{text[:_VALUE_REPR_MAX_LEN]}... ({len(text)} digits)"
-    return text
-
-
-def _wrapped_fields(value: Any, path: str) -> list[tuple[Any, str]] | None:
-    """Return what the encoder writes in place of a dataclass or enum, as ``(value, path)``.
-
-    The encoder writes a dataclass as an object of its fields not starting with ``_``
-    and an enum member as its value, so the walks below enter both: a value refused
-    or written as ``null`` inside one is reported at its own path. ``None`` for any
-    other value.
-    """
-    if isinstance(value, Enum):
-        return [(value.value, path)]
-    if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return [
-            (getattr(value, field.name), f"{path}.{field.name}" if path else field.name)
-            for field in dataclasses.fields(value)
-            if not field.name.startswith("_")
-        ]
-    return None
-
-
-def _locate_unencodable(body: Any, path_prefix: str = "") -> tuple[str, str] | None:
-    """Find the value in *body* that the encoder refused, as ``(path, reason)``.
-
-    Depth-first in document order, so the reported path is the first offender a
-    reader would find by eye. Iterative rather than recursive: a body deep
-    enough to trip the encoder's nesting limit would also overflow a recursive
-    walk, turning one diagnostic into a ``RecursionError``. Returns ``None`` when
-    the cause cannot be pinned to a single value (nesting depth, or an encoder
-    rejection this walk does not model).
-
-    *path_prefix* locates *body* within the request the caller made, for
-    encoders that serialize one piece at a time: an NDJSON line is its own
-    encode call, but only ``records[2].x`` is actionable.
-
-    Only ever called after the encoder has already failed, so its cost
-    stays off the success path entirely.
-    """
-    stack: list[tuple[Any, str, int]] = [(body, path_prefix, 0)]
-    while stack:
-        value, path, depth = stack.pop()
-        if depth > _ENCODE_WALK_MAX_DEPTH:
-            return None
-        where = path or "<body>"
-        # bool is an int subclass and always encodes, so it must be excluded
-        # before the range check.
-        if value is None or isinstance(value, (bool, str, float)):
-            continue
-        if type(value) in _STRING_ENCODED_TYPES and not (
-            type(value) is datetime.time and value.tzinfo is not None
-        ):
-            continue
-        if isinstance(value, int):
-            if not _JSON_INT_MIN <= value <= _JSON_INT_MAX:
-                return where, (
-                    f"integer {_describe_int(value)} is outside the range JSON encoding "
-                    f"supports ({_JSON_INT_MIN} to {_JSON_INT_MAX}). Send it as a "
-                    f"string, or use a value within that range"
-                )
-            continue
-        if isinstance(value, dict):
-            items = list(value.items())
-            for key, _ in items:
-                if not isinstance(key, str):
-                    return where, (
-                        f"dict key {_clip_repr(key)} is not a string. JSON object keys "
-                        f"must be strings"
-                    )
-            for key, item in reversed(items):
-                child = f"{path}.{key}" if path else str(key)
-                stack.append((item, child, depth + 1))
-            continue
-        if isinstance(value, (list, tuple)):
-            stack.extend(
-                (value[index], f"{path}[{index}]", depth + 1)
-                for index in reversed(range(len(value)))
-            )
-            continue
-        wrapped = _wrapped_fields(value, path)
-        if wrapped is not None:
-            stack.extend((item, child, depth + 1) for item, child in reversed(wrapped))
-            continue
-        return where, (
-            f"value of type {type(value).__name__} is not JSON-serializable. Convert it "
-            f"to a str, int, float, bool, list, dict, or None first"
-        )
-    return None
-
-
 def _encode_error(
     body: Any, exc: TypeError, path_prefix: str = ""
 ) -> PineconeTypeError | PineconeValueError:
@@ -257,17 +129,16 @@ def _encode_error(
     ``PineconeTypeError`` subclasses both ``PineconeError`` and the built-in
     ``TypeError``, so this swap is strictly additive: callers who were catching
     the bare ``TypeError`` still catch it, and ``except PineconeError`` now
-    works too. A body nested past the encoder's depth limit is the exception: every
-    value in it has an encodable type, so it is a ``PineconeValueError``.
+    works too. A body nested past the encoder's depth limit is the exception: its
+    depth is at fault, not the type of a value, so it is a ``PineconeValueError``.
     """
-    if str(exc) == "Recursion limit reached":
+    if str(exc) == RECURSION_LIMIT:
         return PineconeValueError(
-            "Request body cannot be JSON-encoded: it nests dicts and lists more than "
-            "254 levels deep. Flatten the structure, for example a filter's nested "
-            "'$and'/'$or' clauses",
+            f"Request body cannot be JSON-encoded: {TOO_DEEP_REASON}, for example a "
+            "filter's nested '$and'/'$or' clauses",
             path_prefix or None,
         )
-    located = _locate_unencodable(body, path_prefix)
+    located = locate_unencodable(body, path_prefix)
     if located is None:
         return PineconeTypeError(f"Request body cannot be JSON-encoded: {exc}", path_prefix or None)
     path, reason = located
@@ -277,13 +148,13 @@ def _encode_error(
 def _locate_non_finite(body: Any, path_prefix: str = "") -> tuple[str, float] | None:
     """Find the first NaN or infinite float in *body*, as ``(path, value)``.
 
-    Walks in the same order and path notation as :func:`_locate_unencodable`.
+    Walks in the same order as :func:`locate_unencodable`.
     Returns ``None`` when every float is finite.
     """
     stack: list[tuple[Any, str, int]] = [(body, path_prefix, 0)]
     while stack:
         value, path, depth = stack.pop()
-        if depth > _ENCODE_WALK_MAX_DEPTH:
+        if depth > ENCODE_WALK_MAX_DEPTH:
             return None
         if isinstance(value, float):
             if not math.isfinite(value):
@@ -301,7 +172,7 @@ def _locate_non_finite(body: Any, path_prefix: str = "") -> tuple[str, float] | 
                 for index in reversed(range(len(value)))
             )
             continue
-        wrapped = _wrapped_fields(value, path)
+        wrapped = wrapped_fields(value, path)
         if wrapped is not None:
             stack.extend((item, child, depth + 1) for item, child in reversed(wrapped))
     return None

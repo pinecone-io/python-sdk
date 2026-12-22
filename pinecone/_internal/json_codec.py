@@ -30,13 +30,13 @@ from typing import Any
 
 import msgspec
 
-__all__ = ["JSONDecodeError", "JSONEncodeError", "dumps", "loads"]
+__all__ = ["RECURSION_LIMIT", "JSONDecodeError", "JSONEncodeError", "dumps", "loads"]
 
 _INT_MIN = -(2**63)
 _INT_MAX = 2**64 - 1
 _MAX_ENCODE_DEPTH = 254
 
-_RECURSION_LIMIT = "Recursion limit reached"
+RECURSION_LIMIT = "Recursion limit reached"
 
 _LEAF_TYPES = frozenset({str, float, bool, type(None)})
 _CONTAINER_TYPES = frozenset({dict, list, tuple})
@@ -213,7 +213,7 @@ def _to_plain(value: Any, depth: int) -> Any:
 
 def _enter(depth: int) -> None:
     if depth >= _MAX_ENCODE_DEPTH:
-        raise JSONEncodeError(_RECURSION_LIMIT)
+        raise JSONEncodeError(RECURSION_LIMIT)
 
 
 def _checked_str(value: str) -> str:

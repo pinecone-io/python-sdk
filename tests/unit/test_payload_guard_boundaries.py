@@ -11,7 +11,8 @@ import msgspec
 import pytest
 
 from pinecone._internal.documents_helpers import _imprecise_integer_paths, _refuse_sets
-from pinecone._internal.http_client import _encode_json, _locate_unencodable
+from pinecone._internal.http_client import _encode_json
+from pinecone._internal.json_errors import locate_unencodable
 from pinecone.errors.exceptions import PineconeTypeError
 
 MAX_DEPTH = 256
@@ -119,7 +120,7 @@ def test_set_refusal_stops_past_max_depth(wrap: Callable[[Any], Any], step: str)
 )
 def test_unencodable_walk_stops_past_max_depth(wrap: Callable[[Any], Any], step: str) -> None:
     at_limit = _nest(object(), wrap, MAX_DEPTH)
-    located = _locate_unencodable(at_limit, "doc")
+    located = locate_unencodable(at_limit, "doc")
     assert located is not None
     assert located[0] == "doc" + step * MAX_DEPTH
-    assert _locate_unencodable(wrap(at_limit), "doc") is None
+    assert locate_unencodable(wrap(at_limit), "doc") is None
