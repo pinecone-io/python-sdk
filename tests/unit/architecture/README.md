@@ -120,9 +120,9 @@ A deprecated or legacy method calls its replacement and returns the result. It h
 On a new resource, `list()` returns `Paginator[Item]` (or `AsyncPaginator[Item]`) and walks every page. A separately named method returns one page.
 
 - **Why:** A loop over a single page stops early and says nothing, so the caller loses data without an error.
-- **Copy this:** `Documents.list` in `pinecone/client/documents.py`.
-- **Exceptions:** Some older resources return one page or an iterator of pages. They keep doing so, because a change would break callers. Don't copy them.
-- **Enforced by:** nothing yet. Follow it anyway.
+- **Copy this:** `Assistants.list` and `Assistants.list_page` in `pinecone/client/assistants.py`.
+- **Exceptions:** Ten older resources return one page, a full list object or an iterator of pages. They keep doing so, because a change would break callers. The test lists them. Don't copy them.
+- **Enforced by:** `test_paginated_list.py`.
 
 ### Rule 11: import pinecone stays cheap
 
