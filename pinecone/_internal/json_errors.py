@@ -143,7 +143,7 @@ def locate_unencodable(body: Any, path_prefix: str = "") -> tuple[str, str] | No
         if isinstance(value, dict):
             for key, item in reversed(list(value.items())):
                 if isinstance(key, str):
-                    stack.append((item, f"{path}.{key}" if path else key, depth + 1))
+                    stack.append((item, f"{path}.{key}" if path else str(key), depth + 1))
                 stack.append((_DictKey(key), path, depth))
             continue
         if isinstance(value, list) or type(value) is tuple:
