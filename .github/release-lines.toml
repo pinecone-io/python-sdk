@@ -45,16 +45,20 @@ setup = "uv sync --locked --group dev"
 run = "uv run --no-sync pytest tests/unit -v"
 
 [lines."11.x".checks]
-setup = "uv sync --locked --group dev"
+setup = "uv sync --locked --group dev --extra docs"
 run = [
   "uv run --no-sync ruff check",
   "uv run --no-sync ruff format --check",
   "uv run --no-sync mypy --strict pinecone/ tests/",
+  'make -C docs html SPHINXOPTS="-W" SPHINXBUILD="uv run --no-sync sphinx-build"',
 ]
 rust = [
   "cargo fmt --all --check",
   "cargo clippy --all-targets -- -D warnings",
+  "cargo check --all-targets",
   "cargo test --no-default-features",
+  "cargo install cargo-audit --locked",
+  "cargo audit --file ../Cargo.lock",
 ]
 
 [lines."11.x".integration]      # once per release, against a live test project

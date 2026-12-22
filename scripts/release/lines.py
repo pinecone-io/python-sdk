@@ -368,6 +368,15 @@ def workflow_problems(registry: Table, workflows: Path) -> list[str]:
             for secret in line.get("integration", {}).get("secrets", [])
         }
     )
+    line_test = workflows / Path(LINE_TEST_WORKFLOW).name
+    if line_test.is_file():
+        declared = _yaml_path(line_test.read_text(), "on", "workflow_call", "secrets") or []
+        problems += [
+            f"{line_test.name}: doesn't declare the secret {secret}, "
+            "which a line's integration tests need"
+            for secret in needed
+            if secret not in _yaml_keys(declared)
+        ]
     for path in sorted([*workflows.glob("*.yml"), *workflows.glob("*.yaml")]):
         jobs = _yaml_path(path.read_text(), "jobs") or []
         for job_name in _yaml_keys(jobs):

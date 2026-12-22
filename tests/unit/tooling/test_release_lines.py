@@ -735,6 +735,16 @@ def test_callers_pass_every_integration_secret(
     assert _workflow_problems(tmp_path, "caller.yml", CALLER.replace(before, after)) == [problem]
 
 
+def test_line_test_workflow_declares_every_integration_secret(tmp_path: Path) -> None:
+    text = "on:\n  workflow_call:\n    secrets:\n      PINECONE_API_KEY:\n        required: false\n"
+    assert _workflow_problems(tmp_path, "_line-test.yml", text) == []
+    renamed = text.replace("PINECONE_API_KEY", "OTHER_KEY")
+    assert _workflow_problems(tmp_path, "_line-test.yml", renamed) == [
+        "_line-test.yml: doesn't declare the secret PINECONE_API_KEY, "
+        "which a line's integration tests need"
+    ]
+
+
 def test_validate_command_fails_on_a_bad_registry(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
