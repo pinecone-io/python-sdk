@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ssl
+import traceback
 from typing import Any
 from unittest.mock import patch
 
@@ -19,6 +20,7 @@ from pinecone.errors.exceptions import (
     ForbiddenError,
     PineconeConnectionError,
     PineconeTimeoutError,
+    PineconeTypeError,
     ServiceError,
     UnauthorizedError,
     ValidationError,
@@ -224,6 +226,23 @@ class TestAdminTokenFetch:
             Admin(client_id="test-id", client_secret="test-secret")
 
         assert exc_info.value.status_code == 400
+
+
+class TestAdminCredentialsNotLeaked:
+    """Test that a credential that cannot be encoded stays out of the error."""
+
+    @respx.mock
+    @pytest.mark.parametrize("field", ["client_id", "client_secret"])
+    def test_admin_encoding_error_does_not_quote_the_credential(self, field: str) -> None:
+        text = "supersecretvalue"
+        credentials: dict[str, Any] = {"client_id": "id", "client_secret": "secret"}
+        credentials[field] = f"{text}\udce9"
+
+        with pytest.raises(PineconeTypeError) as exc_info:
+            Admin(**credentials)
+
+        assert text not in str(exc_info.value)
+        assert text not in "".join(traceback.format_exception(exc_info.value))
 
 
 class TestAdminHeaders:
