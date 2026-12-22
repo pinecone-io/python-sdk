@@ -33,29 +33,29 @@ def source_files(root: Path) -> Iterator[SourceFile]:
         yield SourceFile(rel.as_posix(), module, is_package, path.read_text(encoding="utf-8"))
 
 
-def imported_names(tree: ast.Module, module: str, is_package: bool) -> dict[str, str]:
-    """Each name an import in *tree* binds, mapped to the full dotted name behind it."""
-    names = {}
+def imported_names(tree: ast.Module, module: str, is_package: bool) -> dict[str, set[str]]:
+    """Each name an import in *tree* binds, mapped to every full dotted name it can mean."""
+    names: dict[str, set[str]] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 root = alias.name.split(".")[0]
-                names[alias.asname or root] = alias.name if alias.asname else root
+                full = alias.name if alias.asname else root
+                names.setdefault(alias.asname or root, set()).add(full)
         elif isinstance(node, ast.ImportFrom):
             base = resolve_from(module, is_package, node)
             for alias in node.names:
-                names[alias.asname or alias.name] = f"{base}.{alias.name}"
+                names.setdefault(alias.asname or alias.name, set()).add(f"{base}.{alias.name}")
     return names
 
 
-def dotted_name(node: ast.AST, names: dict[str, str]) -> str | None:
-    """The full name *node* refers to, or ``None`` if it does not start at an import."""
+def dotted_names(node: ast.AST, names: dict[str, set[str]]) -> set[str]:
+    """Every full name *node* can refer to. Empty if it does not start at an import."""
     if isinstance(node, ast.Name):
-        return names.get(node.id)
+        return names.get(node.id, set())
     if isinstance(node, ast.Attribute):
-        owner = dotted_name(node.value, names)
-        return None if owner is None else f"{owner}.{node.attr}"
-    return None
+        return {f"{owner}.{node.attr}" for owner in dotted_names(node.value, names)}
+    return set()
 
 
 def walk_with_owner(tree: ast.AST, owner: str = "") -> Iterator[tuple[str, ast.AST]]:
@@ -73,9 +73,9 @@ def uses_of(wanted: frozenset[str], source: SourceFile) -> Iterator[tuple[str, i
     tree = ast.parse(source.text)
     names = imported_names(tree, source.module, source.is_package)
     for owner, node in walk_with_owner(tree):
-        full = dotted_name(node, names)
-        if full in wanted and isinstance(node, ast.Name | ast.Attribute):
-            yield owner, node.lineno, full
+        if isinstance(node, ast.Name | ast.Attribute):
+            for full in sorted(dotted_names(node, names) & wanted):
+                yield owner, node.lineno, full
 
 
 def calls_to(wanted: frozenset[str], source: SourceFile) -> Iterator[tuple[str, ast.Call, str]]:
@@ -83,5 +83,6 @@ def calls_to(wanted: frozenset[str], source: SourceFile) -> Iterator[tuple[str, 
     tree = ast.parse(source.text)
     names = imported_names(tree, source.module, source.is_package)
     for owner, node in walk_with_owner(tree):
-        if isinstance(node, ast.Call) and (full := dotted_name(node.func, names)) in wanted:
-            yield owner, node, str(full)
+        if isinstance(node, ast.Call):
+            for full in sorted(dotted_names(node.func, names) & wanted):
+                yield owner, node, full
