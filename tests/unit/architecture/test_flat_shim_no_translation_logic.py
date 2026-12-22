@@ -66,7 +66,8 @@ def forwarding_methods(cls: type, allowlist: str) -> dict[str, Callable[..., Any
     """Each method *allowlist* permits on *cls* that is not a vector or lifecycle method."""
     return {
         name: inspect.unwrap(getattr(cls, name))
-        for name in allowed_on(cls.__name__, [c.__name__ for c in CLASSES], allowlist)
+        for entry in allowed_on(cls.__name__, [c.__name__ for c in CLASSES], allowlist)
+        for name in [entry.rpartition(":")[2].strip()]
         if name.removesuffix("_async") not in VECTOR_METHODS | LIFECYCLE_METHODS
     }
 

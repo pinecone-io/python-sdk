@@ -65,6 +65,10 @@ def _check(tmp_path: Path, source: str, rel: str = "pinecone/client/things.py") 
         ("import httpx as h\nclient = h.AsyncClient()\n", "httpx.AsyncClient"),
         ("from httpx import Client\nclient = Client()\n", "httpx.Client"),
         ("import httpx\nhttpx.post('https://example.com')\n", "httpx.post"),
+        (
+            "from httpx import Client\nClient()\ndef f():\n    from other import Client\n",
+            "httpx.Client",
+        ),
     ],
 )
 def test_check_catches_another_client(tmp_path: Path, source: str, name: str) -> None:

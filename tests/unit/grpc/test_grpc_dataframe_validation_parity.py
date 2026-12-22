@@ -40,12 +40,12 @@ def _raised_by(fn: Any, *args: Any) -> type[BaseException] | None:
     return None
 
 
-_MALFORMED_ROWS: list[dict[str, Any]] = [
+_MALFORMED_ROWS: list[Any] = [
     {"id": 42, "values": [0.1]},
     {"id": b"bytes", "values": [0.1]},
     {"id": None, "values": [0.1]},
-    {"id": "café", "values": [0.1]},
-    {"id": "nul\x00byte", "values": [0.1]},
+    pytest.param({"id": "café", "values": [0.1]}, id="non-ascii-id"),
+    pytest.param({"id": "nul\x00byte", "values": [0.1]}, id="nul-byte-id"),
     {"id": "v1", "values": []},
     {"id": "v1", "values": np.array([], dtype=np.float32)},
     {"id": "v1", "values": np.float32(0.5).reshape(())},

@@ -176,7 +176,7 @@ _LEGAL_VALUES: list[Any] = [
     ["one"],
     ["one", "two", ""],
     ("one", "two"),
-    {"only", "strings"},
+    pytest.param({"only", "strings"}, id="{'only', 'strings'}"),
     frozenset({"one"}),
 ]
 
@@ -191,7 +191,7 @@ _ILLEGAL_VALUES: list[Any] = [
     [{"k": "v"}],
     (1, 2),
     {1, 2},
-    object(),
+    pytest.param(object(), id="object()"),
     b"bytes",
 ]
 
