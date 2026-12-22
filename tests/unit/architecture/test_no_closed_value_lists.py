@@ -7,15 +7,17 @@ check finds two things:
 * An ``if`` whose test has ``x not in <list>`` and whose body raises. A list is a literal, an
   UPPERCASE name, or another name for either in the same function or at module level.
 * An upper limit that is a number or an UPPERCASE name: in an ``if`` whose body raises, or in
-  a call to ``require_in_range`` or ``require_max_length``. ``len(x) > 1`` is not one, because
-  it asks whether there is more than one item.
+  a call to ``require_in_range`` or ``require_max_length``. ``len(x) > 0`` and ``len(x) > 1``
+  are not, because they ask whether there is any item, or more than one.
 
 An option the SDK itself invented may have a list or a limit, and so may a limit that HTTP,
-protobuf or JSON sets. It takes a trailing ``# sdk-lint: allow value-list - <reason>``.
+protobuf or JSON sets. It takes a trailing ``# sdk-lint: allow value-list - <reason>``. One
+marker excuses one list or limit.
 
 Not covered: an ``if x in LIST`` that returns or has an ``else`` that raises,
 ``get_args(...)``, ``Enum(value)``, dict keys, a list held in an attribute with a lowercase
-name, a limit held in a lowercase name, ``x not in range(...)``, and lower limits.
+name, a limit held in a lowercase name, an ``if size <= MAX`` with an ``else`` that raises, a
+limit wrapped in a call such as ``int(MAX)``, ``x not in range(...)``, and lower limits.
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ from tests.unit.architecture._exemptions import (
     Finding,
     files_read_for,
     how_to_mark,
+    markers_in,
     without_listed,
     without_marked,
 )
@@ -153,8 +156,10 @@ def _is_limit(node: ast.AST) -> bool:
     return isinstance(node, ast.BinOp) and _is_limit(node.left) and _is_limit(node.right)
 
 
-def _upper_limits(test: ast.expr, negated: bool = False) -> Iterator[tuple[ast.expr, ast.expr]]:
-    """``(value, limit)`` for each value that *test* finds past an upper limit."""
+def _upper_limits(
+    test: ast.expr, negated: bool = False
+) -> Iterator[tuple[ast.expr, str, ast.expr]]:
+    """``(value, ">" or ">=", limit)`` for each value that *test* finds past an upper limit."""
     if isinstance(test, ast.BoolOp):
         for value in test.values:
             yield from _upper_limits(value, negated)
@@ -167,14 +172,15 @@ def _upper_limits(test: ast.expr, negated: bool = False) -> Iterator[tuple[ast.e
             past, short = short, past
         sides = [test.left, *test.comparators]
         for left, op, right in zip(sides, test.ops, sides[1:]):
+            refused = ">=" if isinstance(op, ast.GtE | ast.LtE) != negated else ">"
             if isinstance(op, past) and _is_limit(right) and not _is_limit(left):
-                yield left, right
+                yield left, refused, right
             elif isinstance(op, short) and _is_limit(left) and not _is_limit(right):
-                yield right, left
+                yield right, refused, left
 
 
-def _helper_limit(call: ast.Call) -> Iterator[tuple[ast.expr, ast.expr]]:
-    """``(value, limit)`` if *call* gives a limit helper a limit written in the SDK."""
+def _helper_limit(call: ast.Call) -> Iterator[tuple[ast.expr, str, ast.expr]]:
+    """``(value, ">", limit)`` if *call* gives a limit helper a limit written in the SDK."""
     name = call.func.attr if isinstance(call.func, ast.Attribute) else ast.unparse(call.func)
     if name in LIMIT_HELPERS:
         parameters = LIMIT_HELPERS[name]
@@ -182,11 +188,12 @@ def _helper_limit(call: ast.Call) -> Iterator[tuple[ast.expr, ast.expr]]:
         given |= {keyword.arg: keyword.value for keyword in call.keywords if keyword.arg}
         value, limit = given.get("value"), given.get(parameters[-1])
         if value is not None and limit is not None and _is_limit(limit):
-            yield value, limit
+            yield value, ">", limit
 
 
-def _asks_for_more_than_one(value: ast.expr, limit: ast.expr) -> bool:
-    return ast.unparse(value).startswith("len(") and ast.unparse(limit) == "1"
+def _asks_for_any_or_several(value: ast.expr, refused: str, limit: ast.expr) -> bool:
+    counts = isinstance(value, ast.Call) and ast.unparse(value.func) == "len"
+    return counts and f"{refused} {ast.unparse(limit)}" in ("> 0", ">= 1", "> 1", ">= 2")
 
 
 def _is_type_call(node: ast.expr) -> bool:
@@ -223,14 +230,14 @@ def find_server_rules(path: str, source: str) -> list[tuple[str, Finding]]:
 
     visit(tree, set())
     for node in ast.walk(tree):
-        limits: list[tuple[ast.expr, ast.expr]] = []
+        limits: list[tuple[ast.expr, str, ast.expr]] = []
         if isinstance(node, ast.If) and _raises(node.body):
             limits = list(_upper_limits(node.test))
         elif isinstance(node, ast.Call):
             limits = list(_helper_limit(node))
-        for value_node, limit_node in limits:
-            if isinstance(node, ast.If | ast.Call) and not _asks_for_more_than_one(
-                value_node, limit_node
+        for value_node, refused, limit_node in limits:
+            if isinstance(node, ast.If | ast.Call) and not _asks_for_any_or_several(
+                value_node, refused, limit_node
             ):
                 value, limit = ast.unparse(value_node), ast.unparse(limit_node)
                 report(node, f"{value} > {limit}", f"{value} is refused past the limit {limit}")
@@ -241,6 +248,13 @@ def unexcused(path: str, source: str) -> tuple[list[tuple[str, str]], list[str]]
     """``(name, text)`` for each list or limit no marker excuses, and the marker problems."""
     found = find_server_rules(path, source)
     left, problems = without_marked("value-list", path, source, [finding for _, finding in found])
+    for marker in markers_in(source):
+        excused = [f for _, f in found if f.line <= marker.line <= max(f.line, f.last_line)]
+        if marker.name == "value-list" and len(excused) > 1:
+            problems.append(
+                f"{path}:{marker.line}  this value-list marker excuses {len(excused)} limits or "
+                "lists; split the condition so that each limit or list has a marker of its own"
+            )
     return [(name, str(f)) for name, f in found if f in left], problems
 
 
@@ -304,6 +318,9 @@ def test_check_flags_each_kind_of_list(source: str) -> None:
         ("if len(name) > 45:\n    raise X\n", "len(name) > 45"),
         ("if len(name) > MAX:\n    raise X\n", "len(name) > MAX"),
         ("if len(name) >= limits.MAX:\n    raise X\n", "len(name) > limits.MAX"),
+        ("if len(name) > 2:\n    raise X\n", "len(name) > 2"),
+        ("if not len(name) <= 2:\n    raise X\n", "len(name) > 2"),
+        ("if len(name) // 1000 >= 1:\n    raise X\n", "len(name) // 1000 > 1"),
         ("if 45 < size:\n    raise X\n", "size > 45"),
         ("if size > 2 * MAX - 1:\n    raise X\n", "size > 2 * MAX - 1"),
         ("if not 1 <= size <= MAX:\n    raise X\n", "size > MAX"),
@@ -357,9 +374,23 @@ def test_an_entry_whose_limit_is_gone_is_stale() -> None:
         "if size < 1:\n    raise ValueError(size)\n",
         "if not size >= MIN:\n    raise ValueError(size)\n",
         "if len(matches) > 1:\n    raise ValueError(matches)\n",
+        "if len(matches) >= 2:\n    raise ValueError(matches)\n",
+        "if 1 < len(matches):\n    raise ValueError(matches)\n",
+        "if 2 <= len(matches):\n    raise ValueError(matches)\n",
+        "if not len(matches) <= 1:\n    raise ValueError(matches)\n",
+        "if not len(matches) < 2:\n    raise ValueError(matches)\n",
+        "if not 2 > len(matches):\n    raise ValueError(matches)\n",
+        "if len(unexpected) > 0:\n    raise ValueError(unexpected)\n",
+        "if len(unexpected) >= 1:\n    raise ValueError(unexpected)\n",
+        "if 0 < len(unexpected):\n    raise ValueError(unexpected)\n",
+        "if 1 <= len(unexpected):\n    raise ValueError(unexpected)\n",
+        "if not len(unexpected) <= 0:\n    raise ValueError(unexpected)\n",
+        "if not len(unexpected) < 1:\n    raise ValueError(unexpected)\n",
+        "if not 1 > len(unexpected):\n    raise ValueError(unexpected)\n",
         "if value > max_val:\n    raise ValueError(value)\n",
         "require_in_range('limit', limit, 1, max_val)\n",
         "if size > MAX:  # sdk-lint: allow value-list - an SDK option\n    raise ValueError\n",
+        "if n < 1 or n > MAX:  # sdk-lint: allow value-list - an SDK option\n    raise ValueError\n",
         "require_in_range('n', n, 1, 64)  # sdk-lint: allow value-list - an SDK option\n",
         "if (\n    size > MAX\n):  # sdk-lint: allow value-list - an SDK option\n    raise ValueError\n",
         "if region not in REGIONS:\n    log(region)\n",
@@ -392,3 +423,16 @@ def test_check_accepts(source: str) -> None:
 def test_check_flags_a_marker_that_is_stale_or_has_no_reason(source: str, problem: str) -> None:
     _, (text,) = unexcused("example.py", source)
     assert problem in text
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "if n > MAX or len(name) > 45:  # sdk-lint: allow value-list - an SDK option\n    raise X\n",
+        "if n > MAX or mode not in MODES:  # sdk-lint: allow value-list - an SDK option\n    raise X\n",
+    ],
+)
+def test_check_flags_a_marker_on_more_than_one_limit_or_list(source: str) -> None:
+    _, (text,) = unexcused("example.py", source)
+    assert text.startswith("example.py:1  this value-list marker excuses 2 limits or lists")
+    assert "split the condition so that each limit or list has a marker of its own" in text

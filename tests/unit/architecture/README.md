@@ -95,7 +95,7 @@ A fixed list or an upper limit is fine only for an option the SDK itself invente
 - **Copy this:** `BackupModel.status` in `pinecone/models/backups/model.py` is a plain `str`.
 - **Enforced by:** `test_no_closed_value_lists.py` for requests, `test_open_response_fuzz.py` for responses, and `test_response_models.py` for the fields of every struct.
 - **Not covered yet, for lists:** an `if x in LIST` that returns or has an `else` that raises, `get_args(...)`, `Enum(value)`, dict keys, and a list held in an attribute with a lowercase name.
-- **Not covered yet, for limits:** a limit held in a lowercase name, `x not in range(...)`, and lower limits.
+- **Not covered yet, for limits:** a limit held in a lowercase name, an `if size <= MAX` with an `else` that raises, a limit wrapped in a call such as `int(MAX)`, `x not in range(...)`, and lower limits.
 
 ### Rule 7: every SDK failure is a PineconeError
 
