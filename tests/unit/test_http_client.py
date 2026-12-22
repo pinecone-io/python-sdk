@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import random
-from typing import Any
+from typing import Any, NamedTuple
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -393,6 +393,15 @@ class TestEncodeJsonNonFinite:
         locate.assert_not_called()
 
 
+class _Float(float):
+    pass
+
+
+class _Point(NamedTuple):
+    x: int
+    y: int
+
+
 class TestEncodeJsonErrors:
     """Issue #187: an unencodable body must name the field, not leak the encoder error."""
 
@@ -433,6 +442,13 @@ class TestEncodeJsonErrors:
             _encode_json({"a": {"b": [1, {"c": {1, 2}}]}})
         assert excinfo.value.path == "a.b[1].c"
         assert "set" in str(excinfo.value)
+
+    @pytest.mark.parametrize("value", [_Float(0.5), _Point(1, 2)], ids=["float", "tuple"])
+    def test_refused_subclass_names_the_path_and_type(self, value: Any) -> None:
+        with pytest.raises(PineconeTypeError) as excinfo:
+            _encode_json({"documents": [{"ok": (0.5, 1), "x": value}]})
+        assert excinfo.value.path == "documents[0].x"
+        assert f"value of type {type(value).__name__} " in str(excinfo.value)
 
     def test_non_string_dict_key_names_the_container(self) -> None:
         with pytest.raises(PineconeTypeError) as excinfo:

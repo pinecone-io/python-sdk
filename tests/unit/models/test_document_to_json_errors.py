@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Any
+from enum import Enum
+from typing import Any, NamedTuple
 
 import pytest
 
@@ -12,6 +13,24 @@ from pinecone import Document, DocumentRecord, PineconeError, UpdateDocumentReco
 from pinecone.errors.exceptions import PineconeTypeError
 
 TYPES = [Document, DocumentRecord, UpdateDocumentRecord]
+
+
+class _Float(float):
+    pass
+
+
+class _Point(NamedTuple):
+    x: int
+    y: int
+
+
+class _Level(int, Enum):
+    HIGH = 1
+
+    def __new__(cls, number: int) -> _Level:
+        member = int.__new__(cls, number)
+        member._value_ = object()
+        return member
 
 
 def _nested(depth: int) -> Any:
@@ -42,6 +61,19 @@ def test_a_value_json_cannot_hold_names_its_field(
     assert isinstance(excinfo.value, PineconeTypeError)
     assert isinstance(excinfo.value, TypeError)
     assert excinfo.value.path == path
+
+
+@pytest.mark.parametrize("cls", TYPES)
+@pytest.mark.parametrize(
+    ("value", "type_name"),
+    [(_Float(0.5), "_Float"), (_Point(1, 2), "_Point"), (_Level.HIGH, "object")],
+    ids=["float-subclass", "namedtuple", "enum-value"],
+)
+def test_a_refused_subclass_names_its_field_and_type(cls: type, value: Any, type_name: str) -> None:
+    with pytest.raises(PineconeTypeError) as excinfo:
+        cls({"_id": "a", "ok": [0.5, (1, 2)], "x": {"y": [value]}}).to_json()
+    assert excinfo.value.path == "x.y[0]"
+    assert f"value of type {type_name} " in str(excinfo.value)
 
 
 @pytest.mark.parametrize("cls", TYPES)
