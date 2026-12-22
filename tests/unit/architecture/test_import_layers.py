@@ -49,15 +49,6 @@ LAZY_RULE = RULES["2"]
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
-CLIENTS = (
-    "pinecone._client",
-    "pinecone.index",
-    "pinecone.async_client.pinecone",
-    "pinecone.async_client.async_index",
-    "pinecone.grpc",
-)
-RESOURCES = ("pinecone.client", "pinecone.async_client")
-
 
 def _under(name: str, *prefixes: str) -> bool:
     return any(name == p or name.startswith(p + ".") for p in prefixes)
@@ -93,7 +84,7 @@ CONTRACTS = (
         lambda src, dst, kind: (
             kind != "typing"
             and _under(src, "pinecone._internal")
-            and _under(dst, *CLIENTS, *RESOURCES, "pinecone.admin")
+            and _under(dst, *CLIENT_MODULES, *RESOURCE_PACKAGES)
         ),
     ),
     Contract(
