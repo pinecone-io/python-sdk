@@ -329,8 +329,10 @@ def test_an_exemption_covers_only_the_class_it_names() -> None:
 
 
 def test_an_exemption_is_stale_once_its_own_class_is_fixed() -> None:
-    fixed = "AsyncIndex.start_import"
-    found = [finding for cls in CLASSES for finding in findings(cls) if finding[0] != fixed]
-    violations, (stale,) = without_listed(Path(__file__), EXEMPT, found)
+    fixed = type("Fixed", (), {"start": _GoodPinecone.create_backup})
+    broken = type("Broken", (), {"start": _BadPinecone.sends})
+    exempt = {"Fixed.start": "a reason", "Broken.start": "a reason"}
+    found = [finding for cls in (fixed, broken) for finding in findings(cls)]
+    violations, (stale,) = without_listed(Path(__file__), exempt, found)
     assert violations == []
-    assert f"{fixed} is exempt but no longer breaks the rule" in stale
+    assert "Fixed.start is exempt but no longer breaks the rule" in stale
