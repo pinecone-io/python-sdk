@@ -8,8 +8,11 @@ merge the rankings of several `score_by` clauses. See
 classes, such as `TextQuery` and `DenseVectorQuery`, behave as they did in
 `11.0.0`, with one exception: `11.0.0` refused a `Decimal` in one with
 `PineconeTypeError`, and `11.1.0` sends it as a number, as described
-[below](#v11-1-unencodable-values). The other changes below affect `score_by`
-clauses written as dicts.
+[below](#v11-1-unencodable-values). The other `documents.search` changes below
+affect `score_by` clauses written as dicts.
+
+The assistant methods that wait also
+[check their `timeout` before sending](#v11-1-assistant-waits).
 
 Coming from `10.x`? Read [Migrating to V11](v11-migration.md) first, then this
 page.
@@ -30,6 +33,7 @@ index = pc.index("product-search")
 - [A dict `score_by` clause is sent as written](#v11-1-dict-score-by)
 - [Values JSON can't encode raise `PineconeTypeError`](#v11-1-unencodable-values)
 - [`SearchDocumentsRequest` keeps a dict it can't convert as a dict](#v11-1-search-request)
+- [Assistant waits reject a negative `timeout`](#v11-1-assistant-waits)
 
 (v11-1-dict-score-by)=
 ## A dict `score_by` clause is sent as written
@@ -167,3 +171,21 @@ boosted = SearchDocumentsRequest(
 print(boosted.score_by[0]["boost"])  # 2
 print(boosted.score_by[0].query)  # trail
 ```
+
+(v11-1-assistant-waits)=
+## Assistant waits reject a negative `timeout`
+
+`create`, `delete`, `upload_file` and `delete_file` on `pc.assistants` raise
+`PineconeValueError` for a negative `timeout` other than `-1`, before sending
+anything. `11.0.0` sent the request, so the assistant or file was created or
+deleted anyway, and then raised `PineconeTimeoutError` unless its first status
+check found the work finished. The same applies to `AsyncPinecone`.
+
+```python
+pc.assistants.create(name="research-assistant", timeout=-5)
+# PineconeValueError: timeout must be None (wait indefinitely), -1 (do not wait), or a non-negative number of seconds, got -5. Pass -1 to skip waiting.
+```
+
+These calls also stop waiting at the deadline. `11.0.0` slept a full polling
+interval even when less time was left, so `delete` with `timeout=6` gave up after
+about 10 seconds.
