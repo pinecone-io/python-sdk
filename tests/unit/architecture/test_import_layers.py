@@ -170,9 +170,7 @@ CONTRACTS = (
         lambda src, dst, kind: (
             kind != "typing"
             and _under(src, "pinecone.models", "pinecone.schema_builder")
-            and _under(
-                dst, *CLIENTS, *RESOURCES, "pinecone.admin", "pinecone._internal.http_client"
-            )
+            and _under(dst, *CLIENT_MODULES, *RESOURCE_PACKAGES, "pinecone._internal.http_client")
         ),
     ),
     Contract(
