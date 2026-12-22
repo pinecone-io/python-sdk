@@ -22,6 +22,9 @@ under `[tool.coverage.run]` / `[tool.coverage.report]`, so a bare `--cov`
 - Every matrix leg runs with `--cov`, but only the `py3.12` leg posts a
   markdown table to the GitHub Actions job summary — posting it once per
   leg would just be duplicate noise on the PR checks tab.
+- The `unit-tests` job skips `tests/unit/architecture/`. The `Architecture`
+  job runs that directory, without coverage, because its tests check the
+  design of the code and not its behavior.
 - There is **no failure threshold**. A floor set before there's real data
   on where coverage naturally sits gets gamed with tests that execute
   lines without asserting anything — worse than no signal. Revisit this

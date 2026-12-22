@@ -49,7 +49,7 @@ uv run --no-sync pytest tests/unit/architecture/test_hosts_and_schemes.py -q
 - To iterate, run mypy on just the touched files. Run the full command before you claim success; it takes seconds with a warm cache.
 - If the stub check fails, run `uv run --no-sync python scripts/generate_init_stub.py` and commit `pinecone/__init__.pyi`. Fix lock drift with `uv lock`.
 - The comment check fails on any comment in a Python file and prints each one as `path:line:col`. The module docstring of `scripts/check_comments.py` lists the tool directives it allows. Delete the comment, or carry its meaning in a name or a docstring.
-- The `url-scheme` and `pinecone-host` rules run in the unit suite: only `normalize_host()` may add a URL scheme, and only `pinecone/_internal/constants.py` may name a `*.pinecone.io` host.
+- The `url-scheme` and `pinecone-host` rules run in CI's `architecture` job: only `normalize_host()` may add a URL scheme, and only `pinecone/_internal/constants.py` may name a `*.pinecone.io` host.
 
 ## 2. Targeted unit tests
 
@@ -82,7 +82,7 @@ uv run --no-sync python scripts/check_redirect_anchors.py
 - The HTML build treats warnings as errors, and `-E` forces a full rebuild, as CI does. Offline, it exits non-zero because of unreachable intersphinx inventories and the `await` reference that depends on them. The `if` line passes such a build only when Sphinx finished and printed no warning, error or traceback outside those two messages. It must print `docs: ok`. Anything else is a real failure, including a build that never reached Sphinx. The HTML is still written, so the two URL checks still run.
 - CI's docs job installs only the `docs` extra, so a build that depends on a dev-only package passes locally and fails in CI.
 
-## 4. Full unit suite (CI job `unit-tests`)
+## 4. Full unit suite (CI jobs `unit-tests`, `architecture`)
 
 ```bash
 uv run --no-sync pytest tests/unit -q -rfEs -p no:cacheprovider > /tmp/unit.log 2>&1; echo "rc=$?"
@@ -92,7 +92,7 @@ tail -15 /tmp/unit.log
 - The suite takes 2-3 minutes. Raise the command timeout (for example to 600000 ms) or run it in the background. Judge the `rc`; a pipe into `tail` would hide it.
 - To finish sooner, add `-n 6` (pytest-xdist). If workers report different test collections, a parametrize id is not deterministic: give that parameter an explicit id.
 - Pass means `rc=0`, no failures or errors, and only these skips: `tqdm` not installed (`test_batching.py`), `TCP_KEEPIDLE` on non-Linux (`test_socket_options.py`), and the missing API spec checkout (`tooling/test_api_coverage.py`). Any other skip, especially an `importorskip("pinecone._grpc")`, means the extension is missing or stale, so rerun setup.
-- CI runs Python 3.10-3.15 with `-v --cov --cov-report=term-missing --durations=25`. Locally, one Python is enough. Don't add `--python` to a `--no-sync` run: uv warns and runs the venv's Python anyway.
+- CI splits this command in two. `architecture` runs `tests/unit/architecture` on Python 3.10 and 3.15, and `unit-tests` runs the rest on 3.10-3.15 with `-v --cov --cov-report=term-missing --durations=25`. Locally, one Python is enough. Don't add `--python` to a `--no-sync` run: uv warns and runs the venv's Python anyway.
 
 ## 5. When the change calls for them
 
