@@ -24,19 +24,18 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 BANNED = ("pandas", "numpy", "pinecone._grpc", "tqdm", "multiprocessing")
 
 
-def _ruff_tid253(source: str, filename: str) -> str:
+def _ruff(source: str, filename: str, *options: str) -> str:
     result = subprocess.run(  # noqa: S603 — fixed argv, source passed on stdin
         [
             sys.executable,
             "-m",
             "ruff",
             "check",
-            "--select",
-            "TID253",
             "--output-format",
             "concise",
             "--stdin-filename",
             filename,
+            *options,
             "-",
         ],
         input=source,
@@ -50,18 +49,30 @@ def _ruff_tid253(source: str, filename: str) -> str:
     return result.stdout
 
 
+def ban_is_in_force(module: str, *options: str) -> bool:
+    """Whether ruff refuses a module-level import of *module* in the library."""
+    source = f"from __future__ import annotations\n\nimport {module}\n"
+    reported = _ruff(source, "pinecone/_tid253_probe.py", *options)
+    return f"`{module}` is banned at the module level" in reported
+
+
 @pytest.mark.parametrize("module", BANNED)
 def test_module_level_import_is_flagged_in_the_library(module: str) -> None:
-    source = f"from __future__ import annotations\n\nimport {module}\n"
-    reported = _ruff_tid253(source, "pinecone/_tid253_probe.py")
-    if f"`{module}` is banned at the module level" not in reported:
+    if not ban_is_in_force(module):
         at = where_text(REPO_ROOT / "pyproject.toml", "^banned-module-level-imports")
         enforce(
             RULE,
             [f"{at}  ruff no longer refuses a module-level import of {module}"],
             change=f"put {module} back in banned-module-level-imports under "
-            "[tool.ruff.lint.flake8-tidy-imports], the way the other optional modules are listed",
+            "[tool.ruff.lint.flake8-tidy-imports], the way the other optional modules are listed, "
+            "and keep TID253 on in [tool.ruff.lint]",
         )
+
+
+@pytest.mark.parametrize("option", ['lint.ignore = ["TID253"]', 'lint.select = ["E"]'])
+@pytest.mark.parametrize("module", BANNED)
+def test_check_flags_a_disabled_rule(module: str, option: str) -> None:
+    assert not ban_is_in_force(module, "--config", option)
 
 
 def test_a_ruff_that_cannot_start_is_a_checker_error(
@@ -70,7 +81,7 @@ def test_a_ruff_that_cannot_start_is_a_checker_error(
     (tmp_path / "ruff.py").write_text("raise SystemExit('ruff is broken')\n", encoding="utf-8")
     monkeypatch.setenv("PYTHONPATH", str(tmp_path))
     with pytest.raises(CheckerError, match="ruff is broken"):
-        _ruff_tid253("import pandas\n", "pinecone/_tid253_probe.py")
+        _ruff("import pandas\n", "pinecone/_tid253_probe.py")
 
 
 def test_function_local_and_type_checking_imports_are_allowed() -> None:
@@ -80,4 +91,4 @@ def test_function_local_and_type_checking_imports_are_allowed() -> None:
         "if TYPE_CHECKING:\n    import pandas\n\n\n"
         "def f() -> None:\n    import numpy\n    from pinecone import _grpc\n"
     )
-    assert "TID253" not in _ruff_tid253(source, "pinecone/_tid253_probe.py")
+    assert "TID253" not in _ruff(source, "pinecone/_tid253_probe.py")
