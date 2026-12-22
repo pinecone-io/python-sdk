@@ -56,7 +56,7 @@ Import a resource class inside the property that returns it, store the instance 
 - **Why:** A program that only queries an index should not load every other resource.
 - **Copy this:** The `backups` property in `pinecone/_client.py`.
 - **Enforced by:** `test_import_layers.py` (contract C7).
-- **Not covered yet:** The checks don't cover `Admin`, `pinecone/grpc/` or the `__init__.py` of `pinecone/async_client/`.
+- **Not covered yet:** The check covers imports only, so a property that builds a new resource on each access passes. It doesn't cover `Admin`, `pinecone/grpc/` or the `__init__.py` of `pinecone/async_client/`.
 
 ### Rule 3: sync, async and gRPC clients offer the same methods
 
@@ -124,7 +124,7 @@ A deprecated or legacy method calls its replacement and returns the result. It h
 On a new resource, `list()` returns `Paginator[Item]` (or `AsyncPaginator[Item]`) and walks every page. A separately named method returns one page.
 
 - **Why:** A loop over a single page stops early and says nothing, so the caller loses data without an error.
-- **Copy this:** `Documents.list` in `pinecone/client/documents.py`.
+- **Copy this:** `Assistants` in `pinecone/client/assistants.py`: `list()` returns a paginator, and `list_page()` returns one page.
 - **Exceptions:** Some older resources return one page or an iterator of pages. They keep doing so, because a change would break callers. Don't copy them.
 - **Enforced by:** nothing yet. Follow it anyway.
 
@@ -133,15 +133,15 @@ On a new resource, `list()` returns `Paginator[Item]` (or `AsyncPaginator[Item]`
 Export a name through `_LAZY_IMPORTS` in `pinecone/__init__.py`. Never import pandas, numpy, tqdm, multiprocessing or `pinecone._grpc` at module level. Declare every module that `pinecone/` imports eagerly as a runtime dependency.
 
 - **Why:** It sets the start-up cost of every program that uses the SDK, and it lets the SDK install without the optional extras.
-- **Copy this:** `import pinecone` loads one module.
+- **Copy this:** The `"Admin"` entry in `_LAZY_IMPORTS`, and `_na_singletons` in `pinecone/_internal/dataframe.py`, which imports pandas inside the function.
 - **Enforced by:** `test_import_budget.py`, `test_module_level_import_ban.py`, `test_declared_dependencies.py`, `test_lazy_dir.py`, `test_lazy_models_exports.py`.
 
 ### Rule 12: responses are msgspec structs that share to_dict()
 
-A response is a keyword-only `msgspec.Struct` with `StructDictMixin`, which gives it `to_dict()`, item access and a readable repr. Don't use pydantic or dataclasses for responses.
+A response is a keyword-only `msgspec.Struct` with `StructDictMixin`, which gives it `to_dict()` and item access. If it has a field named `keys`, `values` or `items`, use `DictLikeStruct` instead, because `StructDictMixin` defines methods with those names. Both are in `pinecone/models/_mixin.py`. Don't use pydantic or dataclasses for responses.
 
 - **Why:** People expect every response to behave the same way.
-- **Copy this:** `ContextOptions` in `pinecone/models/assistant/options.py`.
+- **Copy this:** `ListAssistantsResponse` in `pinecone/models/assistant/list.py`.
 - **Enforced by:** nothing yet. Follow it anyway.
 
 ### Rule 13: API versions, hosts and paths come from one place
@@ -154,10 +154,10 @@ Take API versions and Pinecone hosts from `pinecone/_internal/constants.py`. Add
 
 ### Rule 14: waiting uses the shared helper
 
-Don't write a sleep loop in a resource. Compute each sleep with `poll_sleep_seconds` and check the limit with `validate_wait_timeout`, both in `pinecone/_internal/indexes_helpers.py`.
+To wait for an index to be ready, call `poll_index_until_ready` or `async_poll_index_until_ready`. For any other wait, write a loop only if it computes each sleep with `poll_sleep_seconds` and checks the limit with `validate_wait_timeout`. All four are in `pinecone/_internal/indexes_helpers.py`.
 
 - **Why:** Hand-written loops have accepted negative timeouts, slept past the deadline and missed a failed state.
-- **Copy this:** `Indexes.delete` in `pinecone/client/indexes.py`.
+- **Copy this:** `Indexes.delete` in `pinecone/client/indexes.py`, which waits for an index to be gone.
 - **Enforced by:** nothing yet. Follow it anyway.
 
 ### Rule 15: unit tests are sealed, and every API operation has a conformance test
@@ -176,6 +176,7 @@ A unit test never reads a `PINECONE_*` variable or reaches the network. Each ope
 A helper in `pinecone/_internal/` has a caller outside its own tests.
 
 - **Why:** Unused code still has to be read and maintained.
+- **Copy this:** `poll_sleep_seconds` in `pinecone/_internal/indexes_helpers.py`, which `Indexes.delete` calls.
 - **Enforced by:** `test_orphaned_helpers.py`.
 
 ### Rule S2: public type hints resolve at runtime
@@ -183,6 +184,7 @@ A helper in `pinecone/_internal/` has a caller outside its own tests.
 `typing.get_type_hints()` works on the public schema builder and documents methods.
 
 - **Why:** Tools that read annotations at runtime, such as agent frameworks, break when a name can't be found.
+- **Copy this:** `pinecone/schema_builder.py`, which imports `FieldEmbedConfig` at module level because `add_string_field` names it in a type hint.
 - **Enforced by:** `test_public_type_hints_resolve.py`.
 
 ### Rule S3: every check in this directory explains its failure
@@ -190,4 +192,5 @@ A helper in `pinecone/_internal/` has a caller outside its own tests.
 Every test module here declares its rule, and every failure prints the shared message. Every exemption has a reason and still applies.
 
 - **Why:** A reader who sees an ordinary assertion error may edit the test instead of the code.
+- **Copy this:** `test_no_orjson.py`, which declares `RULE` and reports through `enforce()`.
 - **Enforced by:** `test_failure_messages.py`, `test_exemptions.py`.
