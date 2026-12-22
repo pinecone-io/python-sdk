@@ -269,7 +269,7 @@ def test_import_layer_contracts_hold(rule: Rule) -> None:
 def unlisted_old_paths(root: Path) -> list[str]:
     """Modules that call themselves a backwards-compatibility shim but are not in OLD_PATHS."""
     found = []
-    for path in _python_files(root):
+    for path in files_read_for("import-layer", root):
         doc = ast.get_docstring(ast.parse(path.read_text(encoding="utf-8"))) or ""
         module = _module_name(path, root)[0]
         says_so = doc.startswith(
@@ -291,7 +291,7 @@ def test_every_backwards_compatibility_module_is_in_old_paths() -> None:
 
 
 def test_every_old_path_exists() -> None:
-    modules = {_module_name(path, REPO_ROOT)[0] for path in _python_files(REPO_ROOT)}
+    modules = {_module_name(path, REPO_ROOT)[0] for path in files_read_for("import-layer")}
     assert set(OLD_PATHS) <= modules
 
 
