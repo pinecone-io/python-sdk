@@ -53,6 +53,7 @@ def test_no_new_top_level_methods(cls: type) -> None:
             )
             for name in sorted(_public_methods(cls))
         ],
+        owner=cls.__name__,
     )
     enforce(
         RULE,
