@@ -152,7 +152,7 @@ _GRPC_PROXY_REMEDY = (
 
 
 def _try_parse_url(url: str) -> httpx.URL | None:
-    import httpx
+    import httpx  # sdk-lint: allow import-layer - parses proxy URLs as httpx does
 
     try:
         return httpx.URL(url)
