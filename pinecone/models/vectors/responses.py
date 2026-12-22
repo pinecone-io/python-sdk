@@ -514,10 +514,11 @@ class UpdateResponse(DictLikeStruct, Struct, rename="camel", kw_only=True, gc=Fa
 
     Attributes:
         matched_records (int | None): Vectors the update matched, or ``None`` when no
-            count was reported. A by-filter update is the case that reports one; pass
-            ``dry_run=True`` to get the count without applying the change. Updates apply
-            asynchronously, so a count here is a point-in-time figure rather than a
-            guarantee that the writes have landed.
+            count was reported. It is always ``None`` for a by-ID update, and may be
+            ``None`` for a by-filter update. Pass ``dry_run=True`` to get the count
+            without applying the change. Updates apply asynchronously, so a count here
+            is a point-in-time figure rather than a guarantee that the writes have
+            landed.
         response_info (ResponseInfo | None): HTTP response metadata (request ID, LSN
             values), or ``None`` if not populated.
     """
