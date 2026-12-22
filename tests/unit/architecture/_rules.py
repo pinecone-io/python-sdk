@@ -205,7 +205,9 @@ def failure_message(
         parts.append(
             _paragraph(
                 "What to change: delete an exemption that excuses nothing, and give every "
-                "other one a reason. Deleting one that no longer applies needs no request."
+                "other one a reason. Deleting one that no longer applies is right. If it is "
+                "listed in a file under tests/unit/architecture/, the pull request then needs a "
+                "maintainer to add the `architecture-change` label."
             )
         )
     instruction = (

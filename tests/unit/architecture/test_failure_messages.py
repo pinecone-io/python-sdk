@@ -162,6 +162,11 @@ def test_a_stale_exemption_is_reported_as_one() -> None:
     message = failure_message(RULES["4"], stale=["pinecone/x.py:1  excuses nothing"])
     assert "Exemptions that need attention:\n  pinecone/x.py:1  excuses nothing" in message
     assert "delete an exemption that excuses nothing" in message
+    assert (
+        "Deleting one that no longer applies is right. If it is listed in a file under "
+        "tests/unit/architecture/, the pull request then needs a maintainer to add the "
+        "`architecture-change` label."
+    ) in " ".join(message.split())
 
 
 def test_enforce_passes_with_nothing_to_report() -> None:

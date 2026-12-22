@@ -143,6 +143,9 @@ def failure(changes: list[str]) -> str:
 If you changed one of these to make a failing check pass, undo that and change your code
 instead. The rules and their reasons are in tests/unit/architecture/README.md.
 
+Deleting an exemption that no longer applies is correct. Keep the deletion, and ask a
+maintainer to add the `{LABEL}` label.
+
 If the change to the rule was asked for, say so in the pull request description. A
 maintainer then adds the `{LABEL}` label, and this check runs again. Don't add the label
 yourself unless you are a maintainer."""

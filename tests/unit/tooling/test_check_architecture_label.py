@@ -91,6 +91,10 @@ def test_a_design_change_needs_the_label(path: str, capsys: pytest.CaptureFixtur
     assert f"  {path}\n" in output
     assert "change your code" in output
     assert "maintainer then adds the `architecture-change` label" in output
+    assert (
+        "Deleting an exemption that no longer applies is correct. Keep the deletion, and ask a "
+        "maintainer to add the `architecture-change` label."
+    ) in " ".join(output.split())
     assert "pinecone/index/__init__.py" not in output
 
     assert _run(FakeGitHub(path, labels=("bug", "architecture-change"))) == 0
