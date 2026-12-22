@@ -1,15 +1,18 @@
 """Public methods take keyword arguments, and say so when they are given positional ones.
 
 A method may take one leading identifier by position, such as ``name`` or ``id``. Any more
-and its parameters can no longer be reordered without breaking callers. A method that takes
-none is guarded by ``@keyword_only_methods``, so misuse names the parameters to use instead
-of raising Python's "takes 1 positional argument but 3 were given".
+and its parameters can no longer be reordered without breaking callers. Every client and
+resource class carries ``@keyword_only_methods`` itself, even when its parent does or it has
+nothing to guard yet. A method that takes none, inherited or not, must be guarded by the
+decorator, so misuse names the parameters to use instead of raising Python's "takes 1
+positional argument but 3 were given". A ``Future`` is what a call returns, so it is left out.
 """
 
 from __future__ import annotations
 
 import inspect
 from collections.abc import Iterable, Iterator
+from concurrent.futures import Future
 from pathlib import Path
 from types import FunctionType
 from typing import Any
@@ -66,6 +69,12 @@ def too_many_positional(classes: Iterable[type]) -> Iterator[tuple[str, str]]:
                 yield family_name(function), text
 
 
+def undecorated(classes: Iterable[type]) -> Iterator[str]:
+    for cls in classes:
+        if not issubclass(cls, Future) and keyword_only.DECORATED_MARK not in vars(cls):
+            yield f"{where(cls)}  {cls.__name__} lacks @keyword_only_methods"
+
+
 def _takes_only_keywords(function: FunctionType) -> bool:
     kinds = [p.kind for p in list(inspect.signature(function).parameters.values())[1:]]
     return inspect.Parameter.KEYWORD_ONLY in kinds and not _positional(function)
@@ -95,6 +104,15 @@ def test_methods_take_at_most_one_positional_argument() -> None:
         change="put `*` after the leading identifier, the way Indexes.delete does",
         exemption="add the method and a reason to EXEMPT in this file",
         stale=stale,
+    )
+
+
+def test_every_class_has_the_decorator() -> None:
+    enforce(
+        RULE,
+        undecorated(client_classes()),
+        change="decorate the class with @keyword_only_methods from "
+        "pinecone/_internal/keyword_only.py, the way Documents does",
     )
 
 
@@ -138,6 +156,18 @@ class _GuardedThings:
     def keywords(self, *, name: str) -> None: ...
 
 
+class _OneIdentifier:
+    def describe(self, name: str, *, timeout: float | None = None) -> None: ...
+
+    def close(self) -> None: ...
+
+
+class _InheritsTheDecorator(_GuardedThings): ...
+
+
+class _Result(Future[None]): ...
+
+
 def test_check_flags_a_method_with_several_positional_arguments() -> None:
     assert [name for name, _ in too_many_positional([_Things])] == [
         "_Things.several",
@@ -145,9 +175,24 @@ def test_check_flags_a_method_with_several_positional_arguments() -> None:
     ]
 
 
-def test_check_flags_a_class_without_the_decorator() -> None:
+def test_check_flags_a_class_with_an_unguarded_method() -> None:
     (problem,) = unguarded([_Things, _GuardedThings])
     assert problem.endswith("_Things does not guard keywords")
+
+
+def test_check_flags_a_class_without_the_decorator_that_has_nothing_to_guard() -> None:
+    assert not list(unguarded([_OneIdentifier]))
+    (problem,) = undecorated([_OneIdentifier, _GuardedThings])
+    assert problem.endswith("_OneIdentifier lacks @keyword_only_methods")
+
+
+def test_check_flags_an_undecorated_subclass_of_a_decorated_class() -> None:
+    (problem,) = undecorated([_InheritsTheDecorator, _GuardedThings])
+    assert problem.endswith("_InheritsTheDecorator lacks @keyword_only_methods")
+
+
+def test_check_leaves_out_what_a_call_returns() -> None:
+    assert not list(undecorated([_Result]))
 
 
 def test_misuse_names_the_parameters_to_use() -> None:
