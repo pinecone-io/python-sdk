@@ -5,7 +5,8 @@ and had to be reworked into ``index.namespace_aliases``. New operations belong
 under a resource property (``index.documents``, ``index.namespaces``,
 ``index.namespace_aliases``). Properties are not checked, so a new resource
 property needs no allowlist entry. The allowlist lives in
-``index_client_methods.txt``; adding a name needs human code-owner approval.
+``index_client_methods.txt``; adding a name needs an explicit
+request and human code-owner approval.
 """
 
 from __future__ import annotations
@@ -17,6 +18,9 @@ import pytest
 
 from pinecone import AsyncIndex, Index
 from pinecone.grpc import GrpcIndex
+from tests.unit.architecture._rules import RULES, enforce, where_member, where_text
+
+RULE = RULES["1"]
 
 ALLOWLIST = Path(__file__).with_name("index_client_methods.txt")
 CLASSES = (Index, AsyncIndex, GrpcIndex)
@@ -52,21 +56,26 @@ def _public_methods(cls: type) -> set[str]:
 @pytest.mark.parametrize("cls", CLASSES, ids=lambda c: c.__name__)
 def test_no_new_top_level_methods(cls: type) -> None:
     unexpected = sorted(_public_methods(cls) - _allowed()[cls.__name__])
-    assert not unexpected, (
-        f"{cls.__name__} has new public top-level method(s): {', '.join(unexpected)}. "
-        "New operations go under a resource property (index.documents, "
-        "index.namespaces, index.namespace_aliases), and every index client "
-        "(Index, AsyncIndex, GrpcIndex) should get the same surface. If a name "
-        "truly belongs at the top level, add it to "
-        "tests/unit/architecture/index_client_methods.txt; that needs human code-owner "
-        "approval, and agents must not add names on their own."
+    enforce(
+        RULE,
+        [
+            f"{where_member(cls, name)}  {cls.__name__}.{name} is a new top-level method"
+            for name in unexpected
+        ],
+        change="move the operation under a resource property (index.documents, index.namespaces, index.namespace_aliases, or a new one), on every "
+        "client in the same change, the way index.documents.upsert() works",
+        exemption="add the name to tests/unit/architecture/index_client_methods.txt; that also needs human "
+        "code-owner approval, and agents must not add names on their own",
     )
 
 
 @pytest.mark.parametrize("cls", CLASSES, ids=lambda c: c.__name__)
 def test_allowlist_has_no_stale_names(cls: type) -> None:
-    stale = sorted(_allowed()[cls.__name__] - _public_methods(cls))
-    assert not stale, (
-        f"{cls.__name__} no longer has {', '.join(stale)}; "
-        "remove the name(s) from tests/unit/architecture/index_client_methods.txt."
+    enforce(
+        RULE,
+        stale=[
+            f"{where_text(ALLOWLIST, rf'^({cls.__name__}: )?{name}$')}  lists {name}, which "
+            f"{cls.__name__} no longer has"
+            for name in sorted(_allowed()[cls.__name__] - _public_methods(cls))
+        ],
     )

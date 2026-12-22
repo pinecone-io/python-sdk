@@ -18,7 +18,12 @@ fails, so no set can go stale silently.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from scripts.find_orphaned_helpers import find_orphaned_helpers
+from tests.unit.architecture._rules import RULES, enforce, where_text
+
+RULE = RULES["S1"]
 
 ACKNOWLEDGED_ORPHANS = frozenset(
     {
@@ -42,23 +47,30 @@ PENDING_CONSUMERS: frozenset[str] = frozenset()
 EXPECTED_ORPHANS = ACKNOWLEDGED_ORPHANS | PENDING_CONSUMERS
 
 
+def _definition(name: str) -> str:
+    return rf"^(async )?def {name}\b"
+
+
+def _entry(name: str) -> str:
+    return rf'^\s+"{name}"'
+
+
 def test_no_new_orphaned_helpers() -> None:
     report = find_orphaned_helpers()
-    found = set(report.orphaned) | set(report.unreferenced)
-
-    new = found - EXPECTED_ORPHANS
-    assert not new, (
-        f"new orphaned helper(s) with no production caller: {sorted(new)}. "
-        "See tickets #337 and #479 "
-        "for the pattern; delete the helper (and its now-dead test), wire it up if it "
-        "was meant to be, or add it to ACKNOWLEDGED_ORPHANS with a tracking issue."
-    )
-
-    stale = EXPECTED_ORPHANS - found
-    assert not stale, (
-        f"the expected-orphan sets are stale: {sorted(stale)} no longer detected as "
-        "orphaned (fixed, deleted, or renamed) -- remove from ACKNOWLEDGED_ORPHANS "
-        "or PENDING_CONSUMERS."
+    found = {**report.orphaned, **report.unreferenced}
+    enforce(
+        RULE,
+        [
+            f"{where_text(path, _definition(name))}  {name} has no caller outside its own tests"
+            for name, path in sorted(found.items())
+            if name not in EXPECTED_ORPHANS
+        ],
+        exemption="add the name to ACKNOWLEDGED_ORPHANS in this file with a tracking issue",
+        stale=[
+            f"{where_text(Path(__file__), _entry(name))}  lists {name}, which is no longer an "
+            "unused helper"
+            for name in sorted(EXPECTED_ORPHANS - set(found))
+        ],
     )
 
 

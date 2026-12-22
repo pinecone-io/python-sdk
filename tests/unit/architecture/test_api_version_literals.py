@@ -24,6 +24,10 @@ import ast
 import re
 from pathlib import Path
 
+from tests.unit.architecture._rules import RULES, enforce
+
+RULE = RULES["13"]
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCANNED = ("pinecone", "tests")
 CONSTANTS = REPO_ROOT / "pinecone" / "_internal" / "constants.py"
@@ -90,7 +94,7 @@ def find_violations(source: str, label: str) -> tuple[list[str], list[str]]:
         window = lines[node.lineno - 1 : max(node.lineno, statement_end.get(id(node), node.lineno))]
         marker = next((m for m in map(MARKER.search, window) if m), None)
         if marker is None:
-            violations.append(f"{where} {node.value!r}")
+            violations.append(f"{where}  {node.value!r}")
         elif not marker.group(1).strip(" -:—()"):
             bare.append(where)
     return violations, bare
@@ -103,20 +107,19 @@ def test_api_version_literals_come_from_constants() -> None:
         found, missing_reason = find_violations(path.read_text(), str(path.relative_to(REPO_ROOT)))
         violations += found
         bare += missing_reason
-    assert not violations, (
-        f"{len(violations)} hard-coded API version literal(s); import the constant from "
-        "pinecone._internal.constants, or add '# api-version-literal: ok - <reason>':\n"
-        + "\n".join(violations)
-    )
-    assert not bare, (
-        "api-version-literal markers need a reason; write "
-        "'# api-version-literal: ok - <reason>': " + ", ".join(bare)
+    enforce(
+        RULE,
+        [f"{violation} is a hard-coded API version" for violation in violations],
+        change="import the version constant from pinecone/_internal/constants.py, the way "
+        "pinecone/_client.py imports CONTROL_PLANE_API_VERSION",
+        exemption="append `# api-version-literal: ok - <reason>` to the line",
+        stale=[f"{line}  the api-version-literal marker needs a reason" for line in bare],
     )
 
 
 def test_check_flags_a_hardcoded_header_version() -> None:
     src = 'headers = {"X-Pinecone-Api-Version": "2026-10"}\n'
-    assert find_violations(src, "x.py") == (["x.py:1 '2026-10'"], [])
+    assert find_violations(src, "x.py") == (["x.py:1  '2026-10'"], [])
 
 
 def test_check_flags_a_bare_marker() -> None:
@@ -148,7 +151,7 @@ assert err.minimum_api_version == "2027-04"
 
 def test_check_flags_a_version_keyed_api_version() -> None:
     src = 'snapshot = {"api_version": "2026-10"}\n'
-    assert find_violations(src, "x.py") == (["x.py:1 '2026-10'"], [])
+    assert find_violations(src, "x.py") == (["x.py:1  '2026-10'"], [])
 
 
 def test_check_limits_a_compound_header_marker_window_to_the_header() -> None:
@@ -158,7 +161,7 @@ def test_check_limits_a_compound_header_marker_window_to_the_header() -> None:
         ") as c:\n"
         '    assert c.v == "2025-10"  # api-version-literal: ok - must differ\n'
     )
-    assert find_violations(src, "x.py") == (["x.py:2 '2025-10'"], [])
+    assert find_violations(src, "x.py") == (["x.py:2  '2025-10'"], [])
 
 
 def test_check_accepts_a_marker_on_a_compound_header() -> None:

@@ -41,6 +41,10 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.architecture._rules import RULES, enforce
+
+RULE = RULES["7"]
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PACKAGE_DIR = REPO_ROOT / "pinecone"
 
@@ -118,15 +122,16 @@ def _advice(name: str) -> str:
     return (
         f"no Pinecone class subclasses {name}: raise a PineconeError subclass from "
         f"pinecone.errors.exceptions if callers cannot depend on catching {name}, "
-        f"otherwise keep it and add `# raise-builtin: <reason>` to the raise"
+        f"otherwise it needs a `# raise-builtin: <reason>` exemption"
     )
 
 
-def find_violations(source: str, path: str) -> list[str]:
-    """Return one message per offending ``raise`` or unused escape hatch in *source*."""
+def find_violations(source: str, path: str) -> tuple[list[str], list[str]]:
+    """Return ``(violations, marker_problems)`` for one file's source."""
     hatches = _escape_hatches(source)
     used: set[int] = set()
-    violations = []
+    violations: list[str] = []
+    marker_problems: list[str] = []
 
     def visit(node: ast.AST, func: ast.FunctionDef | ast.AsyncFunctionDef | None) -> None:
         for child in ast.iter_child_nodes(node):
@@ -148,18 +153,18 @@ def find_violations(source: str, path: str) -> list[str]:
         for line in hatch_lines:
             used.add(line)
             if not hatches[line]:
-                violations.append(
-                    f"{path}:{line}: `# raise-builtin:` needs a reason after the colon"
+                marker_problems.append(
+                    f"{path}:{line}  `# raise-builtin:` needs a reason after the colon"
                 )
         if not hatch_lines:
-            violations.append(f"{path}:{raise_node.lineno}: raise {name}: {_advice(name)}")
+            violations.append(f"{path}:{raise_node.lineno}  raise {name}: {_advice(name)}")
 
     visit(ast.parse(source), None)
     for line in sorted(set(hatches) - used):
-        violations.append(
-            f"{path}:{line}: `# raise-builtin:` is not on a raise of a builtin exception; remove it"
+        marker_problems.append(
+            f"{path}:{line}  `# raise-builtin:` is not on a raise of a builtin exception; remove it"
         )
-    return violations
+    return violations, marker_problems
 
 
 def _library_files() -> list[Path]:
@@ -174,17 +179,24 @@ def _library_files() -> list[Path]:
 def test_library_raises_pinecone_exception_classes() -> None:
     files = _library_files()
     assert len(files) > 100, f"scanned only {len(files)} files under {PACKAGE_DIR}"
-    violations = []
+    violations: list[str] = []
+    marker_problems: list[str] = []
     for path in files:
         rel = path.relative_to(REPO_ROOT).as_posix()
-        violations.extend(find_violations(path.read_text(encoding="utf-8"), rel))
-    assert not violations, (
-        "Library code must raise the SDK's exception classes, not bare builtins:\n"
-        + "\n".join(violations)
+        found, problems = find_violations(path.read_text(encoding="utf-8"), rel)
+        violations += found
+        marker_problems += problems
+    enforce(
+        RULE,
+        violations,
+        change="raise the class each line names, or one that subclasses the builtin callers catch, "
+        "the way PineconeValueError does",
+        exemption="add `# raise-builtin: <reason>` to the raise",
+        stale=marker_problems,
     )
 
 
-def _check(source: str) -> list[str]:
+def _check(source: str) -> tuple[list[str], list[str]]:
     return find_violations(textwrap.dedent(source), "example.py")
 
 
@@ -212,7 +224,8 @@ def _check(source: str) -> list[str]:
     ],
 )
 def test_flags_builtin_raise(source: str, expected: str) -> None:
-    violations = _check(source)
+    violations, marker_problems = _check(source)
+    assert marker_problems == []
     assert len(violations) == 1, violations
     assert expected in violations[0]
 
@@ -238,21 +251,24 @@ def test_flags_builtin_raise(source: str, expected: str) -> None:
     ],
 )
 def test_allows(source: str) -> None:
-    assert _check(source) == []
+    assert _check(source) == ([], [])
 
 
 def test_escape_hatch_needs_a_reason() -> None:
-    violations = _check("raise KeyError('x')  # raise-builtin:\n")
-    assert violations == ["example.py:1: `# raise-builtin:` needs a reason after the colon"]
+    violations, marker_problems = _check("raise KeyError('x')  # raise-builtin:\n")
+    assert violations == []
+    assert marker_problems == ["example.py:1  `# raise-builtin:` needs a reason after the colon"]
 
 
 def test_escape_hatch_must_sit_on_a_builtin_raise() -> None:
-    violations = _check("x = 1  # raise-builtin: not a raise\n")
-    assert len(violations) == 1
-    assert "not on a raise of a builtin exception" in violations[0]
+    violations, marker_problems = _check("x = 1  # raise-builtin: not a raise\n")
+    assert violations == []
+    assert len(marker_problems) == 1
+    assert "not on a raise of a builtin exception" in marker_problems[0]
 
 
 def test_escape_hatch_in_a_string_is_not_a_hatch() -> None:
-    violations = _check("raise KeyError('# raise-builtin: inside the message')\n")
+    violations, marker_problems = _check("raise KeyError('# raise-builtin: inside the message')\n")
+    assert marker_problems == []
     assert len(violations) == 1
     assert "no Pinecone class subclasses KeyError" in violations[0]
