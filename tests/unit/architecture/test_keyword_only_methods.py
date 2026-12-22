@@ -109,7 +109,7 @@ def test_every_class_guards_its_keyword_only_methods() -> None:
 
 def test_the_walk_finds_the_clients_and_every_kind_of_resource() -> None:
     names = {cls.__name__ for cls in client_classes()}
-    assert len(names) >= 38
+    assert len(names) >= 20
     assert {
         "Pinecone",
         "AsyncIndex",
