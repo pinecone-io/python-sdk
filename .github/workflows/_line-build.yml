@@ -1,0 +1,357 @@
+name: Line build
+
+# Builds the wheels and sdist of one commit of one release line, and checks
+# them. The build matrix, toolchain and package checks come from the plan that
+# scripts/release/lines.py prints. The commit supplies only the source: the
+# checking scripts come from the workflow's own commit, and are checked out
+# after the build so that they can't end up in a package.
+
+on:
+  workflow_call:
+    inputs:
+      sha:
+        description: 'Full SHA of the commit to build'
+        required: true
+        type: string
+      version:
+        description: 'Version the commit carries, such as 10.3.1'
+        required: true
+        type: string
+      plan:
+        description: 'JSON printed by `lines.py plan` for that commit'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  # arduino/setup-protoc@v3.0.0 has no Node.js 24 release yet
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  PLAN: ${{ inputs.plan }}
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  wheels:
+    name: ${{ fromJSON(inputs.plan).line }} wheel ${{ matrix.wheel.target }}
+    runs-on: ${{ matrix.wheel.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        wheel: ${{ fromJSON(inputs.plan).recipe.wheels }}
+    env:
+      TARGET: ${{ matrix.wheel.target }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
+        with:
+          python-version: "3.12"
+
+      - name: Note the time the build starts
+        id: start
+        run: echo "time=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+      # Linux wheels build in a container, where the before-script installs it.
+      - name: Install protoc (non-Linux)
+        if: fromJSON(inputs.plan).recipe.backend == 'maturin' && runner.os != 'Linux'
+        uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b  # v3.0.0
+        with:
+          version: ${{ fromJSON(inputs.plan).recipe.protoc }}
+          repo-token: ${{ github.token }}
+
+      - name: Build wheel (maturin)
+        if: fromJSON(inputs.plan).recipe.backend == 'maturin'
+        uses: PyO3/maturin-action@04ac600d27cdf7a9a280dadf7147097c42b757ad  # v1.50.1
+        env:
+          # The action passes only variables with certain prefixes, such as
+          # MATURIN_, into the build container.
+          MATURIN_PROTOC_VERSION: ${{ fromJSON(inputs.plan).recipe.protoc }}
+        with:
+          target: ${{ matrix.wheel.target }}
+          rust-toolchain: ${{ fromJSON(inputs.plan).rust }}
+          args: --release --locked --out dist
+          manylinux: ${{ matrix.wheel.manylinux || 'auto' }}
+          before-script-linux: |
+            case "$(uname -m)" in
+              x86_64)
+                PROTOC_ARCH="linux-x86_64"
+                PROTOC_SHA256="0ad949f04a6a174da83cdcbdb36dee0a4925272a5b6d83f79a6bf9852076d53f"
+                ;;
+              aarch64)
+                PROTOC_ARCH="linux-aarch_64"
+                PROTOC_SHA256="1de522032a8b194002fe35cab86d747848238b5e4de4f99648372079f5b46f9a"
+                ;;
+              *)
+                echo "Unsupported architecture: $(uname -m)" >&2
+                exit 1
+                ;;
+            esac
+            PROTOC_ZIP="protoc-${MATURIN_PROTOC_VERSION}-${PROTOC_ARCH}.zip"
+            curl -fsSLO "https://github.com/protocolbuffers/protobuf/releases/download/v${MATURIN_PROTOC_VERSION}/${PROTOC_ZIP}"
+            echo "${PROTOC_SHA256}  ${PROTOC_ZIP}" | sha256sum -c -
+            python3 -m zipfile -e "${PROTOC_ZIP}" /usr/local
+            chmod +x /usr/local/bin/protoc
+            rm "${PROTOC_ZIP}"
+            mkdir -p target/release-tools
+            rustc --version | tee target/release-tools/rustc
+            maturin --version | tee target/release-tools/maturin
+            protoc --version | tee target/release-tools/protoc
+
+      - name: Install uv
+        if: fromJSON(inputs.plan).recipe.backend == 'pyproject'
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b  # v8.1.0
+        with:
+          enable-cache: false
+
+      - name: Build wheel (pyproject)
+        if: fromJSON(inputs.plan).recipe.backend == 'pyproject'
+        run: |
+          jq -r '.build_constraints[]' <<< "$PLAN" > "${RUNNER_TEMP}/build-constraints.txt"
+          uv build --wheel --out-dir dist --build-constraints "${RUNNER_TEMP}/build-constraints.txt"
+
+      - name: Check out the release scripts
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          path: .release-tooling
+          sparse-checkout: scripts/release
+          persist-credentials: false
+
+      - name: Check the wheel's platform
+        run: python .release-tooling/scripts/release/artifacts.py check-wheel --dist dist --target "$TARGET"
+
+      - name: Record the tools used
+        env:
+          STARTED: ${{ steps.start.outputs.time }}
+        run: |
+          containers=()
+          if [ "$RUNNER_OS" = "Linux" ]; then containers=(--containers-since "$STARTED"); fi
+          python .release-tooling/scripts/release/artifacts.py record-tools \
+            --job "wheel ${TARGET}" --out "${RUNNER_TEMP}/tools.json" --dist dist \
+            --versions target/release-tools "${containers[@]}"
+
+      - name: Upload the tool versions
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f  # v7.0.0
+        with:
+          name: tools-wheel-${{ matrix.wheel.target }}
+          path: ${{ runner.temp }}/tools.json
+          if-no-files-found: error
+
+      - name: Install and check (native host)
+        if: matrix.wheel.install_check && !endsWith(matrix.wheel.target, '-musl')
+        run: |
+          python -m pip install dist/*.whl
+          native=()
+          if [ "$(jq -r .recipe.backend <<< "$PLAN")" = "maturin" ]; then native=(--native); fi
+          python -I .release-tooling/scripts/release/smoke_wheel.py \
+            "$VERSION" "$(jq -r .import_check <<< "$PLAN")" "${native[@]}"
+
+      - name: Install and check (musl, Alpine container)
+        if: matrix.wheel.install_check && endsWith(matrix.wheel.target, '-musl')
+        run: |
+          image="python:3.12-alpine"
+          if [[ "$TARGET" == aarch64-* ]]; then image="arm64v8/python:3.12-alpine"; fi
+          IMPORT_CHECK=$(jq -r .import_check <<< "$PLAN")
+          export IMPORT_CHECK
+          docker run --rm --env VERSION --env IMPORT_CHECK \
+            --volume "$PWD/dist:/dist:ro" \
+            --volume "$PWD/.release-tooling/scripts/release/smoke_wheel.py:/smoke_wheel.py:ro" \
+            "$image" sh -ec '
+              pip install --quiet /dist/*.whl
+              python -I /smoke_wheel.py "$VERSION" "$IMPORT_CHECK" --native
+            '
+
+      - name: Note the skipped install check
+        if: ${{ !matrix.wheel.install_check }}
+        run: echo "::notice::no install check for ${TARGET}, which this runner can't run"
+
+      - name: Upload the wheel
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f  # v7.0.0
+        with:
+          name: wheels-${{ matrix.wheel.target }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  sdist:
+    name: ${{ fromJSON(inputs.plan).line }} sdist
+    if: fromJSON(inputs.plan).recipe.sdist
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
+        with:
+          python-version: "3.12"
+
+      - name: Build sdist (maturin)
+        if: fromJSON(inputs.plan).recipe.backend == 'maturin'
+        uses: PyO3/maturin-action@04ac600d27cdf7a9a280dadf7147097c42b757ad  # v1.50.1
+        with:
+          command: sdist
+          rust-toolchain: ${{ fromJSON(inputs.plan).rust }}
+          args: --out dist
+
+      - name: Install uv
+        if: fromJSON(inputs.plan).recipe.backend == 'pyproject'
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b  # v8.1.0
+        with:
+          enable-cache: false
+
+      - name: Build sdist (pyproject)
+        if: fromJSON(inputs.plan).recipe.backend == 'pyproject'
+        run: |
+          jq -r '.build_constraints[]' <<< "$PLAN" > "${RUNNER_TEMP}/build-constraints.txt"
+          uv build --sdist --out-dir dist --build-constraints "${RUNNER_TEMP}/build-constraints.txt"
+
+      # `maturin sdist` has no --locked, and rewrites a stale Cargo.lock.
+      - name: Check that the build changed no file
+        run: git diff --exit-code
+
+      - name: Check out the release scripts
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          path: .release-tooling
+          sparse-checkout: scripts/release
+          persist-credentials: false
+
+      - name: Record the tools used
+        run: |
+          python .release-tooling/scripts/release/artifacts.py record-tools \
+            --job sdist --out "${RUNNER_TEMP}/tools.json"
+
+      - name: Upload the tool versions
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f  # v7.0.0
+        with:
+          name: tools-sdist
+          path: ${{ runner.temp }}/tools.json
+          if-no-files-found: error
+
+      - name: Upload the sdist
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f  # v7.0.0
+        with:
+          name: sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  # Installs the wheel with only its declared dependencies, so a missing one fails
+  # here rather than on a user's machine.
+  install-check:
+    name: ${{ fromJSON(inputs.plan).line }} install check
+    needs: wheels
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the release scripts
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts/release
+          persist-credentials: false
+
+      - name: Download the built files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          path: dist
+          pattern: 'wheels-*'
+          merge-multiple: true
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b  # v8.1.0
+        with:
+          enable-cache: false
+
+      - name: Set up every Python the line supports
+        run: jq -r '.python[]' <<< "$PLAN" | xargs uv python install
+
+      - name: Install and check the wheel on each Python
+        run: python3 scripts/release/artifacts.py check-install --dist dist --version "$VERSION"
+
+  # `!failure()` lets this run when a recipe builds no sdist and that job is skipped.
+  forbid:
+    name: ${{ fromJSON(inputs.plan).line }} forbidden packages
+    needs: [wheels, sdist]
+    if: ${{ !cancelled() && !failure() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the release scripts
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts/release
+          persist-credentials: false
+
+      - name: Download the built files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          path: dist
+          pattern: '{wheels-*,sdist}'
+          merge-multiple: true
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b  # v8.1.0
+        with:
+          enable-cache: false
+
+      - name: Set up every Python the line supports
+        run: jq -r '.python[]' <<< "$PLAN" | xargs uv python install
+
+      - name: Refuse forbidden packages
+        run: python3 scripts/release/artifacts.py check-forbidden --dist dist
+
+  # Nothing downstream can use the files unless every check passed: dist-all exists
+  # only once this job succeeds.
+  collect:
+    name: ${{ fromJSON(inputs.plan).line }} collect
+    needs: [wheels, sdist, install-check, forbid]
+    if: ${{ !cancelled() && !failure() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the release scripts
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts/release
+          persist-credentials: false
+
+      - name: Download the built files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          path: dist
+          pattern: '{wheels-*,sdist}'
+          merge-multiple: true
+
+      - name: Check the set is complete and write its digests
+        run: |
+          python3 scripts/release/artifacts.py collect \
+            --dist dist --version "$VERSION" --sums SHA256SUMS
+
+      - name: Upload the files
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f  # v7.0.0
+        with:
+          name: dist-all
+          path: dist
+          if-no-files-found: error
+
+      - name: Upload the digests
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f  # v7.0.0
+        with:
+          name: dist-sha256
+          path: SHA256SUMS
+          if-no-files-found: error
