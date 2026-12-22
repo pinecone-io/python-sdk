@@ -41,6 +41,16 @@ def test_only_the_transport_opens_an_http_client() -> None:
     enforce(RULE, other_clients(REPO_ROOT))
 
 
+def test_scan_finds_the_clients_the_transport_opens() -> None:
+    """Guard against a scan that walks no files and passes vacuously."""
+    found = {
+        (source.path, name)
+        for source in source_files(REPO_ROOT)
+        for _, _, name in calls_to(SENDERS, source)
+    }
+    assert {(TRANSPORT, "httpx.Client"), (TRANSPORT, "httpx.AsyncClient")} <= found
+
+
 def _check(tmp_path: Path, source: str, rel: str = "pinecone/client/things.py") -> list[str]:
     path = tmp_path / rel
     path.parent.mkdir(parents=True, exist_ok=True)
