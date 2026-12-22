@@ -63,8 +63,8 @@ def wrapped_fields(value: Any, path: str) -> list[tuple[Any, str]] | None:
     """Return what the encoder writes in place of a dataclass or enum, as ``(value, path)``.
 
     The encoder writes a dataclass as an object of its fields not starting with ``_``
-    and an enum member as its value, so the walks below enter both: a value refused
-    or written as ``null`` inside one is reported at its own path. ``None`` for any
+    and an enum member as its value, so a walk that names a bad value enters both: one
+    refused or written as ``null`` inside is reported at its own path. ``None`` for any
     other value.
     """
     if isinstance(value, Enum):
