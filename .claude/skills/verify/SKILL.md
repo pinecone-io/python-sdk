@@ -99,7 +99,7 @@ uv run --no-sync pytest tests/unit --ignore=tests/unit/architecture -q -rfEs -p 
 tail -15 /tmp/unit.log
 ```
 
-- This skips `tests/unit/architecture`, as CI does, because step 1 ran it.
+- This skips `tests/unit/architecture`, as CI does. If any file changed after step 1 passed, run step 1 again before you report a pass. That includes changes from `ruff check --fix`, `ruff format`, and a regenerated stub.
 - The suite takes 2-3 minutes. Raise the command timeout (for example to 600000 ms) or run it in the background. Judge the `rc`; a pipe into `tail` would hide it.
 - Don't use `-n`: test collection differs between xdist workers, so it fails before any test runs.
 - Pass means `rc=0`, no failures or errors, and only these skips: `tqdm` not installed (`test_batching.py`), `TCP_KEEPIDLE` on non-Linux (`test_socket_options.py`), and the missing API spec checkout (`tooling/test_api_coverage.py`). Any other skip, especially an `importorskip("pinecone._grpc")`, means the extension is missing or stale, so rerun setup.
