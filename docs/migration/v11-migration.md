@@ -82,8 +82,8 @@ gRPC error status on a 2xx response, and an infinite timeout with `grpc=True`.
 
 - Passing a `Decimal`, `bytes`, or `timedelta` value to `documents.update` or in a
   documents `filter`, a `set` to `documents.update`, or a NaN or infinite float in
-  a REST request body other than index create, configure, and
-  `create_index_from_backup`. These raise before the request is sent. See
+  a REST request body. These raise before the request is sent, except a NaN or
+  infinite float in three calls in `11.0.0` and `11.1.0`. See
   [More requests are checked before they're sent](#v11-client-side-checks).
 - Filtering documents with `$eq` on a `datetime` that a `10.x` update stored. A
   UTC `datetime` is now written with `+00:00` where `10.x` wrote `Z`, so the
@@ -754,6 +754,10 @@ index.documents.fetch(namespace="products", ids=["sku-1"], timeout=5.0)
 **NaN and infinity.** A NaN or infinite float in a REST request body raises
 `PineconeValueError` naming the field. `10.x` sent it as `null`, so the value was
 not stored.
+
+In `11.0.0` and `11.1.0`, `indexes.create`, `indexes.configure`, and
+`create_index_from_backup` send a NaN or infinite float as `null`. Later releases
+refuse it in those calls too.
 
 ```python
 index.documents.upsert(

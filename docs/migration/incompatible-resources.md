@@ -99,7 +99,8 @@ line. The text is fixed for each resource type and does not include a count:
 IncompatibleResourceWarning: Some indexes in this project use features that
 API version 2026-10 can't represent, so they are not included in list results. The
 result's .incompatible attribute names them and the API versions that can
-describe them. Upgrade the Pinecone SDK to work with them.
+describe them. Upgrade the Pinecone SDK to work with those that name a
+`minimum_api_version`.
 ```
 
 Indexes, collections, backups, restore jobs and backup schedules each warn
