@@ -51,7 +51,6 @@ EXEMPT = {
     "AsyncPinecone.index(grpc)": "gRPC has no async client",
     "AsyncPinecone.index(pool_threads)": _LEGACY,
     "AsyncPinecone.index(return)": "the sync method can return a GrpcIndex",
-    "GrpcIndex.__repr__": "shows the host; the REST index clients keep Python's default",
     "GrpcIndex.documents": "document operations have no gRPC endpoint",
     "Index.delete_async": _FUTURE,
     "Index.fetch_async": _FUTURE,
