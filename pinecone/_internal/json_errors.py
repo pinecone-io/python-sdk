@@ -78,6 +78,15 @@ def wrapped_fields(value: Any, path: str) -> list[tuple[Any, str]] | None:
     return None
 
 
+class _DictKey:
+    """A dict key waiting its turn in the walk, just before the value it names."""
+
+    __slots__ = ("key",)
+
+    def __init__(self, key: Any) -> None:
+        self.key = key
+
+
 def locate_unencodable(body: Any, path_prefix: str = "") -> tuple[str, str] | None:
     """Find the value in *body* that the encoder refused, as ``(path, reason)``.
 
@@ -122,19 +131,20 @@ def locate_unencodable(body: Any, path_prefix: str = "") -> tuple[str, str] | No
                     f"string, or use a value within that range"
                 )
             continue
+        if isinstance(value, _DictKey):
+            key = value.key
+            if not isinstance(key, str):
+                return where, (
+                    f"dict key {_clip_repr(key)} is not a string. JSON object keys must be strings"
+                )
+            if not _is_valid_utf8(key):
+                return where, f"dict key {_clip_repr(key)} is not valid UTF-8"
+            continue
         if isinstance(value, dict):
-            items = list(value.items())
-            for key, _ in items:
-                if not isinstance(key, str):
-                    return where, (
-                        f"dict key {_clip_repr(key)} is not a string. JSON object keys "
-                        f"must be strings"
-                    )
-                if not _is_valid_utf8(key):
-                    return where, f"dict key {_clip_repr(key)} is not valid UTF-8"
-            for key, item in reversed(items):
-                child = f"{path}.{key}" if path else str(key)
-                stack.append((item, child, depth + 1))
+            for key, item in reversed(list(value.items())):
+                if isinstance(key, str):
+                    stack.append((item, f"{path}.{key}" if path else str(key), depth + 1))
+                stack.append((_DictKey(key), path, depth))
             continue
         if isinstance(value, list) or type(value) is tuple:
             stack.extend(
