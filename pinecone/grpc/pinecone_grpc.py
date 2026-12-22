@@ -18,12 +18,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from pinecone._client import Pinecone
+from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError
 
 if TYPE_CHECKING:
     from pinecone.grpc import GrpcIndex
 
 
+@keyword_only_methods
 class PineconeGRPC(Pinecone):
     """Legacy gRPC client. Subclass of :class:`Pinecone`; data-plane
     calls via :meth:`Index` use gRPC instead of HTTP.
