@@ -136,7 +136,9 @@ Export a name through `_LAZY_IMPORTS` in `pinecone/__init__.py`. Never import pa
 
 ### Rule 12: responses are msgspec structs that share to_dict()
 
-A response is a keyword-only `msgspec.Struct` with `StructDictMixin`, which gives it `to_dict()` and item access. If it has a field named `keys`, `values` or `items`, use `DictLikeStruct` instead, because `StructDictMixin` defines methods with those names. Both are in `pinecone/models/_mixin.py`. Don't use pydantic or dataclasses for responses.
+A response is a keyword-only `msgspec.Struct` with `StructDictMixin`, which gives it `to_dict()` and item access. If it has a field named `keys`, `values` or `items`, use `DictLikeStruct` instead, because `StructDictMixin` defines methods with those names.
+
+Both are in `pinecone/models/_mixin.py`. Don't use pydantic or dataclasses for responses.
 
 - **Why:** People expect every response to behave the same way.
 - **Copy this:** `ListAssistantsResponse` in `pinecone/models/assistant/list.py`.
