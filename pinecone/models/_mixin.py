@@ -8,8 +8,8 @@ Two mixins are provided:
   like ``values`` or ``keys``, so it is safe for models such as ``Vector`` or
   ``SparseValues`` that declare a field called ``values``.
 - :class:`StructDictMixin` — extends :class:`DictLikeStruct` with the full
-  ``keys``/``values``/``items``/``__len__`` surface that assistant-domain
-  models need. Do not use this one on a struct that has a field named
+  ``keys``/``values``/``items``/``__len__`` surface. This is the default for
+  a response model. Do not use this one on a struct that has a field named
   ``keys``, ``values``, or ``items``.
 """
 
