@@ -22,9 +22,6 @@ RULE = RULES["5"]
 OWNERS = ("pinecone/_internal/http_client.py", "pinecone/_internal/json_codec.py")
 ENCODERS = frozenset(
     {
-        "json.dump",
-        "json.dumps",
-        "json.JSONEncoder",
         "msgspec.json.encode",
         "msgspec.json.Encoder",
         "pinecone._internal.json_codec.dumps",
@@ -80,7 +77,6 @@ def _check(tmp_path: Path, source: str, rel: str = "pinecone/client/things.py") 
         ("from msgspec import json\njson.encode({})\n", "msgspec.json.encode"),
         ("from msgspec.json import encode as e\ne({})\n", "msgspec.json.encode"),
         ("import msgspec\nmsgspec.json.Encoder().encode({})\n", "msgspec.json.Encoder"),
-        ("import json\njson.dumps({})\n", "json.dumps"),
         (
             "def f():\n    from pinecone._internal.json_codec import dumps\n    return dumps({})\n",
             "pinecone._internal.json_codec.dumps",
@@ -119,7 +115,10 @@ def test_the_transport_may_encode(tmp_path: Path, rel: str) -> None:
 
 
 def test_a_use_is_reported_by_the_function_that_holds_it(tmp_path: Path) -> None:
-    source = "import json\nclass Things:\n    def make(self):\n        return json.dumps({})\n"
+    source = (
+        "import msgspec\nclass Things:\n    def make(self):\n"
+        "        return msgspec.json.encode({})\n"
+    )
     _check(tmp_path, source)
     [(place, text)] = other_encoders(tmp_path)
     assert place == "pinecone/client/things.py: Things.make"
