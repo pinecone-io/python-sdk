@@ -43,7 +43,7 @@ dependencies = [
     # Imported at module scope by pinecone/async_client/assistants.py for async
     # file IO. httpx happens to require it too, but every module the package
     # imports eagerly is declared here rather than left to a transitive accident
-    # — tests/unit/tooling/test_declared_dependencies.py enforces that.
+    # — tests/unit/architecture/test_declared_dependencies.py enforces that.
     "anyio>=4.0",
 ]
 

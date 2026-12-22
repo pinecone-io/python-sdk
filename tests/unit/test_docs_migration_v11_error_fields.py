@@ -25,7 +25,7 @@ INCOMPATIBLE = {
         "details": {
             "api_version": "2026-10",
             "minimum_api_version": "2027-04",
-        },  # api-version-literal: ok - server error detail fixture
+        },  # sdk-lint: allow api-version-literal - server error detail fixture
     },
     "status": 412,
 }

@@ -1,7 +1,6 @@
 # Contributing
 
-- **Index client API shape:** put new data-plane operations under a resource property (`index.documents`, `index.namespaces`, `index.namespace_aliases`), not as top-level methods on `Index`, `AsyncIndex` or `GrpcIndex`. `tests/unit/tooling/test_index_client_methods.py` enforces this against `tests/unit/tooling/index_client_methods.txt`; adding a name there needs human code-owner approval, and agents must not add names on their own.
-- **Pinecone client API shape:** put new control-plane operations under a resource property (`pc.indexes`, `pc.collections`, `pc.backups`, `pc.restore_jobs`, `pc.backup_schedules`, `pc.inference`, `pc.assistants`, or a new one), not as top-level methods on `Pinecone`, `AsyncPinecone` or `PineconeGRPC`. `tests/unit/tooling/test_pinecone_client_methods.py` enforces this against `tests/unit/tooling/pinecone_client_methods.txt`; adding a name there needs human code-owner approval, and agents must not add names on their own.
+- **Design rules:** [`tests/unit/architecture/README.md`](tests/unit/architecture/README.md) lists the rules new code follows, such as where a new operation goes, with an example of each to copy. The `Architecture` CI check enforces some of them, and the README says which. Follow the others too. If the check fails, change your code, not the test.
 - **No code comments:** CI fails on any comment in a Python file that is not a tool directive such as `# noqa` or `# type: ignore[...]`; carry the meaning in a name, a type or a docstring instead.
   - Run `python3 scripts/check_comments.py` to check locally. Its docstring lists the allowed directives.
   - Its `PENDING` tuple names the paths that still hold comments. Remove a path from it once you clean that path.

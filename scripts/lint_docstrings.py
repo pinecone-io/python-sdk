@@ -9,8 +9,7 @@ Public means a module, class, function or method whose own name has no leading
 underscore (``__init__`` counts as public), reached only through public
 classes. In a private module (any path part with a leading underscore, such as
 ``pinecone/_internal/``), only the names that ``pinecone/__init__.py`` exports
-from it through ``_LAZY_IMPORTS`` count. ``pinecone/core/openapi/`` is generated
-and skipped.
+from it through ``_LAZY_IMPORTS`` count.
 
 To silence a rule for one docstring, put ``# docs-lint: allow ServerLimits`` (a
 comma-separated list of rule names, with or without a style prefix such as ``SDKDocs.``) on
@@ -38,7 +37,6 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = REPO_ROOT / "pinecone"
-GENERATED = (PACKAGE / "core" / "openapi",)
 CONFIG = REPO_ROOT / ".vale" / "doc-comments.ini"
 
 # Lines under these headers are field descriptions or examples, not prose paragraphs.
@@ -245,9 +243,7 @@ def extract(
 
 
 def source_files(package: Path = PACKAGE) -> list[Path]:
-    return sorted(
-        p for p in package.rglob("*.py") if not any(p.is_relative_to(g) for g in GENERATED)
-    )
+    return sorted(package.rglob("*.py"))
 
 
 def _display(path: Path) -> str:

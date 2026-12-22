@@ -69,10 +69,10 @@ def test_exact_authorization_key_wins() -> None:
 def test_exact_api_version_key_wins() -> None:
     with _admin(
         additional_headers={API_VERSION_HEADER: "2025-10"}
-    ) as admin:  # api-version-literal: ok - must differ from default
+    ) as admin:  # sdk-lint: allow api-version-literal - must differ from default
         assert (
             admin._http._headers[API_VERSION_HEADER] == "2025-10"
-        )  # api-version-literal: ok - must differ from default
+        )  # sdk-lint: allow api-version-literal - must differ from default
         assert admin._http._headers["Authorization"] == _EXPECTED_AUTHORIZATION
 
 

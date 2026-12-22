@@ -215,7 +215,7 @@ class AsyncPinecone:
         if proxy_headers:
             raise NotImplementedError(
                 "proxy_headers is not yet supported for the async client"
-            )  # raise-builtin: no Pinecone NotImplementedError subclass; new type may break callers
+            )  # sdk-lint: allow raise-builtin - callers catch NotImplementedError
 
         self._limiter_registry = _AdaptiveLimiterRegistry()
         augmented_retry_config = replace(

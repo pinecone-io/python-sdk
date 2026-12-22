@@ -157,6 +157,43 @@ jobs:
         run: uv run --no-sync mypy --strict pinecone/ tests/
 
   # ---------------------------------------------------------------------------
+  # Architecture tests
+  #
+  # A failure here means a change breaks a design rule of the SDK, never that a
+  # feature misbehaves, so these run apart from the unit tests. The import
+  # budgets and the type-hint checks depend on the interpreter: run the oldest
+  # and the newest supported Python, in one job so there is one check to read.
+  # No Rust build: the checks read source and never load pinecone._grpc.
+  # ---------------------------------------------------------------------------
+  architecture:
+    name: Architecture
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b  # v8.1.0
+        with:
+          enable-cache: true
+
+      - name: Install dev deps for Python 3.10 (no project build)
+        run: uv sync --group dev --no-install-project --python 3.10
+
+      # -rN drops the trailing test-name summary, so the log ends with the
+      # explanation of the broken rule. pytest exits 5 if it collects nothing.
+      - name: Design rules on Python 3.10
+        run: uv run --no-sync pytest tests/unit/architecture -q -rN
+
+      - name: Install dev deps for Python 3.15 (no project build)
+        if: success() || failure()
+        run: uv sync --group dev --no-install-project --python 3.15
+
+      - name: Design rules on Python 3.15
+        if: success() || failure()
+        run: uv run --no-sync pytest tests/unit/architecture -q -rN
+
+  # ---------------------------------------------------------------------------
   # Python unit tests (matrix across supported versions)
   # ---------------------------------------------------------------------------
   unit-tests:
@@ -199,12 +236,13 @@ jobs:
       - name: Install deps + build Rust extension
         run: uv sync --group dev
 
+      # The architecture job runs tests/unit/architecture.
       - name: pytest tests/unit
         # --durations makes the runner's own timings visible per Python version.
         # The scoped pytest.mark.timeout values are sized against measured
         # runtimes (#327), and without this the only way to check a claimed
         # margin against real CI hardware is to push a throwaway commit.
-        run: uv run pytest tests/unit -v --cov --cov-report=term-missing --durations=25 --durations-min=0.5
+        run: uv run pytest tests/unit --ignore=tests/unit/architecture -v --cov --cov-report=term-missing --durations=25 --durations-min=0.5
 
       # One matrix leg is enough to see the shape of coverage; posting it five
       # times over would just be noise on the PR checks tab. See

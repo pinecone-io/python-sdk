@@ -1,0 +1,66 @@
+"""The index clients gain no new public top-level methods without review.
+
+Namespace-alias operations first landed as flat methods on the index clients
+and had to be reworked into ``index.namespace_aliases``. New operations belong
+under a resource property (``index.documents``, ``index.namespaces``,
+``index.namespace_aliases``). Properties are not checked, so a new resource
+property needs no allowlist entry. The allowlist lives in
+``index_client_methods.txt``; adding a name needs an explicit
+request and human code-owner approval.
+"""
+
+from __future__ import annotations
+
+import inspect
+from pathlib import Path
+
+import pytest
+
+from pinecone import AsyncIndex, Index
+from pinecone.grpc import GrpcIndex
+from tests.unit.architecture._exemptions import allowed_on, without_listed
+from tests.unit.architecture._rules import RULES, enforce, where_member
+
+RULE = RULES["1"]
+
+ALLOWLIST = Path(__file__).with_name("index_client_methods.txt")
+CLASSES = (Index, AsyncIndex, GrpcIndex)
+
+
+def _public_methods(cls: type) -> set[str]:
+    names = set()
+    for name in dir(cls):
+        if name.startswith("_"):
+            continue
+        attr = inspect.getattr_static(cls, name)
+        if isinstance(attr, property) or not callable(getattr(cls, name)):
+            continue
+        names.add(name)
+    return names
+
+
+@pytest.mark.parametrize("cls", CLASSES, ids=lambda c: c.__name__)
+def test_no_new_top_level_methods(cls: type) -> None:
+    unexpected, stale = without_listed(
+        ALLOWLIST,
+        allowed_on(
+            cls.__name__, [c.__name__ for c in CLASSES], ALLOWLIST.read_text(encoding="utf-8")
+        ),
+        [
+            (
+                name,
+                f"{where_member(cls, name)}  {cls.__name__}.{name} is a new top-level method",
+            )
+            for name in sorted(_public_methods(cls))
+        ],
+        owner=cls.__name__,
+    )
+    enforce(
+        RULE,
+        unexpected,
+        change="move the operation under a resource property (index.documents, index.namespaces, index.namespace_aliases, or a new one), on every "
+        "client in the same change, the way index.documents.upsert() works",
+        exemption="add the name and a reason to tests/unit/architecture/index_client_methods.txt; that also needs "
+        "human code-owner approval, and agents must not add names on their own",
+        stale=stale,
+    )
