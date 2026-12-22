@@ -82,8 +82,7 @@ gRPC error status on a 2xx response, and an infinite timeout with `grpc=True`.
 
 - Passing a `Decimal`, `bytes`, or `timedelta` value to `documents.update` or in a
   documents `filter`, a `set` to `documents.update`, or a NaN or infinite float in
-  a REST request body other than index create, configure, and
-  `create_index_from_backup`. These raise before the request is sent. See
+  a REST request body. These raise before the request is sent. See
   [More requests are checked before they're sent](#v11-client-side-checks).
 - Filtering documents with `$eq` on a `datetime` that a `10.x` update stored. A
   UTC `datetime` is now written with `+00:00` where `10.x` wrote `Z`, so the
