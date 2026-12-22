@@ -1,4 +1,4 @@
-"""No assistant wait sleeps past its deadline, on either client."""
+"""Assistant waits stop at their deadline and reject an invalid timeout, on either client."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import pinecone._internal.indexes_helpers as indexes_helpers
 import pinecone.async_client.assistants as async_assistants
 import pinecone.client.assistants as sync_assistants
 from pinecone._internal.config import PineconeConfig
-from pinecone.errors.exceptions import PineconeTimeoutError
+from pinecone.errors.exceptions import PineconeTimeoutError, PineconeValueError
 from pinecone.models.assistant.model import AssistantModel
 from pinecone.models.assistant.operation import OperationModel
 
@@ -33,6 +33,17 @@ WAITS: dict[str, tuple[float, Callable[[Any, float], Any], str]] = {
         1.2,
         lambda ns, timeout: ns.create(name="a", timeout=timeout),
         "Assistant 'a' not ready after 1.2s",
+    ),
+}
+
+ENTRY_POINTS: dict[str, Callable[[Any, float], Any]] = {
+    "create": lambda ns, timeout: ns.create(name="a", timeout=timeout),
+    "delete": lambda ns, timeout: ns.delete(name="a", timeout=timeout),
+    "upload_file": lambda ns, timeout: ns.upload_file(
+        assistant_name="a", file_path=__file__, file_id="f", timeout=timeout
+    ),
+    "delete_file": lambda ns, timeout: ns.delete_file(
+        assistant_name="a", file_id="f", timeout=timeout
     ),
 }
 
@@ -94,3 +105,25 @@ async def test_a_wait_gives_up_at_its_deadline(
     with pytest.raises(PineconeTimeoutError, match=message):
         await run()
     assert clock.now == pytest.approx(timeout)
+
+
+@pytest.mark.parametrize("entry_point", ENTRY_POINTS)
+@pytest.mark.parametrize(
+    ("namespace", "mock"),
+    [(sync_assistants.Assistants, MagicMock), (async_assistants.AsyncAssistants, AsyncMock)],
+    ids=["sync", "async"],
+)
+async def test_a_negative_timeout_is_rejected_before_any_request(
+    namespace: type, mock: type[MagicMock], entry_point: str
+) -> None:
+    assistants = _never_finishing(namespace, mock)
+
+    async def run() -> None:
+        result = ENTRY_POINTS[entry_point](assistants, -5)
+        if inspect.isawaitable(result):
+            await result
+
+    with pytest.raises(PineconeValueError, match=r"timeout must be None .* got -5"):
+        await run()
+    assert assistants._http.mock_calls == []
+    assistants._data_plane_http.assert_not_called()
