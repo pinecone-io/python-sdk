@@ -18,6 +18,7 @@ uv run pytest tests/unit/architecture -q
 
 - Don't edit a file in this directory, including an exemption list, unless the task explicitly asks for a design change. Say so in the pull request.
 - Adding a name to `index_client_methods.txt` or `pinecone_client_methods.txt` also needs human code-owner approval. Agents must not add names on their own.
+- A pull request that changes a file here fails the `Architecture label` check until a maintainer adds the `architecture-change` label. The same goes for the ruff import bans in `pyproject.toml` and the `Architecture` CI job.
 - To propose a change, open an issue that names the rule and the case it does not fit.
 - Deleting an exemption that no longer applies is always fine. The tests fail when one is left behind.
 

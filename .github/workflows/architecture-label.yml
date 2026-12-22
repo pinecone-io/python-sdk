@@ -1,0 +1,35 @@
+name: Architecture label
+
+# Fails a pull request that changes a design rule without the architecture-change label.
+# pull_request_target takes this file from the default branch, and the checkout below takes
+# the script from there too. Never check out or run the pull request's own code here.
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review, labeled, unlabeled]
+
+concurrency:
+  group: architecture-label-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  architecture-label:
+    name: Architecture label
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Look for changes to a design rule
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: python3 scripts/check_architecture_label.py "$GITHUB_REPOSITORY" "$PR_NUMBER"
