@@ -578,13 +578,14 @@ def check_against_tags(
     tag = f"v{version}"
     numbers = final_version(version)
     assert numbers is not None  # noqa: S101
-    local = {t: final_version(t) for t in git(repo, "tag").splitlines()}
-    in_major = [found for found in local.values() if found and found[0] == numbers[0]]
+    tags = set(git(repo, "tag").splitlines())
+    if not findings.check_only:
+        listed = git(repo, "ls-remote", "--tags", "--refs", remote).splitlines()
+        tags |= {entry.partition("refs/tags/")[2] for entry in listed}
+    in_major = [found for t in tags if (found := final_version(t)) and found[0] == numbers[0]]
     if previous is None:
         findings.refuse_release("no final release tag is an ancestor of this commit")
-    if tag in local or (
-        not findings.check_only and git(repo, "ls-remote", "--tags", remote, f"refs/tags/{tag}")
-    ):
+    if tag in tags:
         findings.refuse_release(f"{tag} is already tagged")
     elif in_major and numbers <= max(in_major):
         findings.refuse_release(
@@ -639,6 +640,8 @@ def required_run_urls(workflows: list[str], sha: str, findings: Findings) -> dic
 def line_settings(registry: Table, name: str) -> Table:
     """The part of a plan that is the same for every commit of the line."""
     line = registry["lines"][name]
+    recipe = registry["recipes"][line["recipe"]]
+    wheels = [{"install_check": True, **wheel} for wheel in recipe["wheels"]]
     return {
         "line": name,
         "branch": line["branch"],
@@ -647,7 +650,7 @@ def line_settings(registry: Table, name: str) -> Table:
         "suites": line["suites"],
         "checks": {"rust": [], **line["checks"]},
         "integration": line.get("integration"),
-        "recipe": {"name": line["recipe"], **registry["recipes"][line["recipe"]]},
+        "recipe": {"name": line["recipe"], **recipe, "wheels": wheels},
         "build_constraints": line.get("build_constraints", []),
         "import_check": line["import_check"],
         "forbid": line["forbid"],
