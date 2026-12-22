@@ -13,6 +13,7 @@ from pinecone._internal.validation import (
     require_str,
     require_valid_alias_list_limit,
 )
+from pinecone.errors.exceptions import PineconeValueError
 from pinecone.models.namespaces.models import (
     ListNamespaceAliasesResponse,
     NamespaceAliasDescription,
@@ -25,7 +26,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-@keyword_only_methods
+@keyword_only_methods(raises=PineconeValueError)
 class AsyncNamespaceAliases:
     """Namespace alias operations on one index.
 

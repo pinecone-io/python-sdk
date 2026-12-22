@@ -82,7 +82,7 @@ from pinecone.models.vectors.vector import Vector
 logger = logging.getLogger(__name__)
 
 
-@keyword_only_methods
+@keyword_only_methods(raises=PineconeValueError)
 class Index:
     """Synchronous data plane client targeting a specific Pinecone index.
 

@@ -21,7 +21,7 @@ from pinecone._internal.indexes_helpers import (
 )
 from pinecone._internal.keyword_only import keyword_only_methods, unexpected_keywords_error
 from pinecone._internal.validation import require_non_empty
-from pinecone.errors.exceptions import FailedPreconditionError, ValidationError
+from pinecone.errors.exceptions import FailedPreconditionError, PineconeValueError, ValidationError
 from pinecone.models.indexes.list import IndexList
 
 if TYPE_CHECKING:
@@ -58,7 +58,7 @@ if TYPE_CHECKING:
     from pinecone.models.indexes.specs import EmbedConfig
 
 
-@keyword_only_methods
+@keyword_only_methods(raises=PineconeValueError)
 class AsyncPinecone:
     """Entry point to Pinecone's control plane, over ``asyncio``.
 

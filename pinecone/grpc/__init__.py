@@ -362,7 +362,7 @@ def _as_sentence(text: str) -> str:
     return f"{stripped}."
 
 
-@keyword_only_methods
+@keyword_only_methods(raises=PineconeValueError)
 class GrpcIndex:
     """Synchronous gRPC data plane client targeting a specific Pinecone index.
 
