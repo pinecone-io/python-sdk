@@ -181,11 +181,10 @@ def _locate_non_finite(body: Any, path_prefix: str = "") -> tuple[str, float] | 
 def _encode_json(body: Any, path_prefix: str = "") -> bytes:
     """Serialize *body* to compact JSON bytes with :func:`pinecone._internal.json_codec.dumps`.
 
-    The encoder reports an unencodable body as a bare ``TypeError`` that names
-    neither the offending field nor the limit it broke — "Integer exceeds
-    64-bit range" and nothing else. Locate the value and re-raise it as a
-    Pinecone error carrying the path, so the caller learns which document key
-    or metadata field to fix (issue #187).
+    The encoder reports an unencodable body as a ``JSONEncodeError`` that does
+    not name the offending field — "Integer exceeds 64-bit range" and nothing
+    else. Locate the value and re-raise the error with its path, so the caller
+    learns which document key or metadata field to fix (issue #187).
 
     The encoder also writes NaN and ±inf as ``null`` without complaint, which the
     server takes as "no value" and drops the field (issue #855). JSON has no
