@@ -68,7 +68,9 @@ Add a method to the sync class, its `Async` twin and, where the operation has a 
 
 ### Rule 4: imports point one way
 
-Errors import nothing else from the package, and only `pinecone/grpc/` loads the Rust extension. `pinecone/_internal/` never imports a client or a resource, and models never import those or the HTTP client. Sync and async code share only `_internal` and `models`. Only the root package imports from `pinecone` directly.
+Errors import nothing else from the package, and only `pinecone/grpc/` loads the Rust extension. `pinecone/_internal/` never imports a client or a resource, and models never import those or the HTTP client.
+
+Sync and async code share only `_internal` and `models`. Only the root package imports from `pinecone` directly.
 
 - **Why:** It prevents import cycles, and it keeps rule 2 true.
 - **Copy this:** `pinecone/_internal/indexes_helpers.py`, which serves the sync and the async client.
