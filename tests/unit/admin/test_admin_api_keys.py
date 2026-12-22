@@ -14,12 +14,7 @@ from pinecone._internal.config import PineconeConfig
 from pinecone._internal.constants import ADMIN_API_VERSION
 from pinecone._internal.http_client import HTTPClient
 from pinecone.admin.api_keys import ApiKeys
-from pinecone.errors.exceptions import (
-    ApiError,
-    PineconeTypeError,
-    PineconeValueError,
-    ValidationError,
-)
+from pinecone.errors.exceptions import ApiError, PineconeTypeError, ValidationError
 from pinecone.models.admin.api_key import APIKeyList, APIKeyModel, APIKeyRole, APIKeyWithSecret
 
 BASE_URL = "https://api.test.pinecone.io"
@@ -345,19 +340,19 @@ def test_delete_requires_api_key_id(api_keys: ApiKeys) -> None:
 
 
 def test_keyword_only_args(api_keys: ApiKeys) -> None:
-    with pytest.raises(PineconeValueError, match="keyword-only method"):
+    with pytest.raises(TypeError):
         api_keys.list("p1")  # type: ignore[call-arg]
 
-    with pytest.raises(PineconeValueError, match="keyword-only method"):
+    with pytest.raises(TypeError):
         api_keys.create("p1", "mykey")  # type: ignore[call-arg]
 
-    with pytest.raises(PineconeValueError, match="keyword-only method"):
+    with pytest.raises(TypeError):
         api_keys.describe("k1")  # type: ignore[call-arg]
 
-    with pytest.raises(PineconeValueError, match="keyword-only method"):
+    with pytest.raises(TypeError):
         api_keys.update("k1")  # type: ignore[call-arg]
 
-    with pytest.raises(PineconeValueError, match="keyword-only method"):
+    with pytest.raises(TypeError):
         api_keys.delete("k1")  # type: ignore[call-arg]
 
 

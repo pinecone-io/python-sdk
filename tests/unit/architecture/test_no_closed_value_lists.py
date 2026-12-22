@@ -65,16 +65,20 @@ def _own_nodes(scope: ast.AST) -> Iterator[ast.AST]:
 
 def _lists_in(scope: ast.AST, outer: set[str]) -> set[str]:
     """Names that hold a fixed list in *scope*: its own, and those of *outer* it keeps."""
-    lists: set[str] = set()
-    other: set[str] = set()
+    own: set[str] = set()
     if isinstance(scope, _FUNCTIONS):
-        other = {node.arg for node in ast.walk(scope.args) if isinstance(node, ast.arg)}
+        own = {node.arg for node in ast.walk(scope.args) if isinstance(node, ast.arg)}
+    assigned: list[tuple[set[str], ast.expr]] = []
     for node in _own_nodes(scope):
         if isinstance(node, ast.Assign | ast.AnnAssign) and node.value is not None:
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             names = {target.id for target in targets if isinstance(target, ast.Name)}
-            (lists if _is_list(node.value, outer) else other).update(names)
-    return (outer - other) | lists
+            assigned.append((names, node.value))
+            own |= names
+    lists = outer - own
+    while more := {n for names, value in assigned if _is_list(value, lists) for n in names} - lists:
+        lists |= more
+    return lists
 
 
 def _refusals(test: ast.expr) -> Iterator[ast.Compare]:
@@ -165,6 +169,8 @@ def test_request_values_are_not_checked_against_a_fixed_list() -> None:
         "ok = frozenset({'us'})\nif region not in ok:\n    raise ValueError(region)\n",
         "ok: set[str] = {'us'}\nif region not in ok:\n    raise ValueError(region)\n",
         "ok = ('us',)\ndef f(region):\n    if region not in ok:\n        raise ValueError\n",
+        "ok = ('us',)\nalso = ok\nif region not in also:\n    raise ValueError(region)\n",
+        "def f(region):\n    ok = ['us']\n    b = ok\n    c = b\n    if region not in c:\n        raise X\n",
         "try:\n    x()\nexcept KeyError:\n    if region not in REGIONS:\n        raise\n",
     ],
 )
@@ -184,6 +190,7 @@ def test_check_flags_each_kind_of_list(source: str) -> None:
         "if mode not in MODES:  # sdk-lint: allow value-list - an SDK option\n    raise ValueError\n",
         "def a():\n    names = ['x']\ndef b(k, names):\n    if k not in names:\n        raise KeyError\n",
         "names = ['x']\ndef b(k, names):\n    if k not in names:\n        raise KeyError(k)\n",
+        "names = ['x']\ndef b(k, names):\n    n = names\n    if k not in n:\n        raise KeyError\n",
     ],
 )
 def test_check_accepts(source: str) -> None:

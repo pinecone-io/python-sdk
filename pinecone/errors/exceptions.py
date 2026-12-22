@@ -946,10 +946,11 @@ class PineconeTypeError(PineconeError, TypeError):
     Passing a keyword that this SDK version removed produces this too,
     with a message naming the current argument to use instead.
 
-    When the failure is a value inside a request body that will not
-    JSON-encode, ``path`` locates it — ``records[2].your_vector`` — which is
-    the part worth reading on a bulk call. ``str(exc)`` prefixes the message
-    with ``at <path>:``. Also derives from :class:`TypeError`.
+    When the failure is a value that will not JSON-encode, in a request body
+    or in a document's ``to_json()``, ``path`` locates it —
+    ``records[2].your_vector`` — which is the part worth reading on a bulk
+    call. ``str(exc)`` prefixes the message with ``at <path>:``. Also derives
+    from :class:`TypeError`.
     """
 
     def __init__(self, message: str, path: str | None = None) -> None:
