@@ -10,8 +10,10 @@ UpsertDocumentsResponse :2918).
 from __future__ import annotations
 
 import json
+from typing import Any
 
 import msgspec
+import pytest
 
 from pinecone.models.documents.document import Document
 from pinecone.models.documents.responses import (
@@ -128,6 +130,26 @@ def test_search_response_carries_response_info() -> None:
     assert response.response_info.lsn_committed == 50
 
 
+@pytest.mark.parametrize(
+    "changed",
+    [
+        pytest.param({"matches": [{"_id": "doc-1", "_score": 0.4}]}, id="matches"),
+        pytest.param({"namespace": "other"}, id="namespace"),
+        pytest.param({"usage": {"read_units": 6}}, id="usage"),
+    ],
+)
+def test_search_response_equality_compares_every_body_field(changed: dict[str, Any]) -> None:
+    payload = {
+        "matches": [{"_id": "doc-1", "_score": 0.5}],
+        "namespace": "ns",
+        "usage": {"read_units": 5},
+    }
+    response = SearchDocumentsResponse.from_dict(payload)
+    assert response == SearchDocumentsResponse.from_dict(payload)
+    assert response != SearchDocumentsResponse.from_dict({**payload, **changed})
+    assert response != payload
+
+
 def test_search_response_repr_and_html() -> None:
     response = SearchDocumentsResponse(
         matches=[Document({"_id": "doc-1", "_score": 0.9})],
@@ -184,6 +206,28 @@ def test_fetch_response_carries_response_info() -> None:
     )
     assert response.response_info is not None
     assert response.response_info.lsn_reconciled == 42
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        pytest.param({"documents": {"doc-1": {"_id": "doc-1", "title": "Athens"}}}, id="documents"),
+        pytest.param({"namespace": "other"}, id="namespace"),
+        pytest.param({"usage": {"read_units": 6}}, id="usage"),
+        pytest.param({"pagination": {"next": "token-2"}}, id="pagination"),
+    ],
+)
+def test_fetch_response_equality_compares_every_body_field(changed: dict[str, Any]) -> None:
+    payload = {
+        "documents": {"doc-1": {"_id": "doc-1", "title": "Rome"}},
+        "namespace": "ns",
+        "usage": {"read_units": 5},
+        "pagination": {"next": "token-1"},
+    }
+    response = FetchDocumentsResponse.from_dict(payload)
+    assert response == FetchDocumentsResponse.from_dict(payload)
+    assert response != FetchDocumentsResponse.from_dict({**payload, **changed})
+    assert response != payload
 
 
 def test_fetch_response_repr() -> None:

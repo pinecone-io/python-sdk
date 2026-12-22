@@ -16,6 +16,7 @@ removed once the cause is fixed.
 
 from __future__ import annotations
 
+import ast
 import json
 import subprocess
 import sys
@@ -157,17 +158,40 @@ def over_budget(budget: Budget, loaded: dict[str, str]) -> dict[str, str]:
     return reached
 
 
-@pytest.mark.timeout(120)
-@pytest.mark.parametrize("budget", BUDGETS, ids=[b.statement for b in BUDGETS])
-def test_entry_point_stays_within_its_import_budget(budget: Budget) -> None:
-    reached = over_budget(budget, loaded_by(budget))
-    violations, stale = without_listed(
-        Path(__file__),
+def excuse_sites(budget: Budget, table: Path) -> dict[str, str]:
+    """``path:line`` of each ``excused`` entry of *budget* in *table*."""
+    shown = table.relative_to(REPO_ROOT) if table.is_relative_to(REPO_ROOT) else table
+    return {
+        key.value: f"{shown.as_posix()}:{key.lineno}"
+        for call in ast.walk(ast.parse(table.read_text(encoding="utf-8")))
+        if isinstance(call, ast.Call) and call.args
+        if isinstance(call.args[0], ast.Constant) and call.args[0].value == budget.statement
+        for argument in call.keywords
+        if argument.arg == "excused" and isinstance(argument.value, ast.Dict)
+        for key in argument.value.keys
+        if isinstance(key, ast.Constant) and isinstance(key.value, str)
+    }
+
+
+def judged(budget: Budget, reached: dict[str, str], table: Path) -> tuple[list[str], list[str]]:
+    """The modules over *budget* that it does not excuse, and what is wrong with its excuses."""
+    return without_listed(
+        table,
         budget.excused,
         [
             (module, f"{site}  {budget.statement!r} now loads {module} here")
             for module, site in sorted(reached.items())
         ],
+        owner=repr(budget.statement),
+        sites=excuse_sites(budget, table),
+    )
+
+
+@pytest.mark.timeout(120)
+@pytest.mark.parametrize("budget", BUDGETS, ids=[b.statement for b in BUDGETS])
+def test_entry_point_stays_within_its_import_budget(budget: Budget) -> None:
+    violations, stale = judged(
+        budget, over_budget(budget, loaded_by(budget)), Path(__file__).resolve()
     )
     enforce(
         RULE,
@@ -189,6 +213,38 @@ def test_budget_catches_a_deliberate_violation() -> None:
     reached = over_budget(budget, loaded_by(budget))
     assert list(reached) == ["pinecone.client"]
     assert reached["pinecone.client"].startswith("pinecone/_client.py:")
+
+
+@pytest.mark.parametrize(
+    ("reason", "reached", "problem"),
+    [
+        ("why", {}, "but no longer breaks the rule"),
+        ("", {"httpx": "pinecone/x.py:1"}, "without a reason"),
+    ],
+)
+def test_a_bad_excuse_is_located_in_its_own_budget(
+    reason: str, reached: dict[str, str], problem: str, tmp_path: Path
+) -> None:
+    table = tmp_path / "budgets.py"
+    table.write_text(
+        "BUDGETS = (\n"
+        '    Budget("import a", ("httpx",), excused={"httpx": "why"}),\n'
+        "    Budget(\n"
+        '        "import b",\n'
+        "        (\n"
+        '            "httpx",\n'
+        "        ),\n"
+        "        excused={\n"
+        f'            "httpx": "{reason}",\n'
+        "        },\n"
+        "    ),\n"
+        ")\n"
+    )
+    budget = Budget("import b", ("httpx",), excused={"httpx": reason})
+    assert judged(budget, reached, table) == (
+        [],
+        [f"{table.as_posix()}:9  httpx is exempt on 'import b' {problem}"],
+    )
 
 
 def test_a_forbidden_module_that_is_not_installed_is_still_over_budget() -> None:
