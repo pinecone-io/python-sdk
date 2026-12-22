@@ -78,14 +78,28 @@ def test_actions_are_pinned_to_a_commit() -> None:
     assert [uses for uses in used if not re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", uses)] == []
 
 
-@pytest.mark.parametrize("line", REGISTRY["lines"])
-def test_every_plan_field_the_workflow_reads_exists(line: str) -> None:
-    plan = lines.line_settings(REGISTRY, line)
+def pure_python_registry() -> dict[str, Any]:
+    """A line that compiles nothing and has no live tests."""
+    line = {k: v for k, v in REGISTRY["lines"]["10.x"].items() if k not in ("rust", "integration")}
+    line["recipe"] = "pure-python"
+    line["checks"] = {k: v for k, v in line["checks"].items() if k != "rust"}
+    return {**REGISTRY, "lines": {"10.x": line}}
+
+
+@pytest.mark.parametrize(
+    ("registry", "line"),
+    [*((REGISTRY, line) for line in REGISTRY["lines"]), (pure_python_registry(), "10.x")],
+    ids=[*REGISTRY["lines"], "pure-python"],
+)
+def test_every_plan_field_the_workflow_reads_exists(registry: dict[str, Any], line: str) -> None:
+    plan = lines.line_settings(registry, line)
     paths = set(re.findall(r"fromJSON\(inputs\.plan\)\.([\w.]+)", TEXT))
     assert "checks.setup" in paths
     for path in paths:
         value = plan
         for key in path.split("."):
+            if value is None:
+                break
             assert key in value, path
             value = value[key]
 
