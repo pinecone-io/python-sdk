@@ -156,6 +156,11 @@ def _positional(signature: inspect.Signature) -> list[str]:
     return [name for name, p in signature.parameters.items() if p.kind is not keyword_only]
 
 
+def _same_default(a: Any, b: Any) -> bool:
+    types = {type(a), type(b)}
+    return bool(a == b) and (len(types) == 1 or types == {int, float})
+
+
 def _signature_differences(left: Any, right: Any) -> Iterator[tuple[str, str]]:
     """``(part, problem)`` for each way the signature of *right* differs from *left*'s."""
     ours, theirs = inspect.signature(left), inspect.signature(right)
@@ -168,7 +173,7 @@ def _signature_differences(left: Any, right: Any) -> Iterator[tuple[str, str]]:
                 name,
                 f"{name} is {a.kind.description} in one and {b.kind.description} in the other",
             )
-        elif a.default != b.default:
+        elif not _same_default(a.default, b.default):
             yield name, f"{name} defaults to {a.default!r} in one and {b.default!r} in the other"
         elif _type_text(a.annotation) != _type_text(b.annotation):
             yield name, f"{name} is {a.annotation} in one and {b.annotation} in the other"
@@ -206,12 +211,15 @@ def compare(left: type, right: type) -> Iterator[Finding]:
                 yield Finding(f"{place}({part})", f"{where(b)}  {both}: {problem}")
             if _is_awaited(a):
                 yield Finding(place, f"{where(a)}  {left.__name__}.{name} is a coroutine")
+            if "Async" not in right.__name__:
+                if _is_awaited(b):
+                    yield Finding(place, f"{where(b)}  {place} is a coroutine")
+                continue
             returns = str(inspect.signature(b).return_annotation)
             if (
                 isinstance(theirs[name], property)
                 or name == "__repr__"
                 or _is_awaited(b)
-                or "Async" not in right.__name__
                 or returns.startswith("Async")
             ):
                 continue
@@ -240,7 +248,7 @@ def test_the_walk_finds_every_pair() -> None:
 
 
 class _Things:
-    def same(self, *, a: int, b: int = 1) -> Iterator[int]:
+    def same(self, *, a: int, b: float = 1) -> Iterator[int]:
         raise NotImplementedError
 
     def sync_only(self) -> None: ...
@@ -250,6 +258,8 @@ class _Things:
     def kind(self, *, a: int) -> None: ...
 
     def default(self, *, a: str | None = None) -> None: ...
+
+    def default_type(self, *, a: object = False) -> None: ...
 
     def annotation(self, *, a: int) -> None: ...
 
@@ -267,7 +277,7 @@ class _Things:
 
 
 class _AsyncThings:
-    async def same(self, *, b: int = 1, a: int) -> AsyncIterator[int]:
+    async def same(self, *, b: float = 1.0, a: int) -> AsyncIterator[int]:
         raise NotImplementedError
 
     async def async_only(self) -> None: ...
@@ -277,6 +287,8 @@ class _AsyncThings:
     async def kind(self, a: int) -> None: ...
 
     async def default(self, *, a: str | None = "") -> None: ...
+
+    async def default_type(self, *, a: object = 0) -> None: ...
 
     async def annotation(self, *, a: str) -> None: ...
 
@@ -291,12 +303,19 @@ class _AsyncThings:
     def member(self) -> None: ...
 
 
+class _GrpcThings(_Things):
+    async def blocks(self) -> None: ...
+
+    def default_type(self, *, a: object = 0) -> None: ...
+
+
 def test_check_flags_each_kind_of_difference() -> None:
     assert sorted(finding.place for finding in compare(_Things, _AsyncThings)) == [
         "_AsyncThings.__repr__",
         "_AsyncThings.annotation(a)",
         "_AsyncThings.blocks",
         "_AsyncThings.default(a)",
+        "_AsyncThings.default_type(a)",
         "_AsyncThings.kind(a)",
         "_AsyncThings.member",
         "_AsyncThings.order(order)",
@@ -305,6 +324,13 @@ def test_check_flags_each_kind_of_difference() -> None:
         "_AsyncThings.returned(return)",
         "_AsyncThings.sync_only",
         "_Things.async_only",
+    ]
+
+
+def test_check_flags_differences_on_a_grpc_class() -> None:
+    assert [finding.place for finding in compare(_Things, _GrpcThings)] == [
+        "_GrpcThings.blocks",
+        "_GrpcThings.default_type(a)",
     ]
 
 
