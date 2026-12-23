@@ -2000,6 +2000,7 @@ class AsyncIndex:
         *,
         error_mode: str | None = None,
         integration_id: str | None = None,
+        timeout: float | None = None,
     ) -> StartImportResponse:
         """Start a server-side bulk import of vectors from cloud storage.
 
@@ -2023,6 +2024,8 @@ class AsyncIndex:
             integration_id (str | None): ID of a storage integration in your
                 project that grants Pinecone read access to a private bucket. Its
                 cloud provider must match the scheme of *uri*.
+            timeout (float | None): Per-request timeout in seconds, e.g. ``10.0``.
+                Overrides the client-level default for this call only.
 
         Returns:
             :class:`~pinecone.models.imports.model.StartImportResponse` with ``id``, the
@@ -2092,16 +2095,18 @@ class AsyncIndex:
         from pinecone._internal.http_client import NO_RETRY_AFTER_SEND
 
         response = await self._http.post(
-            "/bulk/imports", json=body, extensions={NO_RETRY_AFTER_SEND: True}
+            "/bulk/imports", timeout=timeout, json=body, extensions={NO_RETRY_AFTER_SEND: True}
         )
         return self._imports_adapter.to_start_import_response(response.content)
 
-    async def describe_import(self, id: str | int) -> ImportModel:
+    async def describe_import(self, id: str | int, *, timeout: float | None = None) -> ImportModel:
         """Describe a bulk import operation by ID.
 
         Args:
             id: The ``id`` :meth:`start_import` returned, e.g. ``"1"``. An
                 ``int`` is accepted and converted to a string.
+            timeout (float | None): Per-request timeout in seconds, e.g. ``10.0``.
+                Overrides the client-level default for this call only.
 
         Returns:
             :class:`~pinecone.models.imports.model.ImportModel` with ``status``
@@ -2130,15 +2135,17 @@ class AsyncIndex:
         """
         str_id = self._validate_import_id(id)
         logger.info("Describing import %s", str_id)
-        response = await self._http.get(f"/bulk/imports/{quote(str_id, safe='')}")
+        response = await self._http.get(f"/bulk/imports/{quote(str_id, safe='')}", timeout=timeout)
         return self._imports_adapter.to_import_model(response.content)
 
-    async def cancel_import(self, id: str | int) -> None:
+    async def cancel_import(self, id: str | int, *, timeout: float | None = None) -> None:
         """Cancel a bulk import operation by ID.
 
         Args:
             id: The ``id`` :meth:`start_import` returned, e.g. ``"1"``. An
                 ``int`` is accepted and converted to a string.
+            timeout (float | None): Per-request timeout in seconds, e.g. ``10.0``.
+                Overrides the client-level default for this call only.
 
         Returns:
             None. Poll :meth:`describe_import` to see the import reach
@@ -2162,13 +2169,14 @@ class AsyncIndex:
         """
         str_id = self._validate_import_id(id)
         logger.info("Cancelling import %s", str_id)
-        await self._http.delete(f"/bulk/imports/{quote(str_id, safe='')}")
+        await self._http.delete(f"/bulk/imports/{quote(str_id, safe='')}", timeout=timeout)
 
     async def list_imports(
         self,
         *,
         limit: int | None = None,
         pagination_token: str | None = None,
+        timeout: float | None = None,
     ) -> AsyncIterator[ImportModel]:
         """List every bulk import on this index, following pagination.
 
@@ -2182,6 +2190,9 @@ class AsyncIndex:
                 Omit to let the server choose the page size.
             pagination_token (str | None): Token to resume from, when you are
                 continuing a listing rather than starting one.
+            timeout (float | None): Per-request timeout in seconds, e.g. ``10.0``.
+                Applies to each page request, not to the whole listing. Overrides the
+                client-level default for this call only.
 
         Yields:
             :class:`~pinecone.models.imports.model.ImportModel` for each import
@@ -2209,7 +2220,7 @@ class AsyncIndex:
             params["paginationToken"] = pagination_token
 
         while True:
-            response = await self._http.get("/bulk/imports", params=params)
+            response = await self._http.get("/bulk/imports", timeout=timeout, params=params)
             import_list = self._imports_adapter.to_import_list(response.content)
             for item in import_list:
                 yield item
@@ -2223,6 +2234,7 @@ class AsyncIndex:
         *,
         limit: int | None = None,
         pagination_token: str | None = None,
+        timeout: float | None = None,
     ) -> ImportList:
         """Fetch one page of bulk imports, holding the token yourself.
 
@@ -2235,6 +2247,8 @@ class AsyncIndex:
                 ``10``.
             pagination_token (str | None): ``pagination.next`` from the previous
                 response. ``None`` (default) fetches the first page.
+            timeout (float | None): Per-request timeout in seconds, e.g. ``10.0``.
+                Overrides the client-level default for this call only.
 
         Returns:
             :class:`~pinecone.models.imports.list.ImportList` you can iterate for this
@@ -2259,7 +2273,7 @@ class AsyncIndex:
         if pagination_token is not None:
             params["paginationToken"] = pagination_token
 
-        response = await self._http.get("/bulk/imports", params=params)
+        response = await self._http.get("/bulk/imports", timeout=timeout, params=params)
         return self._imports_adapter.to_import_list(response.content)
 
     async def close(self) -> None:
