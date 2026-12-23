@@ -15,6 +15,7 @@ import pytest
 from pinecone._internal.config import PineconeConfig
 from pinecone.async_client.assistants import AsyncAssistants
 from pinecone.client.assistants import Assistants
+from pinecone.errors.exceptions import PineconeTypeError
 from pinecone.models.assistant.model import AssistantModel
 
 BASE_URL = "https://api.test.pinecone.io"
@@ -131,3 +132,17 @@ def test_resolve_assistants_returns_sync_ref() -> None:
 
     result = model._resolve_assistants()
     assert result is sync_ns
+
+
+def test_the_error_names_the_async_replacement() -> None:
+    model = AssistantModel(name="bar", status="Ready")
+    model.__dict__["_assistants"] = AsyncAssistants(
+        config=PineconeConfig(api_key="test-key", host=BASE_URL)
+    )
+    with pytest.raises(PineconeTypeError) as raised:
+        model.chat(messages=[{"role": "user", "content": "hi"}])
+    assert str(raised.value) == (
+        "Legacy assistant methods on AssistantModel are sync-only and cannot be used on a model "
+        "retrieved from AsyncAssistants. Use the async namespace directly: "
+        "await pc.assistants.<method>(assistant_name=model.name, ...)."
+    )

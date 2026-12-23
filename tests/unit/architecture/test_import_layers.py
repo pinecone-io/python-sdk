@@ -17,6 +17,10 @@ not heuristics:
   hundred.
 * C8 sync and async code never import each other. They share ``_internal`` and
   ``models``.
+* C9 ``pinecone.models`` and ``pinecone.schema_builder`` never import a client, a
+  resource, ``pinecone.admin`` or the HTTP client at runtime.
+* C10 only the root package itself imports from ``pinecone`` directly. The exceptions
+  are in ``ROOT_IMPORTS``.
 
 An import that must break a contract carries a marker on one of its lines::
 
@@ -37,7 +41,13 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.architecture._exemptions import Finding, files_read_for, how_to_mark, without_marked
+from tests.unit.architecture._exemptions import (
+    Finding,
+    files_read_for,
+    how_to_mark,
+    without_listed,
+    without_marked,
+)
 from tests.unit.architecture._import_scan import (
     CLIENT_MODULES,
     RESOURCE_PACKAGES,
@@ -54,6 +64,13 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 
 SYNC = ("pinecone._client", "pinecone.client", "pinecone.index", "pinecone.grpc")
 ASYNC = ("pinecone.async_client",)
+
+_VERSION = "the release workflows write the version into pinecone/__init__.py"
+ROOT_IMPORTS = {
+    "pinecone._internal.http_client: __version__": _VERSION,
+    "pinecone.admin.admin: __version__": _VERSION,
+    "pinecone.grpc: __version__": _VERSION,
+}
 
 
 def _under(name: str, *prefixes: str) -> bool:
@@ -125,6 +142,18 @@ CONTRACTS = (
             )
         ),
     ),
+    Contract(
+        "C9",
+        "models never import clients, resources, admin or the HTTP client at runtime",
+        "pass the value in from the caller, the way Assistants._attach_ref hands each "
+        "AssistantModel its namespace, or import it under `if TYPE_CHECKING:` if it is only an "
+        "annotation",
+        lambda src, dst, kind: (
+            kind != "typing"
+            and _under(src, "pinecone.models", "pinecone.schema_builder")
+            and _under(dst, *CLIENT_MODULES, *RESOURCE_PACKAGES, "pinecone._internal.http_client")
+        ),
+    ),
 )
 
 
@@ -185,6 +214,44 @@ def test_import_layer_contracts_hold(rule: Rule) -> None:
     )
 
 
+def root_imports(root: Path) -> list[tuple[str, str]]:
+    """``(module: name, path:line  problem)`` for each name a module takes from the root package."""
+    files = files_read_for("import-layer", root)
+    known = frozenset(_module_name(path, root)[0] for path in files) | {"pinecone._grpc"}
+    found = []
+    for path in files:
+        module, is_package = _module_name(path, root)
+        if module == "pinecone":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        targets: dict[int, set[str]] = {}
+        for site in iter_import_sites(tree, module, is_package, known):
+            targets.setdefault(site.lineno, set()).add(site.target)
+        for lineno, names in targets.items():
+            if "pinecone" not in names:
+                continue
+            children = {name for name in names if name.count(".") == 1}
+            for name in sorted(children - known) or ([] if children else ["pinecone.*"]):
+                leaf = name.removeprefix("pinecone.")
+                where = f"{path.relative_to(root).as_posix()}:{lineno}"
+                text = f"{where}  imports {leaf} from the root package, which breaks C10"
+                found.append((f"{module}: {leaf}", text))
+    return found
+
+
+def test_only_the_root_package_imports_from_pinecone_directly() -> None:
+    violations, stale = without_listed(Path(__file__), ROOT_IMPORTS, root_imports(REPO_ROOT))
+    enforce(
+        RULE,
+        violations,
+        change="import from the module that defines the name, the way pinecone/client/backups.py "
+        "imports BackupModel from pinecone.models.backups.model, or pass the value in from the "
+        "caller",
+        exemption="add the module, the name and a reason to ROOT_IMPORTS in this file",
+        stale=stale,
+    )
+
+
 def test_scan_is_not_vacuous() -> None:
     """Guard against a scan that walks no files and passes vacuously."""
     files = files_read_for("import-layer")
@@ -242,6 +309,11 @@ def _write(root: Path, rel: str, source: str) -> None:
             "C8",
         ),
         ("pinecone/client/indexes.py", "from ..async_client import indexes\n", "C8"),
+        ("pinecone/models/thing.py", "from pinecone.index import Index\n", "C9"),
+        ("pinecone/models/a/b.py", "def f():\n    from pinecone.admin.admin import Admin\n", "C9"),
+        ("pinecone/models/thing.py", "from pinecone.async_client.batch import x\n", "C9"),
+        ("pinecone/models/thing.py", "from pinecone._internal.http_client import x\n", "C9"),
+        ("pinecone/schema_builder.py", "from pinecone.client.indexes import Indexes\n", "C9"),
         (
             "pinecone/index/__init__.py",
             "try:\n    from pinecone.client import documents\nexcept ImportError:\n    pass\n",
@@ -277,6 +349,11 @@ def test_check_catches_a_deliberate_violation(
         ),
         ("pinecone/async_client/indexes.py", "from pinecone.async_client.helpers import x\n"),
         ("pinecone/async_client/indexes.py", "from pinecone._internal.batch import x\n"),
+        ("pinecone/models/thing.py", "from pinecone._internal.validation import x\n"),
+        (
+            "pinecone/models/thing.py",
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from pinecone.index import Index\n",
+        ),
         (
             "pinecone/async_client/indexes.py",
             "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from pinecone.client.indexes import Indexes\n",
@@ -303,6 +380,49 @@ def test_sibling_client_import_is_not_read_as_its_package(
     _write(tmp_path, "pinecone/async_client/async_index.py", "")
     _write(tmp_path, rel, "from __future__ import annotations\n" + source)
     assert check_layers(tmp_path) == ([], [])
+
+
+@pytest.mark.parametrize(
+    ("source", "name"),
+    [
+        ("from pinecone import Pinecone", "Pinecone"),
+        ("def f():\n    from pinecone import Pinecone", "Pinecone"),
+        ("from .. import Pinecone", "Pinecone"),
+        ("import pinecone", "*"),
+        ("from pinecone import *", "*"),
+    ],
+)
+def test_check_catches_an_import_from_the_root(tmp_path: Path, source: str, name: str) -> None:
+    _write(tmp_path, "pinecone/models/thing.py", source + "\n")
+    [(key, text)] = root_imports(tmp_path)
+    assert key == f"pinecone.models.thing: {name}"
+    assert text.startswith("pinecone/models/thing.py:")
+
+
+def test_an_import_from_the_root_is_reported_by_name(tmp_path: Path) -> None:
+    _write(tmp_path, "pinecone/admin/admin.py", "from pinecone import Index, __version__\n")
+    assert [key for key, _ in root_imports(tmp_path)] == [
+        "pinecone.admin.admin: Index",
+        "pinecone.admin.admin: __version__",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("rel", "source"),
+    [
+        ("pinecone/__init__.py", "from pinecone import Pinecone\n"),
+        ("pinecone/models/thing.py", "from pinecone import errors\n"),
+        ("pinecone/models/thing.py", "import pinecone.errors\n"),
+        ("pinecone/models/thing.py", "from pinecone.errors import X\n"),
+        ("pinecone/grpc/__init__.py", "from pinecone import _grpc\n"),
+    ],
+)
+def test_check_allows_imports_that_are_not_from_the_root(
+    tmp_path: Path, rel: str, source: str
+) -> None:
+    _write(tmp_path, "pinecone/errors/__init__.py", "")
+    _write(tmp_path, rel, source)
+    assert root_imports(tmp_path) == []
 
 
 def test_sibling_resource_import_still_breaks_c7(tmp_path: Path) -> None:

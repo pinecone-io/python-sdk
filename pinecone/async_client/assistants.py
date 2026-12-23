@@ -8,7 +8,7 @@ import logging
 import os
 import time
 from collections.abc import AsyncIterator, Mapping, Sequence
-from typing import IO, TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any, ClassVar
 from urllib.parse import quote
 
 import anyio
@@ -164,6 +164,8 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
        the exceptions any of these methods can raise, and which ones are
        worth retrying.
     """
+
+    _is_async: ClassVar[bool] = True
 
     def __init__(self, config: PineconeConfig) -> None:
         from pinecone._internal.config import PineconeConfig as _PineconeConfig
