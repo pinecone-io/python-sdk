@@ -89,7 +89,7 @@ Send an unknown region, mode, type or filter value as the caller wrote it. When 
 
 - **Why:** A closed list breaks every installed version the day the server adds a value.
 - **Copy this:** `BackupModel.status` in `pinecone/models/backups/model.py` is a plain `str`.
-- **Enforced by:** `test_no_closed_value_lists.py` for requests, `test_open_response_fuzz.py` for responses.
+- **Enforced by:** `test_no_closed_value_lists.py` for requests, `test_open_response_fuzz.py` for responses, and `test_response_models.py` for the fields of every struct.
 - **Not covered yet:** The request check misses an `if x in LIST` that returns or has an `else` that raises, `get_args(...)`, `Enum(value)`, dict keys, and a list held in an attribute with a lowercase name.
 
 ### Rule 7: every SDK failure is a PineconeError
@@ -137,12 +137,13 @@ Export a name through `_LAZY_IMPORTS` in `pinecone/__init__.py`. Never import pa
 
 ### Rule 12: responses are msgspec structs that share to_dict()
 
-A response is a keyword-only `msgspec.Struct` with `StructDictMixin`, which gives it `to_dict()` and item access. If it has a field named `keys`, `values` or `items`, use `DictLikeStruct` instead, because `StructDictMixin` defines methods with those names. Both are in `pinecone/models/_mixin.py`. Don't use pydantic or dataclasses for responses.
+A response is a keyword-only `msgspec.Struct` with `StructDictMixin`, which gives it `to_dict()` and item access. If it has a field named `keys`, `values` or `items`, use `DictLikeStruct` instead, because `StructDictMixin` defines methods with those names.
+
+Both are in `pinecone/models/_mixin.py`. Don't use pydantic or dataclasses for responses.
 
 - **Why:** People expect every response to behave the same way.
 - **Copy this:** `ListAssistantsResponse` in `pinecone/models/assistant/list.py`.
-- **Enforced by:** the ruff ban on pydantic, which `test_banned_imports.py` keeps in force.
-- **Not covered yet:** No check finds a response without `to_dict()`.
+- **Enforced by:** `test_response_models.py`, and the ruff ban on pydantic, which `test_banned_imports.py` keeps in force.
 
 ### Rule 13: API versions, hosts and paths come from one place
 
