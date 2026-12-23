@@ -12,6 +12,13 @@ uv run python scripts/api_coverage.py --verify   # run this suite; claimed tests
 uv run python scripts/api_coverage.py --gate     # the epoch stop condition
 ```
 
+The `Architecture` check in CI runs the offline part on every pull request.
+`tests/unit/architecture/test_conformance_claims.py` compares the committed
+manifest with the claims in this directory. It fails on an operation that no
+test claims, and on an exemption for an operation that a test does claim. A
+claim marked `tracked_gap` does not count, because its operation stays exempt.
+The check does not run the claiming tests or read the specs.
+
 ## Deliberate omissions
 
 An operation cut from the release by decision is named in

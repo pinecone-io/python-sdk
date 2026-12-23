@@ -33,7 +33,7 @@ uv run pytest tests/unit/architecture -q
 An exemption takes one of two forms. Both need a reason, and both fail the check once they excuse nothing.
 
 - **A line of code:** a marker on that line, `# sdk-lint: allow <name> - <reason>`. `MARKERS` in `_exemptions.py` lists the names and the files each check reads.
-- **A name, such as a method or a class:** an entry in the check's table, written as `{name: reason}` in the test or as `name - reason` in a `.txt` file.
+- **A name, such as a method or a class:** an entry in the check's table, written as `{name: reason}` in the test or as `name - reason` in a `.txt` file. Rule 15 reads its table, `COVERAGE_EXEMPTIONS`, from `scripts/api_coverage.py`.
 
 `# docs-lint: allow <Rule>` is a different marker. It silences a prose rule in `scripts/lint_docstrings.py`.
 
@@ -163,12 +163,12 @@ To wait for an index to be ready, call `poll_index_until_ready` or `async_poll_i
 
 ### Rule 15: unit tests are sealed, and every API operation has a conformance test
 
-A unit test never reads a `PINECONE_*` variable or reaches the network. Each operation in the API spec has a test in `tests/unit/conformance/` that claims it with `@pytest.mark.api_op`.
+A unit test never reads a `PINECONE_*` variable or reaches the network. Each operation in the API spec has a test in `tests/unit/conformance/` that claims it with `@api_op`.
 
 - **Why:** A test that depends on a live service or a local key fails for the wrong reason.
 - **Copy this:** `tests/unit/conformance/test_db_control_backups_2026_07.py`.
-- **Enforced by:** `tests/unit/conftest.py`, which refuses network access in every unit test.
-- **Not covered yet:** No check finds an operation without a conformance test.
+- **Enforced by:** `tests/unit/conftest.py`, which refuses network access in every unit test, and `test_conformance_claims.py`.
+- **Not covered yet:** A new API operation is seen only after `scripts/api_coverage.py --write-manifest` has run.
 
 ## Supporting rules
 
