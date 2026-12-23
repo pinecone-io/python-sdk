@@ -212,6 +212,17 @@ async def test_empty_prefix_is_accepted_and_sent(
     assert route.calls.last.request.url.params["prefix"] == ""
 
 
+async def test_prefix_at_the_length_limit_is_accepted(
+    index: AsyncIndex, respx_mock: respx.MockRouter
+) -> None:
+    route = respx_mock.get(NS_URL).mock(
+        return_value=httpx.Response(200, json={"namespaces": [], "total_count": 0})
+    )
+    await index.list_namespaces_paginated(prefix="a" * NAME_MAX)
+
+    assert route.calls.last.request.url.params["prefix"] == "a" * NAME_MAX
+
+
 async def test_schema_with_all_fields_filterable_is_sent(
     index: AsyncIndex, respx_mock: respx.MockRouter
 ) -> None:

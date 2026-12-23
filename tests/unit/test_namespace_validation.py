@@ -297,6 +297,15 @@ def test_empty_prefix_is_accepted_and_sent(index: Index) -> None:
 
 
 @respx.mock
+def test_prefix_at_the_length_limit_is_accepted(index: Index) -> None:
+    route = respx.get(NS_URL).mock(
+        return_value=httpx.Response(200, json={"namespaces": [], "total_count": 0})
+    )
+    index.list_namespaces_paginated(prefix="a" * NAME_MAX)
+    assert route.calls.last.request.url.params["prefix"] == "a" * NAME_MAX
+
+
+@respx.mock
 def test_schema_with_all_fields_filterable_is_sent(index: Index) -> None:
     route = respx.post(NS_URL).mock(
         return_value=httpx.Response(200, json=make_namespace_description_response(name="ns"))

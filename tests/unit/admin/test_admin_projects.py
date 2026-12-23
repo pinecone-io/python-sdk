@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import httpx
@@ -177,6 +178,18 @@ def test_create_project_name_too_long(projects: Projects) -> None:
         projects.create(name="x" * 513)
 
 
+@respx.mock
+def test_create_project_name_at_max_length_is_valid(projects: Projects) -> None:
+    name = "x" * 512
+    route = respx.post(f"{BASE_URL}/admin/projects").mock(
+        return_value=httpx.Response(200, json=_project_response(name=name)),
+    )
+
+    projects.create(name=name)
+
+    assert json.loads(route.calls.last.request.content) == {"name": name}
+
+
 def test_create_project_name_null_byte(projects: Projects) -> None:
     with pytest.raises(PineconeValueError, match="name cannot contain null characters"):
         projects.create(name="valid\x00name")
@@ -264,6 +277,38 @@ def test_update_partial(projects: Projects) -> None:
     request = route.calls[0].request
     expected_body = httpx.Request("PATCH", "/", json={"name": "new"})
     assert request.content == expected_body.content
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param({"name": "x" * 512}, id="512-char-name"),
+        pytest.param({"max_pods": 0}, id="zero-max-pods"),
+    ],
+)
+@respx.mock
+def test_update_accepts_values_at_the_limit(projects: Projects, change: dict[str, Any]) -> None:
+    route = respx.patch(f"{BASE_URL}/admin/projects/p1").mock(
+        return_value=httpx.Response(200, json=_project_response(id="p1")),
+    )
+
+    projects.update(project_id="p1", **change)
+
+    assert json.loads(route.calls.last.request.content) == change
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        pytest.param({"name": "x" * 513}, "name cannot be longer than 512", id="513-char-name"),
+        pytest.param({"max_pods": -1}, "max_pods must be a non-negative", id="negative-max-pods"),
+    ],
+)
+def test_update_rejects_values_past_the_limit(
+    projects: Projects, change: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(PineconeValueError, match=message):
+        projects.update(project_id="p1", **change)
 
 
 def test_update_requires_project_id(projects: Projects) -> None:
