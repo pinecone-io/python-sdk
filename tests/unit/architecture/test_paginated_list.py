@@ -17,6 +17,7 @@ from typing import Any, get_origin
 import pytest
 
 from pinecone import AsyncIndex, Index
+from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone.grpc import GrpcIndex
 from pinecone.models import pagination
 from pinecone.models.pagination import AsyncPaginator, Paginator
@@ -86,7 +87,7 @@ def list_problem(cls: type, function: FunctionType) -> str | None:
     """Why ``list`` on *cls* does not hand back a paginator of the matching kind."""
     paginator = AsyncPaginator if _is_async(cls) else Paginator
     returned = str(function.__annotations__.get("return", "nothing it declares"))
-    if not _is_items_of(paginator, returned, function.__globals__):
+    if not _is_items_of(paginator, returned, inspect.unwrap(function).__globals__):
         return f"returns {returned}, not {paginator.__name__}[Item]"
     if inspect.iscoroutinefunction(function):
         return "is a coroutine, so a caller has to await it before the loop"
@@ -182,6 +183,12 @@ class AsyncCoroutine:
         raise NotImplementedError
 
 
+@keyword_only_methods
+class AsyncKeywordOnlyCoroutine:
+    async def list(self, *, limit: int) -> AsyncPaginator[str]:
+        raise NotImplementedError
+
+
 class Inherits(OnePage): ...
 
 
@@ -198,6 +205,7 @@ class Inherits(OnePage): ...
         (AsyncOnePage, "returns ThingList, not AsyncPaginator[Item]"),
         (AsyncWithSyncPaginator, "returns Paginator[str], not AsyncPaginator[Item]"),
         (AsyncCoroutine, "is a coroutine"),
+        (AsyncKeywordOnlyCoroutine, "is a coroutine"),
         (Inherits, "returns ThingList, not Paginator[Item]"),
     ],
 )
@@ -228,6 +236,18 @@ class PaginatedThroughAnAlias:
         raise NotImplementedError
 
 
+@keyword_only_methods
+class KeywordOnlyThroughAnAlias:
+    def list(self, *, limit: int) -> Things:
+        raise NotImplementedError
+
+
+@keyword_only_methods
+class KeywordOnlyUnderAnotherName:
+    def list(self, *, limit: int) -> Pages[str]:
+        raise NotImplementedError
+
+
 class AsyncPaginated:
     def list(self) -> AsyncPaginator[str]:
         raise NotImplementedError
@@ -245,6 +265,8 @@ class WithoutList:
         PaginatedThroughAModule,
         PaginatedUnderAnotherName,
         PaginatedThroughAnAlias,
+        KeywordOnlyThroughAnAlias,
+        KeywordOnlyUnderAnotherName,
         AsyncPaginated,
         WithoutList,
     ],
