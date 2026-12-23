@@ -19,10 +19,17 @@ from typing import TYPE_CHECKING, Any
 
 from pinecone._client import Pinecone
 from pinecone._internal.keyword_only import keyword_only_methods
-from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError
+from pinecone._internal.kwargs_aliases import legacy_pool_threads
+from pinecone.errors.exceptions import PineconeValueError
 
 if TYPE_CHECKING:
     from pinecone.grpc import GrpcIndex
+
+
+def _check_index_arguments(name: str, host: str, kwargs: dict[str, Any]) -> None:
+    if not name and not host:
+        raise PineconeValueError("Either name or host must be specified")
+    legacy_pool_threads(kwargs, method_name="PineconeGRPC.Index")
 
 
 @keyword_only_methods
@@ -68,13 +75,7 @@ class PineconeGRPC(Pinecone):
                 pc = PineconeGRPC(api_key="YOUR_API_KEY")
                 idx = pc.Index(host="article-search-abc123.svc.pinecone.io")
         """
-        if not name and not host:
-            raise PineconeValueError("Either name or host must be specified")
-        kwargs.pop("pool_threads", None)
-        if kwargs:
-            raise PineconeTypeError(
-                f"PineconeGRPC.Index() got unexpected keyword arguments: {sorted(kwargs)!r}"
-            )
+        _check_index_arguments(name, host, kwargs)
         return self.index(name=name, host=host, grpc=True)
 
 

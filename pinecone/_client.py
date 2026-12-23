@@ -26,13 +26,9 @@ from pinecone._internal.indexes_helpers import (
     poll_index_until_ready,
 )
 from pinecone._internal.keyword_only import keyword_only_methods, unexpected_keywords_error
+from pinecone._internal.kwargs_aliases import legacy_pool_threads
 from pinecone._internal.validation import require_non_empty
-from pinecone.errors.exceptions import (
-    FailedPreconditionError,
-    PineconeTypeError,
-    PineconeValueError,
-    ValidationError,
-)
+from pinecone.errors.exceptions import FailedPreconditionError, PineconeValueError, ValidationError
 from pinecone.models.indexes.list import IndexList
 
 if TYPE_CHECKING:
@@ -1552,12 +1548,11 @@ class Pinecone:
 
         :meta private:
         """
-        pool_threads = kwargs.pop("pool_threads", None)
-        if kwargs:
-            raise PineconeTypeError(
-                f"Pinecone.Index() got unexpected keyword arguments: {sorted(kwargs)!r}"
-            )
-        return self.index(name=name, host=host, pool_threads=pool_threads)
+        return self.index(
+            name=name,
+            host=host,
+            pool_threads=legacy_pool_threads(kwargs, method_name="Pinecone.Index"),
+        )
 
     def IndexAsyncio(self, host: str, **kwargs: Any) -> Any:  # noqa: N802
         """Backwards-compatibility shim that returns an :class:`AsyncIndex`.
