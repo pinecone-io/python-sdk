@@ -173,10 +173,10 @@ ignore = ["ASYNC109", "SIM108", "PERF203", "RUF002"]
 banned-module-level-imports = ["pandas", "numpy", "pinecone._grpc", "tqdm", "multiprocessing"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
-"requests".msg = "Use httpx instead of requests"
-"pydantic".msg = "Use msgspec instead of pydantic"
-"json".msg = "Use pinecone._internal.json_codec (dumps/loads, JSONDecodeError) instead of the standard json module"
-"orjson".msg = "Use pinecone._internal.json_codec instead of orjson; orjson is a dev-only test oracle"
+"requests".msg = "Design constraint, rule 5 in tests/unit/architecture/README.md: send the request through self._http, the shared HTTP client, as pinecone/client/backups.py does. Do not edit this ban or add an ignore without an explicit request"
+"pydantic".msg = "Design constraint, rule 12 in tests/unit/architecture/README.md: define the model as a msgspec.Struct with StructDictMixin, as pinecone/models/assistant/options.py does. Do not edit this ban or add an ignore without an explicit request"
+"json".msg = "Design constraint, rule 5 in tests/unit/architecture/README.md: use pinecone._internal.json_codec (dumps, loads, JSONDecodeError) instead of the standard json module. Do not edit this ban or add an ignore without an explicit request"
+"orjson".msg = "Design constraint, rule 5 in tests/unit/architecture/README.md: use pinecone._internal.json_codec instead of orjson, which is a dev-only test oracle. Do not edit this ban or add an ignore without an explicit request"
 
 [tool.ruff.lint.isort]
 required-imports = ["from __future__ import annotations"]
