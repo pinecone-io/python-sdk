@@ -133,7 +133,7 @@ class QueryResultsAggregator:
     )
 
     def __init__(self, *, metric: str, top_k: int = 10) -> None:
-        if metric not in _VALID_METRICS:
+        if metric not in _VALID_METRICS:  # sdk-lint: allow value-list - it sets the merge order
             raise PineconeValueError(
                 f"Invalid metric {metric!r}. Must be one of: {', '.join(sorted(_VALID_METRICS))}"
             )

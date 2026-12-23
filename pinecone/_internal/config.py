@@ -221,7 +221,7 @@ def validate_proxy_url(proxy_url: str, *, grpc: bool = False) -> None:
         )
     if scheme is None:
         raise invalid("it has no scheme; start it with http:// or https://")
-    if scheme.group(1).lower() not in _PROXY_SCHEMES:
+    if scheme.group(1).lower() not in _PROXY_SCHEMES:  # sdk-lint: allow value-list - httpx's list
         raise invalid(
             f"scheme must be 'http', 'https', 'socks5' or 'socks5h', got {scheme.group(1)!r}"
         )

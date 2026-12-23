@@ -996,7 +996,7 @@ class Index:
             raise ValidationError("at least one of 'vector' or 'sparse_vector' must be provided")
 
         valid_metrics = {"cosine", "euclidean", "dotproduct"}
-        if metric not in valid_metrics:
+        if metric not in valid_metrics:  # sdk-lint: allow value-list - it sets the merge order
             raise ValidationError(
                 f"Invalid metric {metric!r}. Must be one of: {', '.join(sorted(valid_metrics))}"
             )

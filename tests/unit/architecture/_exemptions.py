@@ -39,6 +39,7 @@ MARKERS: dict[str, Scan] = {
     "pinecone-host": Scan(),
     "raise-builtin": Scan(),
     "url-scheme": Scan(),
+    "value-list": Scan(),
 }
 """Every name a marker may allow, and the files its check reads.
 
