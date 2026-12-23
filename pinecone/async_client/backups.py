@@ -11,6 +11,7 @@ from pinecone._internal.backups_helpers import (
     backup_list_params,
     require_index_scope_for_include_deleted,
 )
+from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.validation import require_non_empty, require_str
 from pinecone.models.backups.list import BackupList
 from pinecone.models.backups.model import BackupModel
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+@keyword_only_methods
 class AsyncBackups:
     """Stored, point-in-time snapshots of a serverless or BYOC index.
 

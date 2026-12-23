@@ -13,7 +13,7 @@ from pinecone.grpc import GrpcIndex
 from pinecone.index import Index
 
 
-@keyword_only_methods
+@keyword_only_methods(raises=PineconeValueError)
 class _Toy:
     def kw_only(self, *, a: int, b: int = 0) -> int:
         return a + b

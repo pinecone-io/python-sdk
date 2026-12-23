@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from pinecone._internal.adapters.collections_adapter import CollectionsAdapter
+from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.validation import require_non_empty, require_valid_resource_name
 from pinecone.models.collections.list import CollectionList
 from pinecone.models.collections.model import CollectionModel
@@ -19,6 +20,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+@keyword_only_methods
 class AsyncCollections:
     """Async control-plane operations for Pinecone collections.
 

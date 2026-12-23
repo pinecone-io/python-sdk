@@ -105,8 +105,10 @@ Raise a class from `pinecone/errors/exceptions.py`. A new public exception subcl
 A public method takes keyword arguments, except that one leading identifier, such as `name` or `id`, may be positional. The class carries `@keyword_only_methods`, so misuse names the parameters. A data-plane method that sends a request accepts `timeout=`.
 
 - **Why:** Parameters can then be added or reordered without breaking callers, and a caller can bound any request.
-- **Copy this:** `Documents` in `pinecone/client/documents.py`.
-- **Enforced by:** nothing yet. Follow it anyway.
+- **Copy this:** `Backups` in `pinecone/client/backups.py`.
+- **Exceptions:** The 9.x methods, `Inference.embed`, `Inference.rerank` and `upsert_from_dataframe` keep their positional order. The test lists them.
+- **Enforced by:** `test_keyword_only_methods.py`.
+- **Not covered yet:** No check finds a data-plane method without `timeout=`.
 
 ### Rule 9: old names forward to their replacement and do nothing else
 
