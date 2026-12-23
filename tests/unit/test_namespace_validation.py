@@ -17,13 +17,10 @@ Spec basis (``apis`` @ 5f808858):
 - ``db_data_2026-07.oas.yaml:2032-2071`` — ``CreateNamespaceRequest.name``;
   ``__default__`` reserved; ``filterable`` required with ``enum: [true]``
 
-Backend basis (``pinecone-db`` @ f6fd0a40): ``pc-validation/src/data_plane/mod.rs:66-82``
-(length before charset), ``:984-1010`` (create validates name, then rejects the
-default namespace, then the schema), ``pc-validation/src/error.rs:146``
-(``__default__`` cannot be created), ``pc-metadata-filtering/src/metadata/compiler.rs:745``
-(the ``filterable: false`` message, quoted verbatim in the client-side error),
-``pc-settings/src/settings.rs:261-262`` (``max_namespace_length`` 512,
-``max_list_limit`` 100).
+The backend checks length before charset. Create validates the name, then rejects
+the default namespace, then checks the schema. The client-side error quotes the
+backend's ``filterable: false`` message verbatim. A namespace name is at most 512
+characters and a list page at most 100.
 
 The ``VALIDATION_CASES`` table is the parity fixture the async (#120) and gRPC
 (#121) lanes bind their own callables to: identical inputs must produce identical

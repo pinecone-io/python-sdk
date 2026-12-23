@@ -17,10 +17,8 @@ Spec basis (``apis`` @ 5f808858):
 - ``db_data_2026-07.oas.yaml:2032-2071`` — ``CreateNamespaceRequest.name``;
   ``__default__`` reserved; ``filterable`` required with ``enum: [true]``
 
-Backend basis (``pinecone-db`` @ f6fd0a40): ``pc-validation/src/data_plane/mod.rs:66-82``
-(length before charset), ``pc-validation/src/error.rs:146`` (``__default__`` cannot be
-created), ``pc-metadata-filtering/src/metadata/compiler.rs:745`` (the ``filterable:
-false`` message), ``pc-settings/src/settings.rs:261-262`` (512 / 100 limits).
+The backend checks length before charset, refuses to create ``__default__``, words
+the ``filterable: false`` message, and sets the 512 / 100 limits.
 """
 
 from __future__ import annotations
