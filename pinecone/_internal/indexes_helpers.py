@@ -22,7 +22,11 @@ if TYPE_CHECKING:
     from pinecone.models.indexes.index import IndexModel
 from pinecone.errors.exceptions import PineconeValueError, ValidationError
 from pinecone.models.enums import DeletionProtection
+from pinecone.models.indexes.schema import IndexSchema
 from pinecone.models.indexes.specs import ByocSpec, IntegratedSpec
+
+POLL_INTERVAL_SECONDS = 5
+JSON_HEADERS = {"Content-Type": "application/json"}
 
 _PACKAGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + os.sep
 
@@ -468,3 +472,98 @@ def pass_host_hint(name: str, exc: Exception) -> Exception:
         request_id=exc.request_id,
         details=exc.details,
     )
+
+
+def require_fields_dict(param: str, schema: dict[str, Any] | IndexSchema) -> None:
+    """Require a ``{"fields": {...}}``-shaped schema with at least one field."""
+    if isinstance(schema, IndexSchema):
+        return
+    if not schema:
+        raise PineconeValueError(f"{param} cannot be an empty dict")
+    fields = schema.get("fields")
+    if not isinstance(fields, dict) or "fields" not in schema:
+        raise PineconeValueError(
+            f"{param} must be a dict of the form {{'fields': {{'<field-name>': "
+            "{...}}}} mapping field names to searched-field configurations "
+            "(dense_vector, sparse_vector, or string with full_text_search, embed, "
+            "or sparse_embed). "
+            "Metadata-only fields are not declared at create time in the 2026-07 "
+            "API; they are indexed automatically at upsert."
+        )
+    if not fields:
+        raise PineconeValueError(
+            f"{param}['fields'] cannot be empty: the 2026-07 API requires at least "
+            "one searched field (dense_vector, sparse_vector, or string with "
+            "full_text_search, embed, or sparse_embed)."
+        )
+
+
+def require_non_empty_dict(param: str, value: Mapping[str, Any] | None) -> None:
+    if value is not None and not value:
+        raise PineconeValueError(f"{param} cannot be an empty dict")
+
+
+def reject_legacy_metadata_schema(schema: dict[str, Any] | IndexSchema) -> None:
+    """Raise a guided error for a 9.x metadata ``schema=`` value.
+
+    On 9.x, ``create(schema=...)`` declared filterable metadata fields shaped
+    ``{"fields": {"<name>": {"filterable": bool}}}``, with no ``"type"`` key. At
+    2026-07 the same keyword declares searched fields instead, so silently
+    reinterpreting one as the other would create a wrong index rather than
+    fail loudly.
+    """
+    if not isinstance(schema, dict):
+        return
+    fields = schema.get("fields")
+    if not isinstance(fields, dict) or not fields:
+        return
+    if all(isinstance(f, dict) and "type" not in f for f in fields.values()):
+        raise PineconeValueError(
+            f"schema={schema!r} looks like a 9.x metadata schema: none of its fields "
+            "carry a 'type' key. At 2026-07, schema= declares searched fields instead "
+            "(dense_vector, sparse_vector, or string with full_text_search, embed, or "
+            "sparse_embed) — metadata "
+            "fields are no longer declared at create time; they are indexed "
+            "automatically at upsert. If you meant to declare a searched field, add "
+            "'type': 'dense_vector' | 'sparse_vector' | 'string' to each field. See "
+            "the migration guide: https://sdk.pinecone.io/python/migration/v10-migration.html"
+        )
+
+
+def embed_to_body(embed: Mapping[str, Any] | Any) -> dict[str, Any]:
+    """Normalize dict / EmbedConfig / IndexEmbed into the embed wire dict."""
+    if isinstance(embed, Mapping):
+        raw: dict[str, Any] = dict(embed)
+    else:
+        raw = {
+            "model": getattr(embed, "model", None),
+            "field_map": getattr(embed, "field_map", None),
+            "metric": getattr(embed, "metric", None),
+            "dimension": getattr(embed, "dimension", None),
+            "read_parameters": getattr(embed, "read_parameters", None),
+            "write_parameters": getattr(embed, "write_parameters", None),
+        }
+    model = raw.get("model")
+    field_map = raw.get("field_map")
+    if not model:
+        raise PineconeValueError(
+            "embed must include a non-empty 'model' (e.g. 'multilingual-e5-large')"
+        )
+    if not field_map:
+        raise PineconeValueError(
+            "embed must include a non-empty 'field_map' "
+            "(e.g. {'text': 'chunk_text'}) naming the text field to embed"
+        )
+    body: dict[str, Any] = {
+        "model": resolve_enum_value(model),
+        "field_map": dict(field_map),
+    }
+    optional = ("metric", "dimension", "read_parameters", "write_parameters")
+    for key in optional:
+        value = raw.get(key)
+        if value is not None:
+            body[key] = resolve_enum_value(value) if key == "metric" else value
+    for key, value in raw.items():
+        if key not in body and key not in optional:
+            body[key] = value
+    return body

@@ -16,7 +16,6 @@ from pinecone._internal.config import (
 )
 from pinecone._internal.constants import CONTROL_PLANE_API_VERSION, DEFAULT_BASE_URL
 from pinecone._internal.index_migration import (
-    MIGRATION_GUIDE,
     reject_new_only_configure_kwargs,
     reject_new_only_create_kwargs,
 )
@@ -27,6 +26,10 @@ from pinecone._internal.indexes_helpers import (
 )
 from pinecone._internal.keyword_only import keyword_only_methods, unexpected_keywords_error
 from pinecone._internal.kwargs_aliases import legacy_pool_threads
+from pinecone._internal.removed_attributes import (
+    REMOVED_CLIENT_ATTRIBUTES,
+    removed_client_attribute_message,
+)
 from pinecone._internal.validation import require_non_empty
 from pinecone.errors.exceptions import FailedPreconditionError, PineconeValueError, ValidationError
 from pinecone.models.indexes.list import IndexList
@@ -66,16 +69,6 @@ if TYPE_CHECKING:
     from pinecone.models.indexes.specs import EmbedConfig
 
 
-#: Client attributes retired at 10.0.0, each mapped to what replaced it.
-_REMOVED_CLIENT_ATTRIBUTES: dict[str, str] = {
-    "preview": (
-        "the 2026-01.alpha preview surface graduated onto the client itself, so "
-        "pc.preview.indexes is now pc.indexes, pc.preview.index(...) is now "
-        "pc.index(...), and pc.preview.close() is now pc.close()"
-    )
-}
-
-
 class _DefaultTimeout(float):
     """The ``timeout`` default, told apart from an explicit ``30.0`` by its type.
 
@@ -87,19 +80,6 @@ class _DefaultTimeout(float):
 
 
 _DEFAULT_TIMEOUT = _DefaultTimeout(30.0)
-
-
-def _removed_client_attribute_message(owner: str, name: str) -> str:
-    """Build the guided message for a client attribute retired at 10.0.0.
-
-    Shared by :class:`Pinecone` and
-    :class:`~pinecone.async_client.AsyncPinecone` so both clients explain a
-    removal in the same words.
-    """
-    return (
-        f"{owner}.{name} was removed at 10.0.0: {_REMOVED_CLIENT_ATTRIBUTES[name]}. "
-        f"See {MIGRATION_GUIDE}."
-    )
 
 
 @keyword_only_methods(raises=PineconeValueError)
@@ -1580,7 +1560,9 @@ class Pinecone:
 
         :meta private:
         """
-        from pinecone.async_client.async_index import AsyncIndex as _AsyncIndex
+        from pinecone.async_client.async_index import (
+            AsyncIndex as _AsyncIndex,  # sdk-lint: allow import-layer - returns the async client
+        )
 
         return _AsyncIndex(
             host=host,
@@ -1668,6 +1650,6 @@ class Pinecone:
             Raises:
                 AttributeError: Always.
             """
-            if name in _REMOVED_CLIENT_ATTRIBUTES:
-                raise AttributeError(_removed_client_attribute_message(type(self).__name__, name))
+            if name in REMOVED_CLIENT_ATTRIBUTES:
+                raise AttributeError(removed_client_attribute_message(type(self).__name__, name))
             raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")

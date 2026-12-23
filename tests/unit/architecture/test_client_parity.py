@@ -43,7 +43,6 @@ CLIENT_PAIRS: tuple[tuple[type, type], ...] = (
 )
 
 _FUTURE = "returns a future, which only the gRPC client offers"
-_PROXY_MODULE = "both proxies are in this module, so neither has a twin module"
 _LEGACY = "the 9.x spelling, kept for old callers of the sync client"
 EXEMPT = {
     "AsyncPinecone.Index": _LEGACY,
@@ -58,8 +57,6 @@ EXEMPT = {
     "Index.query_namespaces_async": _FUTURE,
     "Index.update_async": _FUTURE,
     "Index.upsert_async": _FUTURE,
-    "_AssistantNamespaceProxy": _PROXY_MODULE,
-    "_AsyncAssistantNamespaceProxy": _PROXY_MODULE,
 }
 
 _PREFIX = re.compile(r"\b(_?)(?:Async|Grpc)(?=[A-Z])")

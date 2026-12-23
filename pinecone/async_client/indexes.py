@@ -19,9 +19,15 @@ from pinecone._internal.index_migration import (
     reject_legacy_create_kwargs,
 )
 from pinecone._internal.indexes_helpers import (
+    JSON_HEADERS,
+    POLL_INTERVAL_SECONDS,
     async_poll_index_until_ready,
+    embed_to_body,
     hoist_legacy_manual_shards,
     poll_sleep_seconds,
+    reject_legacy_metadata_schema,
+    require_fields_dict,
+    require_non_empty_dict,
     require_semantic_text_keys,
     resolve_enum_value,
     validate_wait_timeout,
@@ -39,14 +45,6 @@ from pinecone._internal.validation import (
     require_str,
     require_valid_resource_name,
     validate_index_tags,
-)
-from pinecone.client.indexes import (
-    _JSON_HEADERS,
-    _POLL_INTERVAL_SECONDS,
-    Indexes,
-    _reject_legacy_metadata_schema,
-    _require_fields_dict,
-    _require_non_empty_dict,
 )
 from pinecone.errors.exceptions import (
     FailedPreconditionError,
@@ -356,7 +354,7 @@ class AsyncIndexes:
                 elapsed = time.monotonic() - start
                 if elapsed >= timeout:
                     raise PineconeTimeoutError(f"Index '{name}' still exists after {timeout}s")
-            await asyncio.sleep(poll_sleep_seconds(_POLL_INTERVAL_SECONDS, timeout, start))
+            await asyncio.sleep(poll_sleep_seconds(POLL_INTERVAL_SECONDS, timeout, start))
 
     async def create(
         self,
@@ -633,9 +631,9 @@ class AsyncIndexes:
                 dimension=dimension, metric=metric, vector_type=vector_type
             )
         else:
-            _reject_legacy_metadata_schema(schema)
+            reject_legacy_metadata_schema(schema)
             resolved_schema = schema
-        _require_fields_dict("schema", resolved_schema)
+        require_fields_dict("schema", resolved_schema)
 
         if name is not None:
             require_valid_resource_name("name", name)
@@ -647,8 +645,8 @@ class AsyncIndexes:
             if resolved_read_capacity is None:
                 resolved_read_capacity = spec_to_read_capacity(spec)
 
-        _require_non_empty_dict("deployment", resolved_deployment)
-        _require_non_empty_dict("read_capacity", resolved_read_capacity)
+        require_non_empty_dict("deployment", resolved_deployment)
+        require_non_empty_dict("read_capacity", resolved_read_capacity)
         validate_index_tags(tags)
         resolved_dp: str | None = None
         if deletion_protection is not None:
@@ -669,7 +667,7 @@ class AsyncIndexes:
         response = await self._http.post(
             "/indexes",
             content=self._adapter.to_create_request(request),
-            headers=_JSON_HEADERS,
+            headers=JSON_HEADERS,
         )
         model = self._adapter.to_index_model(response.content)
         logger.debug("Created index %r", model.name)
@@ -787,9 +785,9 @@ class AsyncIndexes:
         require_non_empty("cloud", cloud_str)
         require_non_empty("region", region_str)
 
-        embed_body = Indexes._embed_to_body(embed)
+        embed_body = embed_to_body(embed)
         validate_index_tags(tags)
-        _require_non_empty_dict("read_capacity", read_capacity)
+        require_non_empty_dict("read_capacity", read_capacity)
 
         body: dict[str, Any] = {
             "name": name,
@@ -1034,7 +1032,7 @@ class AsyncIndexes:
                 "deployment, schema, read_capacity, deletion_protection, or tags"
             )
 
-        _require_non_empty_dict("deployment", deployment)
+        require_non_empty_dict("deployment", deployment)
         if deployment is not None and "deployment_type" in deployment:
             raise PineconeValueError(
                 "configure() deployment must not include 'deployment_type': the "
@@ -1043,7 +1041,7 @@ class AsyncIndexes:
             )
         if isinstance(schema, dict) and not schema:
             raise PineconeValueError("schema cannot be an empty dict")
-        _require_non_empty_dict("read_capacity", read_capacity)
+        require_non_empty_dict("read_capacity", read_capacity)
         validate_index_tags(tags)
         resolved_dp: str | None = None
         if deletion_protection is not None:
@@ -1065,7 +1063,7 @@ class AsyncIndexes:
         response = await self._http.patch(
             f"/indexes/{quote(name, safe='')}",
             content=self._adapter.to_configure_request(request),
-            headers=_JSON_HEADERS,
+            headers=JSON_HEADERS,
         )
         model = self._adapter.to_index_model(response.content)
         logger.debug("Configured index %r", name)

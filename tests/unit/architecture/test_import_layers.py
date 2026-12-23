@@ -15,8 +15,10 @@ not heuristics:
   lazily, inside a function or under ``TYPE_CHECKING``. This is what makes
   ``from pinecone import Pinecone`` load a couple of dozen modules instead of a
   hundred.
+* C8 sync and async code never import each other. They share ``_internal`` and
+  ``models``.
 
-An import that must break a contract carries a marker on its own line::
+An import that must break a contract carries a marker on one of its lines::
 
     from pinecone.index import Index  # sdk-lint: allow import-layer - <reason>
 
@@ -49,6 +51,9 @@ RULE = RULES["4"]
 LAZY_RULE = RULES["2"]
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+
+SYNC = ("pinecone._client", "pinecone.client", "pinecone.index", "pinecone.grpc")
+ASYNC = ("pinecone.async_client",)
 
 
 def _under(name: str, *prefixes: str) -> bool:
@@ -107,6 +112,19 @@ CONTRACTS = (
         ),
         LAZY_RULE,
     ),
+    Contract(
+        "C8",
+        "sync and async code never import each other",
+        "move the shared code to pinecone/_internal or pinecone/models and import it from both "
+        "sides, the way both Indexes classes use pinecone/_internal/indexes_helpers.py",
+        lambda src, dst, kind: (
+            kind != "typing"
+            and (
+                (_under(src, *ASYNC) and _under(dst, *SYNC))
+                or (_under(src, *SYNC) and _under(dst, *ASYNC))
+            )
+        ),
+    ),
 )
 
 
@@ -145,7 +163,9 @@ def check_layers(root: Path) -> tuple[list[Violation], list[str]]:
             for contract in CONTRACTS:
                 if contract.breaks(module, site.target, site.kind):
                     violation = Violation(rel, site.lineno, contract, site.target)
-                    broken.setdefault(Finding(rel, site.lineno, contract.key), violation)
+                    broken.setdefault(
+                        Finding(rel, site.lineno, contract.key, site.last_lineno), violation
+                    )
         remaining, problems = without_marked("import-layer", rel, source, broken)
         violations += [broken[finding] for finding in remaining]
         marker_problems += problems
@@ -209,6 +229,20 @@ def _write(root: Path, rel: str, source: str) -> None:
         ("pinecone/grpc/pinecone_grpc.py", "from pinecone.grpc import namespaces\n", "C7"),
         ("pinecone/__init__.py", "from pinecone.client.backups import Backups\n", "C7"),
         (
+            "pinecone/async_client/indexes.py",
+            "from pinecone.client.indexes import Indexes\n",
+            "C8",
+        ),
+        ("pinecone/async_client/pinecone.py", "def f():\n    from pinecone import _client\n", "C8"),
+        ("pinecone/async_client/async_index.py", "from pinecone.index import Index\n", "C8"),
+        ("pinecone/async_client/batch.py", "from pinecone.grpc import GrpcIndex\n", "C8"),
+        (
+            "pinecone/_client.py",
+            "def f():\n    from pinecone.async_client.async_index import AsyncIndex\n",
+            "C8",
+        ),
+        ("pinecone/client/indexes.py", "from ..async_client import indexes\n", "C8"),
+        (
             "pinecone/index/__init__.py",
             "try:\n    from pinecone.client import documents\nexcept ImportError:\n    pass\n",
             "C7",
@@ -242,6 +276,11 @@ def test_check_catches_a_deliberate_violation(
             "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from .indexes import AsyncIndexes\n",
         ),
         ("pinecone/async_client/indexes.py", "from pinecone.async_client.helpers import x\n"),
+        ("pinecone/async_client/indexes.py", "from pinecone._internal.batch import x\n"),
+        (
+            "pinecone/async_client/indexes.py",
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from pinecone.client.indexes import Indexes\n",
+        ),
     ],
 )
 def test_check_allows_the_permitted_shapes(tmp_path: Path, rel: str, source: str) -> None:
@@ -285,6 +324,17 @@ def test_marker_with_a_reason_excuses_the_line(tmp_path: Path) -> None:
         "pinecone/_client.py",
         "from pinecone.client.indexes import Indexes"
         "  # sdk-lint: allow import-layer - needed at class creation\n",
+    )
+    assert check_layers(tmp_path) == ([], [])
+
+
+def test_marker_inside_a_wrapped_import_excuses_it(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        "pinecone/_client.py",
+        "from pinecone.client.indexes import (\n"
+        "    Indexes,  # sdk-lint: allow import-layer - needed at class creation\n"
+        ")\n",
     )
     assert check_layers(tmp_path) == ([], [])
 
