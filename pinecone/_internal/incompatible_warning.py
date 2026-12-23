@@ -24,7 +24,8 @@ def incompatible_message(resource_type: str) -> str:
         f"Some {resource_type} in this project use features that API version "
         f"{CONTROL_PLANE_API_VERSION} can't represent, so they are not included in "
         f"list results. The result's .incompatible attribute names them and the API "
-        f"versions that can describe them. Upgrade the Pinecone SDK to work with them."
+        f"versions that can describe them. Upgrade the Pinecone SDK to work with "
+        f"those that name a `minimum_api_version`."
     )
 
 

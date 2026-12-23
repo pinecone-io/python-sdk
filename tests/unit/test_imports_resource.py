@@ -189,7 +189,7 @@ async def test_list_paginated_returns_one_page(index: Any) -> None:
 
 
 async def test_the_resource_is_keyword_only(index: Any) -> None:
-    with pytest.raises(PineconeValueError, match="keyword"):
+    with pytest.raises(PineconeTypeError, match="keyword"):
         await _done(index.imports.describe("7"))
 
 

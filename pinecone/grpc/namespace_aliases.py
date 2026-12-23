@@ -12,7 +12,7 @@ from pinecone._internal.validation import (
     require_str,
     require_valid_alias_list_limit,
 )
-from pinecone.errors.exceptions import ResponseParsingError
+from pinecone.errors.exceptions import PineconeValueError, ResponseParsingError
 from pinecone.models.namespaces.models import (
     ListNamespaceAliasesResponse,
     NamespaceAliasDescription,
@@ -39,7 +39,7 @@ def _dict_to_namespace_alias_description(data: dict[str, Any]) -> NamespaceAlias
     )
 
 
-@keyword_only_methods
+@keyword_only_methods(raises=PineconeValueError)
 class GrpcNamespaceAliases:
     """Namespace alias operations on one index, over gRPC.
 

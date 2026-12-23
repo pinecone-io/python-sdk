@@ -25,9 +25,10 @@ import httpx
 from pinecone import __version__
 from pinecone._internal.config import PineconeConfig, RetryConfig
 from pinecone._internal.constants import API_VERSION_HEADER, DEFAULT_BASE_URL
-from pinecone._internal.json_codec import JSONDecodeError, dumps, loads
+from pinecone._internal.json_codec import RECURSION_LIMIT, JSONDecodeError, dumps, loads
 from pinecone._internal.json_errors import (
     ENCODE_WALK_MAX_DEPTH,
+    TOO_DEEP_REASON,
     locate_unencodable,
     wrapped_fields,
 )
@@ -123,19 +124,16 @@ def _default_pool_size() -> int:
 def _encode_error(
     body: Any, exc: TypeError, path_prefix: str = ""
 ) -> PineconeTypeError | PineconeValueError:
-    """Build the Pinecone-typed replacement for an encoder ``TypeError``.
+    """Build the replacement for an encoder ``JSONEncodeError``, naming the value at fault.
 
-    ``PineconeTypeError`` subclasses both ``PineconeError`` and the built-in
-    ``TypeError``, so this swap is strictly additive: callers who were catching
-    the bare ``TypeError`` still catch it, and ``except PineconeError`` now
-    works too. A body nested past the encoder's depth limit is the exception: every
-    value in it has an encodable type, so it is a ``PineconeValueError``.
+    The replacement is a ``PineconeTypeError``, the base class of ``JSONEncodeError``.
+    A body nested past the encoder's depth limit is the exception: its depth is at
+    fault, not the type of a value, so it is a ``PineconeValueError``.
     """
-    if str(exc) == "Recursion limit reached":
+    if str(exc) == RECURSION_LIMIT:
         return PineconeValueError(
-            "Request body cannot be JSON-encoded: it nests dicts and lists more than "
-            "254 levels deep. Flatten the structure, for example a filter's nested "
-            "'$and'/'$or' clauses",
+            f"Request body cannot be JSON-encoded: {TOO_DEEP_REASON}, for example a "
+            "filter's nested '$and'/'$or' clauses",
             path_prefix or None,
         )
     located = locate_unencodable(body, path_prefix)
@@ -148,7 +146,7 @@ def _encode_error(
 def _locate_non_finite(body: Any, path_prefix: str = "") -> tuple[str, float] | None:
     """Find the first NaN or infinite float in *body*, as ``(path, value)``.
 
-    Walks in the same order and path notation as :func:`locate_unencodable`.
+    Walks in the same order as :func:`locate_unencodable`.
     Returns ``None`` when every float is finite.
     """
     stack: list[tuple[Any, str, int]] = [(body, path_prefix, 0)]
