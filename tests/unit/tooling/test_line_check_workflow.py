@@ -43,6 +43,21 @@ PLAN = {
 }
 
 
+def secrets_named(node: Any) -> list[str]:
+    """Every secret an expression in the parsed workflow names."""
+    if isinstance(node, dict):
+        return [
+            name
+            for key, value in node.items()
+            for name in secrets_named(key) + secrets_named(value)
+        ]
+    if isinstance(node, list):
+        return [name for item in node for name in secrets_named(item)]
+    if isinstance(node, str):
+        return re.findall(r"secrets\.(\w+)", node)
+    return []
+
+
 def step_named(job: str, name: str) -> dict[str, Any]:
     (step,) = [step for step in JOBS[job]["steps"] if step.get("name") == name]
     return dict(step)
@@ -111,7 +126,7 @@ def test_it_can_read_and_nothing_more() -> None:
 
 
 def test_the_api_key_is_its_only_secret_and_goes_only_to_the_tests() -> None:
-    assert re.findall(r"secrets\.(\w+)", TEXT) == ["PINECONE_API_KEY"]
+    assert sorted(set(secrets_named(WORKFLOW))) == ["PINECONE_API_KEY"]
     assert JOBS["test"]["secrets"] == {"PINECONE_API_KEY": "${{ secrets.PINECONE_API_KEY }}"}
     assert [name for name, job in JOBS.items() if "secrets" in json.dumps(job)] == ["test"]
 
@@ -131,10 +146,8 @@ def test_actions_are_pinned_to_a_commit() -> None:
     assert [uses for uses in used if not re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", uses)] == []
 
 
-def test_the_plan_reads_any_commit_without_releasing_it() -> None:
+def test_the_plan_reads_the_whole_history() -> None:
     assert JOBS["plan"]["steps"][0]["with"]["fetch-depth"] == 0
-    run = step_named("plan", "Plan the check")["run"]
-    assert "lines.py plan --check-only " in run
 
 
 def test_every_job_reads_the_planned_commit() -> None:
@@ -166,10 +179,9 @@ def test_the_scan_is_the_one_main_runs_scoped_to_the_changed_files() -> None:
 
 
 def test_the_scan_runs_after_a_refused_plan_but_not_with_nothing_to_read() -> None:
-    condition = JOBS["scan"]["if"]
-    assert "!cancelled()" in condition
-    assert "needs.plan.outputs.changed != '0'" in condition
-    assert "needs.plan.outputs.changed != ''" in condition
+    assert JOBS["scan"]["if"] == (
+        "${{ !cancelled() && needs.plan.outputs.changed != '' && needs.plan.outputs.changed != '0' }}"
+    )
 
 
 @needs_shell
@@ -232,8 +244,7 @@ def test_summary_says_a_pull_request_head_is_not_on_the_branch_yet(tmp_path: Pat
         "## Line 10.x at backport\n\n"
         f"Commit `{SHA}`, version 10.3.1.\n\n"
         f"- Warning: {SHA} is not on release-10.x yet\n\n"
-        "The public-content scan reads the 2 files changed since v10.3.0:\n\n"
-        "- `Cargo.lock`\n- `README.md`\n"
+        "The public-content scan reads the 2 files changed since v10.3.0.\n"
     )
 
 

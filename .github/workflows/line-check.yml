@@ -121,10 +121,7 @@ jobs:
                 | if (.changed | length) == 0 then
                     "No file changed since \($since), so the public-content scan has nothing to read."
                   else
-                    "The public-content scan reads the \(.changed | length) files changed since \($since):",
-                    "",
-                    (.changed[:200][] | "- `\(.)`"),
-                    (if (.changed | length) > 200 then "- and \((.changed | length) - 200) more" else empty end)
+                    "The public-content scan reads the \(.changed | length) files changed since \($since)."
                   end
               ' "$scope"
             fi
