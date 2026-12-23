@@ -1,0 +1,172 @@
+name: Line check
+
+# Runs one commit of a release line, such as the head of a pull request to a
+# line branch, through the release gate's tests and build and the
+# public-content scan. A pull request to a line branch runs that branch's own
+# CI instead, which neither matches the release gate nor scans for private
+# content. Dispatch this before the pull request merges and before the line
+# is mirrored. It holds the API key the integration tests need and nothing
+# that can push, publish or deploy.
+
+run-name: Line check ${{ inputs.line }} at ${{ inputs.ref || 'the branch tip' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      line:
+        description: 'SDK line'
+        required: true
+        type: choice
+        options:
+          - '11.x'
+          - '10.x'
+      ref:
+        description: 'Commit to check: a branch, tag or full SHA, such as a pull request head. Default: the tip of the line branch'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+      sha: ${{ steps.plan.outputs.sha }}
+      version: ${{ steps.plan.outputs.version }}
+      changed: ${{ steps.scope.outputs.changed }}
+      exclude: ${{ steps.scope.outputs.exclude }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b  # v8.1.0
+        with:
+          enable-cache: false
+
+      # Writes its outputs before it fails on a refusal, so that the scan
+      # still runs on a commit the release gate would refuse.
+      - name: Plan the check
+        id: plan
+        env:
+          LINE: ${{ inputs.line }}
+          REF: ${{ inputs.ref }}
+        run: |
+          plan="${RUNNER_TEMP}/plan.json"
+          status=0
+          python scripts/release/lines.py plan --check-only --line "$LINE" --ref "$REF" > "$plan" || status=$?
+          if jq -e '.sha' "$plan" > /dev/null 2>&1; then
+            {
+              echo "plan=$(jq -c . "$plan")"
+              echo "sha=$(jq -r .sha "$plan")"
+              echo "version=$(jq -r '.version // ""' "$plan")"
+              echo "start_tag=$(jq -r '.start_tag // ""' "$plan")"
+            } >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
+
+      - name: Find the files changed since the line started
+        id: scope
+        if: ${{ !cancelled() && steps.plan.outputs.sha != '' }}
+        env:
+          SHA: ${{ steps.plan.outputs.sha }}
+          SINCE: ${{ steps.plan.outputs.start_tag }}
+        run: |
+          scope="${RUNNER_TEMP}/scope.json"
+          python scripts/release/lines.py scan-scope --ref "$SHA" --since "$SINCE" > "$scope"
+          delimiter="EOF-$(openssl rand -hex 16)"
+          {
+            echo "changed=$(jq -e '.changed | length' "$scope")"
+            echo "exclude<<${delimiter}"
+            jq -r '.exclude[]' "$scope"
+            echo "${delimiter}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Summarize
+        if: ${{ !cancelled() }}
+        env:
+          LINE: ${{ inputs.line }}
+          REF: ${{ inputs.ref }}
+        run: |
+          plan="${RUNNER_TEMP}/plan.json"
+          scope="${RUNNER_TEMP}/scope.json"
+          {
+            echo "## Line ${LINE} at ${REF:-the tip of its branch}"
+            echo
+            if jq -e '.sha' "$plan" > /dev/null 2>&1; then
+              jq -r '
+                "Commit `\(.sha)`, version \(.version // "unknown").",
+                "",
+                (.refusals[] | "- Refused: \(.)"),
+                (.warnings[] | "- Warning: \(.)")
+              ' "$plan"
+            else
+              echo "The plan couldn't read the commit. The Plan job's log has the error."
+            fi
+            if jq -e '.changed' "$scope" > /dev/null 2>&1; then
+              echo
+              jq -r '
+                (.since // "the first commit") as $since
+                | if (.changed | length) == 0 then
+                    "No file changed since \($since), so the public-content scan has nothing to read."
+                  else
+                    "The public-content scan reads the \(.changed | length) files changed since \($since):",
+                    "",
+                    (.changed[:200][] | "- `\(.)`"),
+                    (if (.changed | length) > 200 then "- and \((.changed | length) - 200) more" else empty end)
+                  end
+              ' "$scope"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  scan:
+    name: Public content
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.changed != '' && needs.plan.outputs.changed != '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Full history, so the committer-name check reads every author.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Files unchanged since the line started are already public, and the
+      # older ones name private repositories; scanning them would fail every
+      # check of an old line.
+      - uses: pinecone-io/sdk-styleguide/actions/public-scan@3f0d028ceb484732b36cc8a38eedbc187e3ea492
+        with:
+          denylist: ${{ vars.PUBLIC_SCAN_DENYLIST }}
+          exclude-paths: ${{ needs.plan.outputs.exclude }}
+
+  test:
+    name: Test
+    needs: plan
+    uses: ./.github/workflows/_line-test.yml
+    with:
+      sha: ${{ needs.plan.outputs.sha }}
+      plan: ${{ needs.plan.outputs.plan }}
+    secrets:
+      PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
+
+  build:
+    name: Build
+    needs: plan
+    uses: ./.github/workflows/_line-build.yml
+    with:
+      sha: ${{ needs.plan.outputs.sha }}
+      version: ${{ needs.plan.outputs.version }}
+      plan: ${{ needs.plan.outputs.plan }}

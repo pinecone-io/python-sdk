@@ -235,6 +235,7 @@ def test_accepts_a_releasable_commit(release: Release) -> None:
     assert plan["sha"] == release.tip("release-10.x")
     assert plan["version"] == "10.3.1"
     assert plan["previous_tag"] == "v10.3.0"
+    assert plan["start_tag"] == "v10.3.0"
     assert plan["recipe"]["name"] == "maturin-abi3"
     install_checks = {w["target"]: w["install_check"] for w in plan["recipe"]["wheels"]}
     assert len(install_checks) == 7
@@ -490,7 +491,98 @@ def test_check_only_reads_a_commit_that_is_not_merged(
     plan = release.plan("11.x", sha, check_only=True)
     assert plan["sha"] == sha
     assert plan["refusals"] == []
-    assert plan["warnings"] == [f"{sha} is not on main"]
+    assert plan["warnings"] == [f"{sha} is not on main yet"]
+
+
+def test_check_only_reads_a_pull_request_head_off_the_line_branch(release: Release) -> None:
+    git(release.origin, "branch", "backport", "release-10.x")
+    sha = release.on("backport", lambda: release.commit_files("backport"))
+    plan = release.plan("10.x", "backport", check_only=True)
+    assert plan["sha"] == sha
+    assert plan["refusals"] == []
+    assert plan["warnings"] == [f"{sha} is not on release-10.x yet"]
+    assert plan["start_tag"] == "v10.3.0"
+
+
+@pytest.mark.parametrize(("line", "start"), [("8.x", "v8.1.2"), ("10.x", "v10.3.0")])
+def test_start_tag_is_where_the_line_left_main(release: Release, line: str, start: str) -> None:
+    branch = f"release-{line}"
+    release.on(branch, lambda: release.commit_files("after the release", tag=f"v{line[:-2]}.9.9"))
+    plan = release.plan(line, check_only=True)
+    assert plan["previous_tag"] == f"v{line[:-2]}.9.9"
+    assert plan["start_tag"] == start
+
+
+def test_start_tag_of_the_current_line_is_its_latest_release(release: Release) -> None:
+    assert release.plan("11.x", check_only=True)["start_tag"] == "v11.1.0"
+
+
+def test_no_start_tag_without_a_release_of_the_line_on_main(release: Release) -> None:
+    git(release.clone, "tag", "-d", "v10.3.0")
+    assert release.plan("10.x", check_only=True)["start_tag"] is None
+
+    git(release.clone, "update-ref", "-d", "refs/remotes/origin/main")
+    assert release.plan("8.x", check_only=True)["start_tag"] is None
+
+
+GLOB_NAMES = ["a[b].txt", "ab.txt", "a*c", "aXc", "q?", "qq", "back\\slash"]
+
+
+def test_scan_scope_excludes_exactly_the_unchanged_files(release: Release) -> None:
+    def backport() -> str:
+        for name in GLOB_NAMES:
+            (release.origin / name).write_text("x\n")
+        release.commit_files("glob-like names", tag="v10.3.0-names")
+        git(release.origin, "mv", "uv.lock", "moved.lock")
+        git(release.origin, "rm", "-q", "docs/conf.py")
+        return release.commit_files(
+            "backport", **{"ab.txt": "changed\n", "a*c": "changed\n", "padded ": "new\n"}
+        )
+
+    sha = release.on("release-10.x", backport)
+    scope = mod.scan_scope(release.clone, sha, "v10.3.0-names")
+
+    assert scope["sha"] == sha
+    assert scope["since"] == "v10.3.0-names"
+    assert scope["changed"] == ["a*c", "ab.txt", "moved.lock", "padded "]
+    git(release.clone, "switch", "-q", "--detach", sha)
+    excludes = [f":(exclude){spec}" for spec in scope["exclude"]]
+    left = git(release.clone, "ls-files", "-z", "--", *excludes).split("\0")
+    assert sorted(path for path in left if path) == ["a*c", "ab.txt", "moved.lock", "padded "]
+
+
+def test_scan_scope_never_excludes_a_path_a_pathspec_line_cannot_spell(release: Release) -> None:
+    sha = release.on("release-10.x", lambda: release.commit_files("odd", **{"pad ": "x\n"}))
+    scope = mod.scan_scope(release.clone, sha, sha)
+    assert scope["changed"] == []
+    assert "pad " not in scope["exclude"]
+    assert "pad" not in scope["exclude"]
+    assert "pyproject.toml" in scope["exclude"]
+
+
+def test_scan_scope_without_a_start_reads_every_file(release: Release) -> None:
+    sha = release.tip("release-10.x")
+    scope = mod.scan_scope(release.clone, sha, None)
+    files = git(release.clone, "ls-tree", "-r", "--name-only", sha).splitlines()
+    assert scope["changed"] == files
+    assert scope["exclude"] == []
+
+
+def test_scan_scope_command_prints_the_document(
+    release: Release, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sha = release.tip("release-10.x")
+    command = ["scan-scope", "--repo", str(release.clone), "--ref", sha, "--since", "v10.3.0"]
+    assert mod.main(command) == 0
+    scope = json.loads(capsys.readouterr().out)
+    version_files = ["docs/conf.py", "pinecone/__init__.py", "pyproject.toml", "rust/Cargo.toml"]
+    assert scope["changed"] == version_files
+
+    assert mod.main([*command[:-2], "--since", ""]) == 0
+    assert json.loads(capsys.readouterr().out)["exclude"] == []
+
+    assert mod.main([*command[:3], "--ref", "nowhere"]) == 1
+    assert "::error::'nowhere' names no commit" in capsys.readouterr().err
 
 
 def test_plan_command_prints_the_document_and_fails_on_a_refusal(
