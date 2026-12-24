@@ -1,4 +1,4 @@
-"""``index.imports`` on the three index clients, and the flat methods that call it."""
+"""``index.bulk_imports`` on the three index clients, and the flat methods that call it."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ import pytest
 import respx
 
 from pinecone import AsyncIndex, Index, RetryConfig
-from pinecone.async_client.imports import AsyncImports
-from pinecone.client.imports import Imports
+from pinecone.async_client.bulk_imports import AsyncBulkImports
+from pinecone.client.bulk_imports import BulkImports
 from pinecone.errors.exceptions import (
     PineconeConnectionError,
     PineconeTimeoutError,
@@ -79,22 +79,26 @@ def _page(*ids: str, token: str | None = None) -> httpx.Response:
 
 @pytest.mark.parametrize(
     ("make", "cls"),
-    [(CLIENTS["sync"], Imports), (CLIENTS["async"], AsyncImports), (CLIENTS["grpc"], Imports)],
+    [
+        (CLIENTS["sync"], BulkImports),
+        (CLIENTS["async"], AsyncBulkImports),
+        (CLIENTS["grpc"], BulkImports),
+    ],
     ids=CLIENTS,
 )
 def test_each_client_caches_one_instance(make: Any, cls: type) -> None:
     idx = make()
-    assert idx._imports is None
-    assert type(idx.imports) is cls
-    assert idx.imports is idx.imports
-    assert repr(idx.imports) == f"{cls.__name__}()"
+    assert idx._bulk_imports is None
+    assert type(idx.bulk_imports) is cls
+    assert idx.bulk_imports is idx.bulk_imports
+    assert repr(idx.bulk_imports) == f"{cls.__name__}()"
 
 
 @respx.mock
 async def test_start_sends_every_argument(index: Any) -> None:
     route = respx.post(URL).mock(return_value=httpx.Response(200, json={"id": "7"}))
     response = await _done(
-        index.imports.start(uri=S3, error_mode="CONTINUE", integration_id="int-1", timeout=5.0)
+        index.bulk_imports.start(uri=S3, error_mode="CONTINUE", integration_id="int-1", timeout=5.0)
     )
     request = route.calls.last.request
     assert response.id == "7"
@@ -119,7 +123,7 @@ async def test_start_does_not_retry_once_the_request_may_have_arrived(
 ) -> None:
     route = respx.post(URL).mock(side_effect=failure)
     with pytest.raises(error):
-        await _done(index.imports.start(uri=S3))
+        await _done(index.bulk_imports.start(uri=S3))
     assert route.call_count == 1
 
 
@@ -128,7 +132,7 @@ async def test_start_retries_a_connection_that_never_opened(index: Any) -> None:
     route = respx.post(URL).mock(
         side_effect=[httpx.ConnectError("refused"), httpx.Response(200, json={"id": "7"})]
     )
-    assert (await _done(index.imports.start(uri=S3))).id == "7"
+    assert (await _done(index.bulk_imports.start(uri=S3))).id == "7"
     assert route.call_count == 2
 
 
@@ -137,14 +141,14 @@ async def test_the_other_methods_retry_a_lost_response(index: Any) -> None:
     route = respx.get(f"{URL}/7").mock(
         side_effect=[httpx.ReadTimeout("lost"), httpx.Response(200, json=_import("7"))]
     )
-    assert (await _done(index.imports.describe(id=7))).status == "InProgress"
+    assert (await _done(index.bulk_imports.describe(id=7))).status == "InProgress"
     assert route.call_count == 2
 
 
 @respx.mock
 async def test_cancel_sends_delete_and_encodes_the_id(index: Any) -> None:
     route = respx.route(method="DELETE").mock(return_value=httpx.Response(202, json={}))
-    assert await _done(index.imports.cancel(id="a/b")) is None
+    assert await _done(index.bulk_imports.cancel(id="a/b")) is None
     assert route.calls.last.request.url.raw_path == b"/bulk/imports/a%2Fb"
 
 
@@ -158,14 +162,14 @@ async def test_a_bad_id_is_refused_before_sending(
 ) -> None:
     with respx.mock(assert_all_called=False) as router:
         with pytest.raises(error):
-            await _done(getattr(index.imports, method)(id=id))
+            await _done(getattr(index.bulk_imports, method)(id=id))
         assert not router.calls
 
 
 @respx.mock
 async def test_list_returns_a_paginator_over_every_page(index: Any) -> None:
     route = respx.get(URL).mock(side_effect=[_page("1", "2", token="t1"), _page("3")])
-    listing = index.imports.list(limit=2, timeout=4.0)
+    listing = index.bulk_imports.list(limit=2, timeout=4.0)
     assert isinstance(listing, (Paginator, AsyncPaginator))
     assert route.call_count == 0
     items = await _done(listing)
@@ -181,7 +185,7 @@ async def test_list_returns_a_paginator_over_every_page(index: Any) -> None:
 @respx.mock
 async def test_list_paginated_returns_one_page(index: Any) -> None:
     route = respx.get(URL).mock(return_value=_page("1", token="t2"))
-    page = await _done(index.imports.list_paginated(limit=1, pagination_token="t1"))
+    page = await _done(index.bulk_imports.list_paginated(limit=1, pagination_token="t1"))
     assert [item.id for item in page] == ["1"]
     assert page.pagination.next == "t2"
     assert route.call_count == 1
@@ -190,7 +194,7 @@ async def test_list_paginated_returns_one_page(index: Any) -> None:
 
 async def test_the_resource_is_keyword_only(index: Any) -> None:
     with pytest.raises(PineconeTypeError, match="keyword"):
-        await _done(index.imports.describe("7"))
+        await _done(index.bulk_imports.describe("7"))
 
 
 FORWARDS: dict[str, tuple[str, tuple[Any, ...], dict[str, Any], dict[str, Any]]] = {
@@ -239,7 +243,7 @@ async def test_a_flat_method_sends_what_the_resource_sends(index: Any, flat: str
         warnings.simplefilter("error")
         old_result = await _done(getattr(index, flat)(*args, **kwargs))
     old_sent = _sent()
-    new_result = await _done(getattr(index.imports, new)(**new_kwargs))
+    new_result = await _done(getattr(index.bulk_imports, new)(**new_kwargs))
     assert old_sent
     assert _sent() == old_sent * 2
     assert repr(old_result) == repr(new_result)
@@ -276,4 +280,4 @@ class TestFlatMethodShape:
     def test_docstring_points_to_the_new_name(self, cls: type, flat: str) -> None:
         doc = inspect.getdoc(getattr(cls, flat)) or ""
         assert ".. deprecated:: 11.2.0" in doc
-        assert f"index.imports.{FORWARDS[flat][0]}()" in doc
+        assert f"index.bulk_imports.{FORWARDS[flat][0]}()" in doc
