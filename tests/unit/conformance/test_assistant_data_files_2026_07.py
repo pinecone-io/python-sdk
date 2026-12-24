@@ -14,16 +14,12 @@
   request-side; ``AssistantFileModel`` lost ``error_message``/``percent_done``
   and gained ``size``.
 
-Backend behavior is authoritative and matches: ``operation_accepted_response``
-builds the 202 + ``Location: /assistant/operations/{kb}/{op}`` body
-(``svc-knowledge-engine/src/ingest/service/routes/v202604/mod.rs:45-74``), the
-delete handler maps ``DeleteOutcome::Immediate``/``AlreadyDeleted`` to ``204``
-(same file, 241-275), ``FileUploadParams::try_from`` turns a ``metadata``
-*query* parameter into a ``400 INVALID_ARGUMENT`` rather than ignoring it (same
-file, 306-330), and ``classify_upload_field`` accepts exactly the ``file`` and
-``metadata`` multipart parts and rejects anything else
-(``svc-knowledge-engine/src/ingest/service/handler.rs:1113-1142``). All at
-pinecone-db@f6fd0a4019.
+Backend behavior is authoritative and matches: accepted operations answer 202
+with ``Location: /assistant/operations/{kb}/{op}``, a delete that finishes at
+once or finds the file already deleted answers ``204``, a ``metadata`` *query*
+parameter is a ``400 INVALID_ARGUMENT`` rather than ignored, and an upload
+accepts exactly the ``file`` and ``metadata`` multipart parts and rejects
+anything else.
 
 Paths carry the ``/assistant`` prefix the SDK really sends, which the spec's
 ``servers`` URL omits (#173, registered as a ``base_path_overrides`` entry).

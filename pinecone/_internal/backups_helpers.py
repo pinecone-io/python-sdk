@@ -10,7 +10,7 @@ import contextlib
 from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
-from pinecone._internal.validation import require_non_empty
+from pinecone._internal.validation import require_non_empty, validate_index_tags
 from pinecone.errors.exceptions import (
     ForbiddenError,
     PineconeError,
@@ -124,9 +124,10 @@ def restore_request(
     """Check a restore's arguments and build its request body.
 
     Raises:
-        PineconeValueError: If *name* or *backup_id* is empty, or *read_capacity* is an
-            empty dict.
-        PineconeTypeError: If *name* or *backup_id* is not a ``str``.
+        PineconeValueError: If *name* or *backup_id* is empty, *read_capacity* is an
+            empty dict, or *tags* breaks a limit.
+        PineconeTypeError: If *name* or *backup_id* is not a ``str``, or *tags* is not a
+            mapping of ``str`` to ``str``.
     """
     from pinecone._internal.indexes_helpers import hoist_legacy_manual_shards
     from pinecone.models.backups.model import CreateIndexFromBackupRequest
@@ -135,6 +136,7 @@ def restore_request(
     require_non_empty("backup_id", backup_id)
     if read_capacity is not None and not read_capacity:
         raise PineconeValueError("read_capacity cannot be an empty dict")
+    validate_index_tags(tags, allow_empty=True)
     return CreateIndexFromBackupRequest(
         name=name,
         tags=dict(tags) if tags is not None else None,

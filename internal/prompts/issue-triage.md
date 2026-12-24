@@ -44,16 +44,16 @@ checkpoint.
 
 When sources disagree, this order settles it:
 
-1. **pinecone-db** (the Rust monorepo) at the build actually serving the
+1. **The backend repository** (the Rust monorepo) at the build actually serving the
    `2026-07` API version — authoritative for what the backend does. Use the
-   `pinecone-db-lookup` skill; do not grep the tree by hand, the repo is a flat
+   backend lookup skill; do not grep the tree by hand, the repo is a flat
    workspace of ~150 crates and route X is never where you would guess.
 2. **Observed behavior** against the real API. Authoritative for what actually
    happens today, but note the environment and the date — several issues in this
    backlog (#312, #319) exist only because a specific deployment is stale.
 3. **This SDK at `main` HEAD** — authoritative for what the SDK does.
 4. **minicone** — a simulator. Useful for cheap reproduction, never
-   authoritative for backend semantics. If minicone and pinecone-db disagree,
+   authoritative for backend semantics. If minicone and the backend disagree,
    that is a minicone bug: file it with the `minicone-bug-report` skill and say
    so in the verdict. Use `minicone-testing` to drive it.
 5. **The OpenAPI spec** — frequently stale in this backlog. Never authoritative
@@ -111,7 +111,7 @@ duplicates and contradictions. Run 6–8 batches concurrently.
 
 Model: Sonnet is the default. Escalate to Opus for the "2026-07 open questions"
 milestone (36 issues of spec-vs-backend reconciliation) and for anything whose
-resolution needs pinecone-db source reading.
+resolution needs backend source reading.
 
 Timebox each issue. If an investigation exceeds it, return
 `UNRESOLVABLE-COSTLY` with what was learned and what remains — do not let one
@@ -127,7 +127,7 @@ Every issue gets exactly one:
 | `DONE-PARTIAL` | Some acceptance criteria met, others not | Keep open; rewrite down to the residue only |
 | `OBSOLETE` | Premise no longer holds — code deleted, surface removed, backend changed, or the merge mooted it | Close as not planned, with reason |
 | `DUPLICATE` | Covered by another open issue | Merge unique content into the survivor first, then close |
-| `NOT-OURS` | Real problem, but the fix belongs to pinecone-db, the OAS, minicone, or a deployment | Do **not** close. Label `blocked`, record where it was relayed and the external ticket, drop from the SDK work queue |
+| `NOT-OURS` | Real problem, but the fix belongs to the backend, the OAS, minicone, or a deployment | Do **not** close. Label `blocked`, record where it was relayed and the external ticket, drop from the SDK work queue |
 | `STILL-VALID-STALE-TEXT` | Real and wanted, but the text misdescribes the current tree | Rewrite body; keep open |
 | `STILL-VALID-CURRENT` | Real, wanted, accurate | Leave the text alone; classify for the queue |
 | `NEEDS-HUMAN` | Evidence genuinely conflicts, or the call is a product/API-shape decision | Escalate with both sides stated; never guess |
@@ -140,7 +140,7 @@ issue: <number>
 verdict: <from the table>
 confidence: high | medium | low
 evidence:
-  - <file:line at main HEAD, PR number, pinecone-db citation, or observed response>
+  - <file:line at main HEAD, PR number, backend citation, or observed response>
 current_state: <2-4 sentences: what is actually true today>
 stale_claims: <each specific sentence in the issue that is now wrong, and why>
 proposed_title: <only if it should change>
@@ -186,7 +186,7 @@ could have dropped work during conflict resolution. Verdict for these is
 Feed it every verdict. It produces `reconciliation.md`:
 
 - Contradictions between verdicts (two issues asserting opposite backend
-  behavior — settle against pinecone-db, or mark both `NEEDS-HUMAN`).
+  behavior — settle against the backend, or mark both `NEEDS-HUMAN`).
 - Duplicate clusters, with a nominated survivor and the content to merge in.
 - Dependency ordering, including issues whose verdict depends on another's.
 - The state of the #87 epoch tracker's checklists versus reality.

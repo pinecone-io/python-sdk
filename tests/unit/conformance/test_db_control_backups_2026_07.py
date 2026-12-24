@@ -23,9 +23,8 @@ without inventing a schema. #224 stays open tracking the backend gap.
 The ``list_index_backups`` claims exercise ``include_deleted=True`` and a
 ``source_index_deleted_at``-stamped row, pinning the client half of the
 liveness contract #112's added AC covers (the query parameter reaches the
-wire under the 2026-07 header; the v202604 handler the 2026-07 backend
-routes to honors it — pinecone-db v202607/mod.rs:14 →
-v202604/backups.rs:259-282 @ f6fd0a4019).
+wire under the 2026-07 header; the 2026-04 handler the 2026-07 backend
+routes to honors it).
 """
 
 from __future__ import annotations

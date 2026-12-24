@@ -32,7 +32,7 @@ namespace (`iter_*`, `*_page`, or `*_paginated` on the index):
 | Documents | `idx.documents.list(namespace=…)` | — |
 | Vector IDs | `idx.list()` | `idx.list_paginated()` |
 | Namespaces | `idx.namespaces.list()` | `idx.namespaces.list_paginated()` |
-| Bulk imports | `idx.imports.list()` | `idx.imports.list_paginated()` |
+| Bulk imports | `idx.bulk_imports.list()` | `idx.bulk_imports.list_paginated()` |
 | Admin users, invites, service accounts, role bindings | `admin.<ns>.list()` | — |
 
 Unpaged listings (`pc.collections.list()`, `pc.inference.list_models()`,
@@ -234,7 +234,7 @@ also caps the total number of items iteration will yield:
   `pc.assistants.list`, `pc.assistants.list_files`,
   `pc.assistants.list_operations`.
 - **Page size only** (the paginator still walks every page):
-  `idx.documents.list`, `idx.imports.list`, `admin.users.list`, `admin.invites.list`,
+  `idx.documents.list`, `idx.bulk_imports.list`, `admin.users.list`, `admin.invites.list`,
   `admin.service_accounts.list`, `admin.role_bindings.list`, and the
   `Index` listings (`idx.list`, `idx.namespaces.list`).
 
@@ -355,7 +355,7 @@ for page in idx.namespaces.list(prefix="prod-"):
         print(ns.name, ns.record_count, ns.size_bytes)
 ```
 
-`idx.imports.list()` returns a paginator instead, so it yields the import records
+`idx.bulk_imports.list()` returns a paginator instead, so it yields the import records
 themselves.
 
 ```python
@@ -363,7 +363,7 @@ from pinecone import Pinecone
 
 idx = Pinecone().index(name="product-search")
 
-for imp in idx.imports.list():
+for imp in idx.bulk_imports.list():
     print(imp.id, imp.status)
 ```
 

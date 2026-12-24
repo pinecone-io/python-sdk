@@ -595,8 +595,8 @@ class IndexSchema(Struct, kw_only=True):
 
     Each entry in :attr:`fields` names a *field type* through its ``type``
     key, and that type is what decides how the field can be searched.
-    **A ``schema=`` you pass to :meth:`create
-    <pinecone.client.indexes.Indexes.create>` declares searchable fields, and
+    A ``schema=`` you pass to :meth:`create
+    <pinecone.client.indexes.Indexes.create>` **declares searchable fields, and
     only those**: exactly the three types below.
 
     Metadata you merely want to filter on stays out of it: put it in the
