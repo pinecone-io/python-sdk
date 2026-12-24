@@ -38,6 +38,7 @@ MARKERS: dict[str, Scan] = {
     "import-layer": Scan(),
     "pinecone-host": Scan(),
     "raise-builtin": Scan(),
+    "sleep": Scan(skips=("pinecone/_internal",)),
     "url-scheme": Scan(),
     "value-list": Scan(),
 }

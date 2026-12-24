@@ -1029,7 +1029,7 @@ class AsyncIndex:
                         if inflight < limiter.current_limit():
                             inflight += 1
                             break
-                    await asyncio.sleep(0.05)
+                    await asyncio.sleep(0.05)  # sdk-lint: allow sleep - paces concurrent queries
                 try:
                     ns_back, resp = await _query_ns(ns)
                     return idx, ns_back, resp

@@ -22,6 +22,7 @@ from pinecone._internal.constants import (
     ASSISTANT_EVALUATION_BASE_URL,
     DEFAULT_BASE_URL,
 )
+from pinecone._internal.indexes_helpers import poll_sleep_seconds, validate_wait_timeout
 from pinecone._internal.json_codec import loads
 from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.validation import (
@@ -320,6 +321,8 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
             :exc:`PineconeTypeError`: If *name* or *region* is not a ``str``.
             :exc:`PineconeValueError`: If *region* is blank. A region this SDK
                 does not list is sent as given, and the server decides.
+            :exc:`PineconeValueError`: If *timeout* is a negative value other
+                than ``-1``.
             :exc:`PineconeError`: If the assistant fails to initialize or is
                 deleted while the call waits for it.
             :exc:`PineconeTimeoutError`: If the assistant does not become ready
@@ -377,6 +380,7 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
         require_str("name", name)
 
         require_non_empty("region", region)
+        validate_wait_timeout(timeout)
 
         body: dict[str, Any] = {
             "name": name,
@@ -706,6 +710,8 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
 
         Raises:
             :exc:`PineconeTypeError`: If *name* is not a ``str``.
+            :exc:`PineconeValueError`: If *timeout* is a negative value other
+                than ``-1``.
             :exc:`PineconeError`: If the assistant is in a failed state and
                 will never finish deleting.
             :exc:`PineconeTimeoutError`: If the assistant still exists after
@@ -749,6 +755,7 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
                 "delete() missing required argument: 'name' (or legacy alias 'assistant_name')."
             )
         require_str("name", name)
+        validate_wait_timeout(timeout)
 
         logger.info("Deleting assistant %r", name)
         await self._http.delete(f"/assistants/{quote(name, safe='')}")
@@ -776,7 +783,7 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
                 elapsed = time.monotonic() - start
                 if elapsed >= timeout:
                     raise PineconeTimeoutError(f"Assistant '{name}' still exists after {timeout}s")
-            await asyncio.sleep(_DELETE_POLL_INTERVAL_SECONDS)
+            await asyncio.sleep(poll_sleep_seconds(_DELETE_POLL_INTERVAL_SECONDS, timeout, start))
 
     async def describe_file(
         self,
@@ -1026,7 +1033,7 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
                         f"percent_complete={operation.percent_complete}). The operation is "
                         "still running server-side; call describe_operation() to follow it."
                     )
-            await asyncio.sleep(poll_interval)
+            await asyncio.sleep(poll_sleep_seconds(poll_interval, timeout, start))
 
     async def upload_file(
         self,
@@ -1082,6 +1089,8 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
                 and *file_stream* are provided, if *file_path* does not
                 exist, or if *file_stream* is used without a *file_name*
                 carrying a file extension.
+            :exc:`PineconeValueError`: If *timeout* is a negative value other
+                than ``-1``.
             :exc:`PineconeTimeoutError`: If processing does not complete
                 before *timeout*.
             :exc:`PineconeError`: If processing fails.
@@ -1117,6 +1126,7 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
             raise PineconeValueError("Exactly one of file_path or file_stream must be provided")
         if file_id is not None:
             require_str("file_id", file_id)
+        validate_wait_timeout(timeout)
 
         handle: IO[bytes]
         if file_path is not None:
@@ -1219,6 +1229,8 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
         Raises:
             :exc:`PineconeTypeError`: If *assistant_name* or *file_id* is not a
                 ``str``.
+            :exc:`PineconeValueError`: If *timeout* is a negative value other
+                than ``-1``.
             :exc:`NotFoundError`: If *file_id* does not name a file on this
                 assistant, including a file that has already been deleted.
             :exc:`PineconeError`: If the deletion operation reports failure.
@@ -1234,6 +1246,7 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
                 )
         """
         require_str("file_id", file_id)
+        validate_wait_timeout(timeout)
         data_http = await self._data_plane_http(assistant_name)
         logger.info("Deleting file %r from assistant %r", file_id, assistant_name)
         response = await data_http.delete(
@@ -2075,4 +2088,4 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
                         f"Assistant '{name}' not ready after {timeout}s. "
                         f"Check status with pc.assistants.describe(name='{name}')."
                     )
-            await asyncio.sleep(_CREATE_POLL_INTERVAL_SECONDS)
+            await asyncio.sleep(poll_sleep_seconds(_CREATE_POLL_INTERVAL_SECONDS, timeout, start))

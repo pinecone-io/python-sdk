@@ -322,7 +322,7 @@ def require_semantic_text_keys(index: IndexModel, schema: Any) -> None:
 _TERMINAL_STATES = ("Failed", "Terminating", "Disabled")
 
 
-def validate_wait_timeout(timeout: int | None) -> None:
+def validate_wait_timeout(timeout: float | None) -> None:
     """Reject a ``timeout`` that is neither ``None``, ``-1`` nor non-negative.
 
     Raises:

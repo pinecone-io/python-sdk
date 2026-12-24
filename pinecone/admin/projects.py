@@ -649,7 +649,7 @@ class Projects:
                         exc,
                     )
                     if attempt < max_attempts:
-                        time.sleep(retry_delay)
+                        time.sleep(retry_delay)  # sdk-lint: allow sleep - retries a failed cleanup
 
             if last_error is not None:
                 raise last_error
