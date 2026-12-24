@@ -1,584 +1,267 @@
 name: 'Release: Final (PyPI prod)'
+run-name: "Release ${{ inputs.line }}${{ inputs.dryRun && ' (dry run)' || '' }}${{ inputs.ref && format(' at {0}', inputs.ref) || '' }}"
 
-# Manually-triggered final-release publish to prod PyPI (e.g. 9.0.0).
+# Releases one commit of one release line to PyPI. RELEASING.md is the runbook.
 #
-# This is the production counterpart to release-rc.yaml. Differences:
-#   - no prereleaseSuffix input (final releases have no a/b/rc segment)
-#   - publish job runs in the `pypi-prod` Environment (separate reviewers
-#     gate from `pypi-rc`)
-#   - preflight refuses any computed version that still carries a
-#     prerelease suffix
-#   - the release commit is built once in `prepare-tree` and shared via
-#     artifact, so the tag's tree is byte-identical to the published wheels
-#   - publish emits SLSA build provenance attestations
-#   - a draft GitHub Release is created from the tag with auto-generated
-#     notes and the wheels + sdist attached (operator publishes manually)
+# Everything that differs between lines comes from .github/release-lines.toml
+# on main, through `scripts/release/lines.py plan`. This file runs only from
+# main: a line branch's own copy of it is never used, and the plan job refuses
+# any other branch.
 #
-# Pipeline
-# --------
-#   validate (reusable on-push gate; skippable)
-#       v
-#   preflight (compute version, PyPI + tag collision checks)
-#       v
-#   prepare-tree (run bump_version.py --write ONCE; upload patched files
-#                 as the `release-tree` artifact — single source of truth
-#                 for every downstream job that needs the bumped tree)
-#       v
-#   build (matrix; downloads release-tree) + build-sdist (downloads
-#                                                         release-tree)
-#       v
-#   collect (aggregate + validate dist/)
-#       v
-#   publish (Trusted Publisher OIDC + SLSA attestation; pypi-prod env)
-#       v
-#   push-tag (no toolchain — pure git: download release-tree, commit,
-#             tag, push tag, fast-forward main)
-#       v
-#   github-release (create GH Release from tag; attach wheels + sdist)
+#   plan            resolve the commit and refuse what can't be released
+#   test, build     _line-test.yml and _line-build.yml on that commit
+#   manifest        release-manifest.json: what was released, from what, and
+#                   what gated it; written before anything is published
+#   publish         upload to PyPI
+#   tag             annotated tag on the tested commit, carrying the manifest's
+#                   key fields; no commit, no branch push
+#   github-release  draft release with the manifest attached
+#   publish-docs    only for a line whose docs are prod
+#   summary         the commands left for a person
 #
-# Why the prepare-tree job: bump_version.py runs `cargo update --workspace`,
-# which is timestamp-sensitive (transitive dep updates can land mid-run).
-# Running it once and sharing the result via artifact guarantees every
-# build job + the tag commit see byte-identical pyproject.toml, Cargo.toml,
-# Cargo.lock, etc.
+# The version is set by a pull request to the line before dispatch
+# (`lines.py set-version`), so the released tree is exactly the tested commit.
+# A real run of an old line needs `ref` as the full SHA its dry run printed. The
+# current line is released from the commit this workflow runs on, and a `ref`
+# that names any other commit is refused.
 #
-# Tag + main advance
-# ------------------
-# - main holds the "next final" version (e.g. 9.0.0) for the entire RC
-#   cycle. release-prod with releaseLevel=none publishes that version
-#   as-is and produces both a tag (vX.Y.Z) and a fast-forward update of
-#   main to that same commit, so main's pyproject.toml etc. reflect the
-#   released version.
-# - The push to main is fast-forward only — if main moved during the run
-#   or branch protection blocks the push, the step soft-fails with a
-#   notice. The PyPI publish + tag have already succeeded, so the release
-#   itself is durable; the operator just opens a manual bump PR.
-# - For the *next* release cycle the operator picks releaseLevel=patch /
-#   minor / major to advance past what's now on main.
-#
-# Iteration safety rails
-# ----------------------
-# 1. `skipTests`  (default false)  -> skip the on-push validation gate.
-# 2. `dryRun`     (default false)  -> prepare-tree + build + smoke-install
-#                                     wheels, then stop before publish +
-#                                     push-tag + github-release.
-# 3. The `publish` job runs in the `pypi-prod` GitHub Environment, which
-#    gates on a manual approval click before any artifact reaches PyPI.
-#
-# One-time setup (outside this file)
-# ----------------------------------
-# - PyPI Trusted Publisher pointed at this repo + workflow filename
-#   `release-prod.yaml` + environment `pypi-prod`.
-# - GitHub Environment `pypi-prod` configured with required-reviewers gate.
+# Protection
+# ----------
+# Nothing here waits for an approval. Publishing relies on settings outside
+# this file, which nothing here checks; RELEASING.md says to confirm them before
+# a real run:
+# - the `pypi-prod` environment accepts deployments from `main` only, with no
+#   administrator bypass;
+# - PyPI trusts this workflow only through publishers bound to an environment
+#   (`release-prod.yaml` with `pypi-prod`), so a job that names no environment
+#   can't upload;
+# - a tag ruleset stops anyone moving or deleting a `v*` tag once pushed.
 
 on:
   workflow_dispatch:
     inputs:
-      ref:
-        description: 'Git ref to build (branch name or SHA)'
-        required: true
-        type: string
-        default: 'main'
-      releaseLevel:
-        description: 'Bump level applied to pyproject.toml version'
+      line:
+        description: 'Release line'
         required: true
         type: choice
-        default: 'none'
         options:
-          - 'none'   # use pyproject.toml version as-is (e.g. 9.0.0 -> 9.0.0)
-          - 'patch'  # X.Y.Z -> X.Y.(Z+1)
-          - 'minor'  # X.Y.Z -> X.(Y+1).0
-          - 'major'  # X.Y.Z -> (X+1).0.0
-      skipTests:
-        description: 'Skip the on-push validation gate (lint/typecheck/unit/rust)'
-        type: boolean
-        default: false
+          - '11.x'
+          - '10.x'
+      ref:
+        description: 'Commit to release. Dry run: optional, default the line branch tip. Real run of an old line: the full SHA the dry run printed.'
+        required: false
+        type: string
+        default: ''
       dryRun:
-        description: 'Build + smoke-install wheels but skip publish + push-tag'
+        description: 'Test, build and write the manifest, but publish nothing'
+        type: boolean
+        default: true
+      skipTests:
+        description: 'Skip the tests (dry run only)'
         type: boolean
         default: false
 
 concurrency:
-  group: release-prod
+  group: release-prod-${{ inputs.line }}
   cancel-in-progress: false
 
 permissions:
   contents: read
 
 env:
-  PROTOC_VERSION: "28.3"
   # arduino/setup-protoc@v3.0.0 has no Node.js 24 release yet
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
-  # ---------------------------------------------------------------------------
-  # Validation gate (reuses on-push.yml so we have one source of truth for
-  # "fast checks"). Skippable via `skipTests` while iterating.
-  # ---------------------------------------------------------------------------
-  validate:
-    name: Validate (on-push reuse)
+  plan:
+    name: Plan ${{ inputs.line }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read   # lines.py looks up the runs a line requires at the commit
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+      sha: ${{ steps.plan.outputs.sha }}
+      version: ${{ steps.plan.outputs.version }}
+      docs: ${{ steps.plan.outputs.docs }}
+      registry_blob: ${{ steps.registry.outputs.blob }}
+    steps:
+      - name: Refuse a dispatch this workflow can't release
+        env:
+          DRY_RUN: ${{ inputs.dryRun }}
+          SKIP_TESTS: ${{ inputs.skipTests }}
+        run: |
+          refused=0
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::release-prod runs only from main, not ${GITHUB_REF}"
+            refused=1
+          fi
+          if [ "$SKIP_TESTS" = "true" ] && [ "$DRY_RUN" != "true" ]; then
+            echo "::error::skipTests is allowed only with dryRun"
+            refused=1
+          fi
+          exit "$refused"
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0   # lines.py reads every branch and tag
+
+      - name: Note the registry's blob
+        id: registry
+        run: echo "blob=$(git rev-parse HEAD:.github/release-lines.toml)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b  # v8.1.0
+        with:
+          enable-cache: false
+
+      - name: Read the line's Rust toolchain
+        id: rust
+        env:
+          LINE: ${{ inputs.line }}
+        run: |
+          python3 -c '
+          import os, tomllib
+          lines = tomllib.load(open(".github/release-lines.toml", "rb"))["lines"]
+          print("toolchain=" + lines.get(os.environ["LINE"], {}).get("rust", ""))
+          ' >> "$GITHUB_OUTPUT"
+
+      # The lock check runs `cargo metadata --locked`, which must agree with the build.
+      - name: Install the line's Rust toolchain
+        if: steps.rust.outputs.toolchain
+        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
+        with:
+          toolchain: ${{ steps.rust.outputs.toolchain }}
+
+      - name: Plan the release
+        id: plan
+        env:
+          LINE: ${{ inputs.line }}
+          REF: ${{ inputs.ref }}
+          DRY_RUN: ${{ inputs.dryRun }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          args=(plan --line "$LINE")
+          if [ -n "$REF" ]; then args+=(--ref "$REF"); fi
+          if [ "$DRY_RUN" != "true" ]; then args+=(--publish); fi
+          status=0
+          python3 scripts/release/lines.py "${args[@]}" > "${RUNNER_TEMP}/plan.json" || status=$?
+          if [ -s "${RUNNER_TEMP}/plan.json" ]; then
+            jq . "${RUNNER_TEMP}/plan.json"
+            {
+              echo "plan=$(jq -c . "${RUNNER_TEMP}/plan.json")"
+              jq -r '"sha=\(.sha)", "version=\(.version // "")", "docs=\(.docs)"' "${RUNNER_TEMP}/plan.json"
+            } >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
+
+  test:
+    name: Test
+    needs: plan
     if: ${{ !inputs.skipTests }}
-    uses: ./.github/workflows/on-push.yml
+    uses: ./.github/workflows/_line-test.yml
+    with:
+      sha: ${{ needs.plan.outputs.sha }}
+      plan: ${{ needs.plan.outputs.plan }}
+    secrets:
+      PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
     permissions:
       contents: read
 
-  # ---------------------------------------------------------------------------
-  # Pre-flight: compute the target version, confirm it is a final release,
-  # confirm it isn't already on PyPI, confirm the tag isn't already taken,
-  # and resolve the input ref to a SHA so every downstream job builds the
-  # exact same tree.
-  # ---------------------------------------------------------------------------
-  preflight:
-    name: Pre-flight (version + PyPI check)
-    needs: validate
-    if: |
-      always() &&
-      (needs.validate.result == 'success' || needs.validate.result == 'skipped')
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      pep440_version: ${{ steps.bump.outputs.pep440_version }}
-      cargo_version:  ${{ steps.bump.outputs.cargo_version }}
-      tag_name:       ${{ steps.bump.outputs.tag_name }}
-      resolved_sha:   ${{ steps.resolve.outputs.sha }}
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
-        with:
-          ref: ${{ inputs.ref }}
-          fetch-depth: 0   # need history + tags for the tag-collision check
-
-      - name: Resolve ref -> SHA
-        id: resolve
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-      - name: Set up Python
-        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
-        with:
-          python-version: "3.12"
-
-      - name: Compute target version
-        id: bump
-        env:
-          RELEASE_LEVEL: ${{ inputs.releaseLevel }}
-        run: |
-          python scripts/bump_version.py \
-            --level "$RELEASE_LEVEL" \
-            --suffix ""
-
-      - name: Confirm computed version is a final release (no a/b/rc)
-        run: |
-          set -euo pipefail
-          version="${{ steps.bump.outputs.pep440_version }}"
-          if [[ ! "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::computed version '${version}' is not a final release (X.Y.Z)."
-            echo "::error::release-prod is final-only — use release-rc.yaml for prereleases."
-            exit 1
-          fi
-          echo "version ${version} is a final release"
-
-      - name: Confirm version is not already on PyPI
-        run: |
-          set -euo pipefail
-          version="${{ steps.bump.outputs.pep440_version }}"
-          url="https://pypi.org/pypi/pinecone/${version}/json"
-          status=$(curl -s -o /dev/null -w "%{http_code}" "${url}")
-          echo "PyPI lookup ${url} -> HTTP ${status}"
-          case "${status}" in
-            404) echo "::notice::pinecone==${version} is unpublished — clear to release" ;;
-            200) echo "::error::pinecone==${version} is already on PyPI; bump releaseLevel and retry"; exit 1 ;;
-              *) echo "::error::unexpected HTTP ${status} from PyPI lookup"; exit 1 ;;
-          esac
-
-      - name: Confirm tag does not already exist
-        run: |
-          set -euo pipefail
-          tag="${{ steps.bump.outputs.tag_name }}"
-          if git rev-parse --verify "refs/tags/${tag}" >/dev/null 2>&1; then
-            echo "::error::tag ${tag} already exists locally"
-            exit 1
-          fi
-          if git ls-remote --exit-code --tags origin "${tag}" >/dev/null 2>&1; then
-            echo "::error::tag ${tag} already exists on remote"
-            exit 1
-          fi
-          echo "tag ${tag} is free"
-
-      - name: Render plan summary
-        env:
-          INPUT_REF: ${{ inputs.ref }}
-          RELEASE_LEVEL: ${{ inputs.releaseLevel }}
-        run: |
-          {
-            echo "## Release plan"
-            echo ""
-            echo "| Field | Value |"
-            echo "|-------|-------|"
-            echo "| ref (input)      | \`${INPUT_REF}\` |"
-            echo "| ref (resolved)   | \`${{ steps.resolve.outputs.sha }}\` |"
-            echo "| releaseLevel     | \`${RELEASE_LEVEL}\` |"
-            echo "| target version   | **\`${{ steps.bump.outputs.pep440_version }}\`** |"
-            echo "| cargo version    | \`${{ steps.bump.outputs.cargo_version }}\` |"
-            echo "| git tag          | \`${{ steps.bump.outputs.tag_name }}\` |"
-            echo "| dryRun           | \`${{ inputs.dryRun }}\` |"
-            echo "| skipTests        | \`${{ inputs.skipTests }}\` |"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  # ---------------------------------------------------------------------------
-  # Prepare the patched tree once. bump_version.py --write runs `cargo update
-  # --workspace` to refresh Cargo.lock, which is timestamp-sensitive — running
-  # it independently in every build job risks transitive-dep drift between
-  # jobs. We run it here exactly once and ship the patched files as an
-  # artifact every other job consumes, guaranteeing the tag's tree is byte-
-  # identical to what each wheel was built from.
-  # ---------------------------------------------------------------------------
-  prepare-tree:
-    name: Prepare release tree
-    needs: preflight
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
-        with:
-          ref: ${{ needs.preflight.outputs.resolved_sha }}
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
-        with:
-          toolchain: "1.98.0"
-
-      - name: Install protoc
-        uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b  # v3.0.0
-        with:
-          version: ${{ env.PROTOC_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Set up Python
-        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
-        with:
-          python-version: "3.12"
-
-      # bump_version.py --write runs `uv lock`; setup-uv picks the version from
-      # pyproject.toml's [tool.uv] required-version.
-      - name: Install uv
-        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b  # v8.1.0
-
-      - name: Apply version bump (write)
-        env:
-          RELEASE_LEVEL: ${{ inputs.releaseLevel }}
-        run: |
-          set -euo pipefail
-          python scripts/bump_version.py \
-            --level "$RELEASE_LEVEL" \
-            --suffix "" \
-            --write
-          grep '^version' pyproject.toml rust/Cargo.toml
-
-      - name: Verify version injection
-        env:
-          EXPECTED: ${{ needs.preflight.outputs.pep440_version }}
-        run: |
-          python -c "
-          import os, tomllib
-          with open('pyproject.toml', 'rb') as f:
-              v = tomllib.load(f)['project']['version']
-          expected = os.environ['EXPECTED']
-          assert v == expected, f'pyproject.toml version mismatch: expected {expected!r}, got {v!r}'
-          print(f'pyproject.toml version OK: {v}')
-          "
-
-      - name: Upload release-tree artifact
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f  # v7.0.0
-        with:
-          name: release-tree
-          path: |
-            pyproject.toml
-            rust/Cargo.toml
-            Cargo.lock
-            uv.lock
-            pinecone/__init__.py
-            docs/conf.py
-          if-no-files-found: error
-
-  # ---------------------------------------------------------------------------
-  # Build wheels (matrix mirrors dev-publish.yml) + verify each wheel installs
-  # cleanly on its target platform (skipping the cross-compiled x86_64 mac).
-  # ---------------------------------------------------------------------------
   build:
-    name: Build + verify (${{ matrix.target }})
-    needs: [preflight, prepare-tree]
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            manylinux: auto
-          - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-            manylinux: auto
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-musl
-            manylinux: musllinux_1_2
-          - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-musl
-            manylinux: musllinux_1_2
-          - os: macos-15
-            target: x86_64-apple-darwin
-          - os: macos-15
-            target: aarch64-apple-darwin
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
-        with:
-          ref: ${{ needs.preflight.outputs.resolved_sha }}
+    name: Build
+    needs: plan
+    uses: ./.github/workflows/_line-build.yml
+    with:
+      sha: ${{ needs.plan.outputs.sha }}
+      version: ${{ needs.plan.outputs.version }}
+      plan: ${{ needs.plan.outputs.plan }}
+    permissions:
+      contents: read
 
-      - name: Apply release-tree (overwrite version-stamped files)
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
-        with:
-          name: release-tree
-          path: .
-          # download-artifact@v8 defaults to overwrite: false; we need to
-          # replace the post-checkout pyproject.toml etc. with the bumped
-          # versions from prepare-tree.
-          overwrite: true
-
-      - name: Install protoc (non-Linux)
-        if: runner.os != 'Linux'
-        uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b  # v3.0.0
-        with:
-          version: ${{ env.PROTOC_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Set up Python
-        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
-        with:
-          python-version: "3.12"
-
-      - name: Verify version injection
-        shell: bash
-        env:
-          EXPECTED: ${{ needs.preflight.outputs.pep440_version }}
-        run: |
-          grep '^version' pyproject.toml rust/Cargo.toml
-          python -c "
-          import os, tomllib
-          with open('pyproject.toml', 'rb') as f:
-              v = tomllib.load(f)['project']['version']
-          expected = os.environ['EXPECTED']
-          assert v == expected, f'pyproject.toml version mismatch: expected {expected!r}, got {v!r}'
-          print(f'pyproject.toml version OK: {v}')
-          "
-
-      - name: Build wheel (maturin)
-        uses: PyO3/maturin-action@04ac600d27cdf7a9a280dadf7147097c42b757ad  # v1.50.1
-        with:
-          target: ${{ matrix.target }}
-          args: --release --out dist
-          manylinux: ${{ matrix.manylinux || 'auto' }}
-          before-script-linux: |
-            TARGET="${{ matrix.target }}"
-            PROTOC_VERSION="${{ env.PROTOC_VERSION }}"
-            case "$TARGET" in
-              x86_64-*)
-                PROTOC_ARCH="linux-x86_64"
-                PROTOC_SHA256="0ad949f04a6a174da83cdcbdb36dee0a4925272a5b6d83f79a6bf9852076d53f"
-                ;;
-              aarch64-*)
-                PROTOC_ARCH="linux-aarch_64"
-                PROTOC_SHA256="1de522032a8b194002fe35cab86d747848238b5e4de4f99648372079f5b46f9a"
-                ;;
-              *)
-                echo "Unsupported target: $TARGET" >&2
-                exit 1
-                ;;
-            esac
-            PROTOC_ZIP="protoc-${PROTOC_VERSION}-${PROTOC_ARCH}.zip"
-            curl -fsSLO "https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/${PROTOC_ZIP}"
-            echo "${PROTOC_SHA256}  ${PROTOC_ZIP}" | sha256sum -c -
-            python3 -m zipfile -e "${PROTOC_ZIP}" /usr/local
-            chmod +x /usr/local/bin/protoc
-            rm "${PROTOC_ZIP}"
-
-      - name: Validate wheel platform tags (x86_64 macOS cross-compile)
-        if: matrix.target == 'x86_64-apple-darwin'
-        shell: bash
-        run: |
-          bad=0
-          for wheel in dist/*.whl; do
-            echo "  $wheel"
-            [[ "$wheel" == *"x86_64"* ]] || { echo "ERROR: missing x86_64 tag in $wheel"; bad=1; }
-          done
-          [ "$bad" -eq 0 ] || exit 1
-
-      - name: Write install-verification script
-        if: matrix.target != 'x86_64-apple-darwin'
-        shell: bash
-        run: |
-          mkdir -p .ci
-          cat > .ci/verify_install.py <<'PY'
-          """Smoke-check the just-built wheel: import + Rust-extension load."""
-          import sys
-          import pinecone  # noqa: F401  (top-level import must succeed)
-          print("OK: import pinecone")
-          import pinecone._grpc  # native dylib must load on this platform
-          print("OK: import pinecone._grpc")
-          ch = pinecone._grpc.GrpcChannel(
-              endpoint="https://example.invalid:443",
-              api_key="test-key",
-              api_version="2025-10",
-              version="0.0.0-prod-test",
-          )
-          print("OK: GrpcChannel constructed:", type(ch).__name__)
-          sys.exit(0)
-          PY
-
-      - name: Install wheel + verify (native host)
-        if: matrix.target != 'x86_64-apple-darwin' && !endsWith(matrix.target, '-musl')
-        shell: bash
-        run: |
-          set -euo pipefail
-          wheel=$(ls dist/*.whl | head -n1)
-          echo "Installing ${wheel} on $(uname -sm) with Python $(python -V)"
-          python -m pip install --upgrade pip
-          python -m pip install "${wheel}"
-          python .ci/verify_install.py
-
-      - name: Install wheel + verify (musl, alpine container)
-        if: endsWith(matrix.target, '-musl')
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "${{ matrix.target }}" == aarch64-* ]]; then
-            IMAGE="arm64v8/python:3.12-alpine"
-          else
-            IMAGE="python:3.12-alpine"
-          fi
-          docker run --rm \
-            -v "$PWD/dist:/dist:ro" \
-            -v "$PWD/.ci/verify_install.py:/verify_install.py:ro" \
-            "$IMAGE" sh -c '
-              set -e
-              ls /dist/*.whl
-              pip install --quiet /dist/*.whl
-              python /verify_install.py
-            '
-
-      - name: Note skipped install verification (x86_64-apple-darwin)
-        if: matrix.target == 'x86_64-apple-darwin'
-        run: |
-          echo "::notice::install verification skipped for x86_64-apple-darwin: cross-compiled on arm64 runner."
-
-      - name: Upload wheel
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f  # v7.0.0
-        with:
-          name: wheels-${{ matrix.target }}
-          path: dist/*.whl
-
-  # ---------------------------------------------------------------------------
-  # Build sdist (one job; serves as the canonical source distribution).
-  # ---------------------------------------------------------------------------
-  build-sdist:
-    name: Build sdist
-    needs: [preflight, prepare-tree]
+  manifest:
+    name: Write the release manifest
+    needs: [plan, test, build]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && needs.build.result == 'success' &&
+      (needs.test.result == 'success' || (needs.test.result == 'skipped' && inputs.dryRun)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      PLAN: ${{ needs.plan.outputs.plan }}
+      REGISTRY_BLOB: ${{ needs.plan.outputs.registry_blob }}
+      DRY_RUN: ${{ inputs.dryRun }}
+      TESTS_SKIPPED: ${{ needs.test.result == 'skipped' }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+      - name: Check out the release scripts
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
         with:
-          ref: ${{ needs.preflight.outputs.resolved_sha }}
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts/release
+          persist-credentials: false
 
-      - name: Apply release-tree (overwrite version-stamped files)
+      - name: Download the built files
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
-        with:
-          name: release-tree
-          path: .
-          # download-artifact@v8 defaults to overwrite: false; we need to
-          # replace the post-checkout pyproject.toml etc. with the bumped
-          # versions from prepare-tree.
-          overwrite: true
-
-      - name: Show injected version
-        run: grep '^version' pyproject.toml rust/Cargo.toml
-
-      - name: Build sdist
-        uses: PyO3/maturin-action@04ac600d27cdf7a9a280dadf7147097c42b757ad  # v1.50.1
-        with:
-          command: sdist
-          args: --out dist
-
-      - name: Upload sdist
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f  # v7.0.0
-        with:
-          name: sdist
-          path: dist/*.tar.gz
-
-  # ---------------------------------------------------------------------------
-  # Aggregate every wheel + sdist into a single dist/ artifact and validate it
-  # before any push/publish happens.
-  # ---------------------------------------------------------------------------
-  collect:
-    name: Collect + validate artifacts
-    needs: [preflight, build, build-sdist]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Download wheels + sdist
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
-        with:
-          path: dist
-          pattern: '{wheels-*,sdist}'
-          merge-multiple: true
-
-      - name: Validate artifact counts + version stamp
-        env:
-          VERSION: ${{ needs.preflight.outputs.pep440_version }}
-        run: |
-          set -euo pipefail
-          ls -la dist/
-          whl_count=$(ls dist/*.whl 2>/dev/null | wc -l)
-          sdist_count=$(ls dist/*.tar.gz 2>/dev/null | wc -l)
-          echo "Wheels: ${whl_count}, sdist: ${sdist_count}"
-          # 7 platforms × 1 abi3 wheel = 7
-          if [ "$whl_count" -lt 7 ]; then
-            echo "::error::expected at least 7 wheels, got ${whl_count}"
-            exit 1
-          fi
-          if [ "$sdist_count" -lt 1 ]; then
-            echo "::error::sdist missing"
-            exit 1
-          fi
-          bad=0
-          for f in dist/*; do
-            base=$(basename "$f")
-            if [[ "$base" != *"${VERSION}"* ]]; then
-              echo "::error::artifact ${base} does not carry expected version ${VERSION}"
-              bad=1
-            fi
-          done
-          [ "$bad" -eq 0 ] || exit 1
-
-      - name: Upload aggregated dist/
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f  # v7.0.0
         with:
           name: dist-all
           path: dist
 
-  # ---------------------------------------------------------------------------
-  # Publish to PyPI (Trusted Publisher OIDC). Behind the `pypi-prod` GitHub
-  # Environment so a human must approve before anything reaches PyPI.
-  # ---------------------------------------------------------------------------
+      - name: Download their digests
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          name: dist-sha256
+          path: sums
+
+      # Every record is named tools.json, so each keeps its own directory.
+      - name: Download the tool records
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          pattern: 'tools-*'
+          path: tools
+
+      - name: Download the test reports
+        if: needs.test.result == 'success'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          pattern: 'junit-*'
+          path: junit
+          merge-multiple: true
+
+      - name: Write the manifest
+        run: |
+          flags=()
+          if [ "$DRY_RUN" = "true" ]; then flags+=(--dry-run); fi
+          if [ "$TESTS_SKIPPED" = "true" ]; then flags+=(--tests-skipped); fi
+          mkdir -p junit
+          python3 scripts/release/manifest.py write \
+            --dist dist --sums sums/SHA256SUMS --tools tools --junit junit \
+            --registry-blob "$REGISTRY_BLOB" --out release-manifest.json "${flags[@]}"
+
+      - name: Upload the manifest
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f  # v7.0.0
+        with:
+          name: release-manifest
+          path: release-manifest.json
+          if-no-files-found: error
+
+  # PyPI's trusted publishing can't run from a reusable workflow, so this job
+  # stays here, in the file and environment the publisher is bound to.
   publish:
     name: Publish to PyPI
-    needs: [preflight, collect]
+    needs: [plan, manifest]
     if: ${{ !inputs.dryRun }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
       name: pypi-prod
-      url: https://pypi.org/project/pinecone/${{ needs.preflight.outputs.pep440_version }}/
+      url: https://pypi.org/project/pinecone/${{ needs.plan.outputs.version }}/
     permissions:
       id-token: write     # required for Trusted Publisher OIDC
       attestations: write # required to emit SLSA build provenance
@@ -599,146 +282,57 @@ jobs:
           pip install twine==6.1.0
           twine check dist/*
 
-      # `attestations: true` emits SLSA build provenance attestations that
-      # PyPI displays on the project page. Requires `attestations: write`
-      # permission above (in addition to `id-token: write` for OIDC).
       - name: Publish to PyPI (Trusted Publisher OIDC + SLSA attestation)
         uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33  # v1.14.2
         with:
           packages-dir: dist
           attestations: true
-          # No `password:` — OIDC via Trusted Publisher.
-          # No `repository-url:` — defaults to prod PyPI.
 
-  # ---------------------------------------------------------------------------
-  # Push the release tag and fast-forward main to the release commit.
-  #
-  # Pure git: this job has no toolchain installs, no network outside GitHub,
-  # and no version recomputation. It downloads the release-tree artifact
-  # (the same patched files every build job consumed) and commits exactly
-  # that tree. Result: the tag's tree is byte-identical to what was
-  # published. Main is then fast-forwarded to that commit; the push is
-  # fast-forward only and soft-fails if blocked.
-  # ---------------------------------------------------------------------------
-  push-tag:
-    name: Push release tag + advance main
-    needs: [preflight, publish]
+  tag:
+    name: Tag the released commit
+    needs: [plan, publish]
     if: ${{ !inputs.dryRun }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    outputs:
-      # The release commit -- the bumped tree the tag points at, which is not
-      # `resolved_sha`. Consumed by publish-docs so the docs describe what shipped.
-      release_sha: ${{ steps.commit.outputs.release_sha }}
     permissions:
-      contents: write   # required to push the tag ref + fast-forward main
+      contents: write   # to push the tag
+    env:
+      SHA: ${{ needs.plan.outputs.sha }}
+      TAG: v${{ needs.plan.outputs.version }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+      - name: Check out the release scripts
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
         with:
-          ref: ${{ needs.preflight.outputs.resolved_sha }}
-          token: ${{ secrets.GITHUB_TOKEN }}
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts/release
 
-      - name: Apply release-tree (overwrite version-stamped files)
+      - name: Download the manifest
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
         with:
-          name: release-tree
-          path: .
-          # download-artifact@v8 defaults to overwrite: false; we need to
-          # replace the post-checkout pyproject.toml etc. with the bumped
-          # versions from prepare-tree.
-          overwrite: true
+          name: release-manifest
+          path: manifest
 
-      - name: Configure git identity
+      - name: Tag the commit and push the tag
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-      - name: Create release commit + tag
-        id: commit
-        env:
-          TAG: ${{ needs.preflight.outputs.tag_name }}
-          VERSION: ${{ needs.preflight.outputs.pep440_version }}
-        run: |
-          set -euo pipefail
-          # Cargo.lock lives at the workspace root, not under rust/.
-          git add pyproject.toml rust/Cargo.toml Cargo.lock uv.lock pinecone/__init__.py docs/conf.py
-          git status
-          git commit -m "release: ${VERSION}"
-          git tag -a "${TAG}" -m "Release ${VERSION}"
-          echo "release_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-      - name: Push release tag
-        env:
-          TAG: ${{ needs.preflight.outputs.tag_name }}
-        run: |
-          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$SHA"
+          python3 scripts/release/manifest.py tag-message \
+            --manifest manifest/release-manifest.json > "${RUNNER_TEMP}/tag-message"
+          git tag -a "$TAG" "$SHA" -F "${RUNNER_TEMP}/tag-message"
           git push origin "refs/tags/${TAG}"
+          git cat-file tag "$TAG"
 
-      # Fast-forward main to the release commit so main's pyproject.toml
-      # reflects the released version. Soft-fail: if main has advanced past
-      # `resolved_sha` since the run started, or branch protection blocks
-      # the push, we surface a warning but don't fail the workflow — the
-      # PyPI publish + tag push have already succeeded, so the release is
-      # durable and the operator can fix main with a manual PR.
-      - name: Fast-forward main to release commit
-        id: push_main
-        env:
-          RESOLVED_SHA: ${{ needs.preflight.outputs.resolved_sha }}
-        run: |
-          set -euo pipefail
-          git fetch origin main
-          remote_main=$(git rev-parse origin/main)
-          if [ "${remote_main}" != "${RESOLVED_SHA}" ]; then
-            echo "::warning::main has moved since this run started (was ${RESOLVED_SHA:0:8}, now ${remote_main:0:8}); skipping main push"
-            echo "main_pushed=false" >> "$GITHUB_OUTPUT"
-            echo "main_skip_reason=main moved during run" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if git push origin "HEAD:main"; then
-            echo "main_pushed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::push to main failed (likely branch protection); release succeeded but main was not advanced"
-            echo "main_pushed=false" >> "$GITHUB_OUTPUT"
-            echo "main_skip_reason=push rejected (branch protection?)" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Render tag summary
-        env:
-          TAG: ${{ needs.preflight.outputs.tag_name }}
-          RELEASE_SHA: ${{ steps.commit.outputs.release_sha }}
-          MAIN_PUSHED: ${{ steps.push_main.outputs.main_pushed }}
-          MAIN_SKIP_REASON: ${{ steps.push_main.outputs.main_skip_reason }}
-        run: |
-          {
-            echo "## Tag pushed"
-            echo ""
-            echo "- **${TAG}** -> \`${RELEASE_SHA}\`"
-            echo "- Reachable via \`git fetch --tags && git checkout ${TAG}\`"
-            if [ "${MAIN_PUSHED}" = "true" ]; then
-              echo "- main fast-forwarded to \`${RELEASE_SHA}\`"
-            else
-              echo "- :warning: main was **not** advanced (${MAIN_SKIP_REASON})"
-              echo ""
-              echo "### Manual follow-up"
-              echo "Open a PR to set \`pyproject.toml\` on main to the released version (or the next planned version)."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  # ---------------------------------------------------------------------------
-  # Create the GitHub Release from the tag, with auto-generated notes
-  # (PRs/commits since the previous release tag) and the wheels + sdist
-  # attached. Independent from PyPI — gives users a release page that
-  # doesn't depend on PyPI uptime. Created as a draft so the operator can
-  # review the auto-generated notes and publish manually.
-  # ---------------------------------------------------------------------------
   github-release:
-    name: Create GitHub Release
-    needs: [preflight, push-tag]
+    name: Draft the GitHub release
+    needs: [plan, tag]
     if: ${{ !inputs.dryRun }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write   # required to create the Release object
+      contents: write   # to create the release
+    env:
+      PLAN: ${{ needs.plan.outputs.plan }}
     steps:
       - name: Download dist/
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
@@ -746,85 +340,70 @@ jobs:
           name: dist-all
           path: dist
 
-      - name: Create GitHub Release with auto-generated notes
+      - name: Download the manifest
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          name: release-manifest
+          path: manifest
+
+      # Created as a draft; the summary gives the command that publishes it
+      # with Latest set explicitly.
+      - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          TAG: ${{ needs.preflight.outputs.tag_name }}
-          VERSION: ${{ needs.preflight.outputs.pep440_version }}
         run: |
-          set -euo pipefail
-          cat > "$RUNNER_TEMP/notes.md" <<'EOF'
-          Upgrading from 9.x? Read the migration guide: https://sdk.pinecone.io/python/migration/v10-migration.html
-          EOF
-          gh -R "${REPO}" release create "${TAG}" \
-            --title "${VERSION}" \
-            --notes "$(cat "$RUNNER_TEMP/notes.md")" \
-            --generate-notes \
-            --verify-tag \
-            --draft \
-            dist/*
+          version=$(jq -er .version <<< "$PLAN")
+          previous=$(jq -er .previous_tag <<< "$PLAN")
+          latest=$(jq -er '.latest | if type == "boolean" then tostring else error("latest is not a boolean") end' <<< "$PLAN")
+          header=$(jq -r .notes_header <<< "$PLAN")
+          args=(release create "v${version}" -R "$GITHUB_REPOSITORY" --title "$version"
+            --draft --verify-tag --generate-notes --notes-start-tag "$previous" "--latest=${latest}")
+          if [ -n "$header" ]; then args+=(--notes "$header"); fi
+          gh "${args[@]}" dist/* manifest/release-manifest.json
 
-      - name: Render release summary
-        env:
-          REPO: ${{ github.repository }}
-          TAG: ${{ needs.preflight.outputs.tag_name }}
-        run: |
-          {
-            echo "## GitHub Release created (draft)"
-            echo ""
-            echo "- [${TAG}](${{ github.server_url }}/${REPO}/releases/tag/${TAG}) — review notes and publish manually"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  # ---------------------------------------------------------------------------
-  # Publish documentation to sdk-docs repo after the release tag is pushed.
-  # ---------------------------------------------------------------------------
   publish-docs:
     name: Publish documentation
-    needs: [push-tag]
-    if: ${{ !inputs.dryRun }}
+    needs: [plan, tag]
+    if: ${{ !inputs.dryRun && needs.plan.outputs.docs == 'prod' }}
     uses: ./.github/workflows/build-and-publish-docs.yaml
     with:
-      # The release commit, not the triggering ref: bump_version.py rewrites
-      # `release` in docs/conf.py, so building anything earlier ships docs whose
-      # DOCUMENTATION_OPTIONS.VERSION names the previous release. This is also a
-      # pinned SHA, so it cannot drift when main advances mid-run.
-      ref: ${{ needs.push-tag.outputs.release_sha }}
-    secrets: inherit
+      ref: ${{ needs.plan.outputs.sha }}
+      channel: prod
+    secrets:
+      SSH_DEPLOY_KEY: ${{ secrets.SSH_DEPLOY_KEY }}
     permissions:
       contents: read
 
-  # ---------------------------------------------------------------------------
-  # Run-summary (always runs so dryRun + skip outcomes are visible).
-  # ---------------------------------------------------------------------------
   summary:
     name: Run summary
-    needs: [validate, preflight, prepare-tree, build, build-sdist, collect, publish, push-tag, github-release, publish-docs]
+    needs: [plan, test, build, manifest, publish, tag, github-release, publish-docs]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      PLAN: ${{ needs.plan.outputs.plan }}
+      RESULTS: ${{ toJSON(needs) }}
+      DRY_RUN: ${{ inputs.dryRun }}
+      SKIP_TESTS: ${{ inputs.skipTests }}
     steps:
-      - name: Render summary
+      - name: Check out the release scripts
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts/release
+          persist-credentials: false
+
+      - name: Download the manifest
+        if: needs.manifest.result == 'success'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          name: release-manifest
+          path: manifest
+
+      - name: Write the summary
         run: |
-          {
-            echo "## Final release run"
-            echo ""
-            echo "| Stage          | Result |"
-            echo "|----------------|--------|"
-            echo "| validate       | ${{ needs.validate.result }} |"
-            echo "| preflight      | ${{ needs.preflight.result }} |"
-            echo "| prepare-tree   | ${{ needs.prepare-tree.result }} |"
-            echo "| build          | ${{ needs.build.result }} |"
-            echo "| build-sdist    | ${{ needs.build-sdist.result }} |"
-            echo "| collect        | ${{ needs.collect.result }} |"
-            echo "| publish        | ${{ needs.publish.result }} |"
-            echo "| push-tag       | ${{ needs.push-tag.result }} |"
-            echo "| github-release | ${{ needs.github-release.result }} |"
-            echo "| publish-docs   | ${{ needs.publish-docs.result }} |"
-            echo ""
-            if [ "${{ inputs.dryRun }}" = "true" ]; then
-              echo "**dryRun=true** — publish, push-tag, github-release, and publish-docs were skipped on purpose."
-            fi
-            if [ "${{ inputs.skipTests }}" = "true" ]; then
-              echo "**skipTests=true** — on-push validation gate was skipped on purpose."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+          flags=()
+          if [ "$DRY_RUN" = "true" ]; then flags+=(--dry-run); fi
+          if [ "$SKIP_TESTS" = "true" ]; then flags+=(--tests-skipped); fi
+          python3 scripts/release/manifest.py summary \
+            --manifest manifest/release-manifest.json "${flags[@]}" >> "$GITHUB_STEP_SUMMARY"
