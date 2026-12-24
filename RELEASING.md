@@ -174,9 +174,11 @@ Nothing public changes before the `publish` job. If an earlier job fails, fix th
 cause and dry-run again.
 
 If `publish` itself failed or was cancelled, some files may already be on PyPI.
-Check `https://pypi.org/project/pinecone/<version>/`. If no file is there, fix
-the cause and dry-run again. If any file is there, a new dry run is refused, so
-re-run the failed jobs with the command below.
+Check `https://pypi.org/project/pinecone/<version>/`:
+
+- If no file is there, fix the cause and dry-run again.
+- If any file is there, a new dry run is refused, so re-run the failed jobs with
+  the command below.
 
 If `publish` succeeded and a later job didn't, PyPI has the version and won't
 take it again. Re-run only the failed jobs, which reuse the run's files and
