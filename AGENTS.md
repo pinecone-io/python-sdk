@@ -396,6 +396,6 @@ This section is for work on the SDK itself, not for programs that use it.
 
 - Tests in `tests/unit/architecture/` record design decisions. They are separate from the unit tests and run as their own CI check, `Architecture`.
 - If one fails, your change breaks the SDK's design. Change your code, not the test.
-- Do not edit a file in that directory, including exemption lists, unless the task explicitly asks for a design change, and say so in the pull request. Deleting an exemption that no longer applies needs no request.
+- Do not edit a file in that directory, including exemption lists, unless the task explicitly asks for a design change, and say so in the pull request. Deleting an exemption that no longer applies is right. If it is listed in a file under `tests/unit/architecture/`, the pull request then needs a maintainer to add the `architecture-change` label.
 - Read the rules, with an example of each to copy, in `tests/unit/architecture/README.md` before you add a method, a resource, a model or an exception.
 - Run them with `uv run pytest tests/unit/architecture -q`. See `CONTRIBUTING.md` for the other checks.
