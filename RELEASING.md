@@ -180,6 +180,17 @@ Check `https://pypi.org/project/pinecone/<version>/`:
 - If any file is there, a new dry run is refused, so re-run the failed jobs with
   the command below.
 
+The re-run uploads the files the first attempt built. PyPI accepts a file it
+already has, with the same name and the same digests, as a success, so the
+upload goes on to the files that are missing.
+
+PyPI refuses a file with the same name and different content. So:
+
+- The workflow doesn't skip existing files, because skipping would hide a
+  mismatch.
+- Re-run only the failed jobs. Re-running every job rebuilds the files, which
+  won't match byte for byte.
+
 If `publish` succeeded and a later job didn't, PyPI has the version and won't
 take it again. Re-run only the failed jobs, which reuse the run's files and
 manifest:
