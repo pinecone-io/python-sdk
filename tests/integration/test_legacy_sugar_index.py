@@ -16,11 +16,11 @@ under test is never also the fixture.
 
 The module is skipped when ``PINECONE_CONTROLLER_HOST`` points away from
 production, i.e. at the minicone simulator: minicone does not yet implement
-pinecone-io/pinecone-db#18066, the backend change that routes a schema
-containing only the reserved ``_values`` / ``_sparse_values`` field(s) to the
-vectors API, so every index built here would land on the documents API and
-every assertion below would fail for that reason alone. Production has that
-change, so a run against it executes the whole module.
+the backend change that routes a schema containing only the reserved
+``_values`` / ``_sparse_values`` field(s) to the vectors API, so every index
+built here would land on the documents API and every assertion below would
+fail for that reason alone. Production has that change, so a run against it
+executes the whole module.
 
 Sync REST and gRPC live here; async REST is in the ``_async`` twin.
 """
@@ -47,7 +47,7 @@ pytestmark = pytest.mark.skipif(
     os.environ.get("PINECONE_CONTROLLER_HOST", DEFAULT_BASE_URL) != DEFAULT_BASE_URL,
     reason=(
         "PINECONE_CONTROLLER_HOST points away from production. minicone does "
-        "not yet implement pinecone-io/pinecone-db#18066, so an index built "
+        "not yet route reserved-field schemas to the vectors API, so an index built "
         "through Indexes.create()'s dimension=/metric=/vector_type=/spec= "
         "keywords lands on the documents API there; see issue #504."
     ),

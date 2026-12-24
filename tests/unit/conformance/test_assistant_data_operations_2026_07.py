@@ -11,19 +11,13 @@ write path's ``202`` envelopes into something a caller can follow:
   (line 1790).
 
 Backend behavior is authoritative and matches. The operations router serves
-these only on ``2026-04`` and later — every version up to ``2025-10`` falls to a
-``not_found_router``
-(``svc-knowledge-engine/src/ingest/service/routes/mod.rs:38-58``). The
-``2026-04`` handler seals the filters to the four file operation types and the
-three file statuses (``routes/v202604/mod.rs:508-552``), deserializing them from
-the query string with exactly the spec's wire spellings. The spec lists them as
-open values, so the SDK sends a value it does not list as given and the
-server's answer decides. ``limit``
-defaults to 50 and is rejected above 100
-(``handler.rs:66-67``, ``:445-451``), and ``pagination`` is
-``skip_serializing_if = Option::is_none`` (``routes/v202604/mod.rs:554-560``),
-so an exhausted listing omits the key rather than sending a null. All at
-pinecone-db@f6fd0a4019.
+these only on ``2026-04`` and later — every version up to ``2025-10`` answers
+not found. The ``2026-04`` handler seals the filters to the four file
+operation types and the three file statuses, deserializing them from the query
+string with exactly the spec's wire spellings. The spec lists them as open
+values, so the SDK sends a value it does not list as given and the server's
+answer decides. ``limit`` defaults to 50 and is rejected above 100, and an
+exhausted listing omits the ``pagination`` key rather than sending a null.
 
 Paths carry the ``/assistant`` prefix the SDK really sends, which the spec's
 ``servers`` URL omits (#173, registered as a ``base_path_overrides`` entry).

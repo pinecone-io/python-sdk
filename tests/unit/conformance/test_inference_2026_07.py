@@ -5,10 +5,7 @@ other surfaces: a key-sorted semantic diff of ``inference_2026-07.oas.yaml``
 against its 2025-10 predecessor is *empty* once the ``X-Pinecone-Api-Version``
 default and ``info.version`` are set aside — the raw textual diff is pure
 alphabetical reordering of the schema block. The backend agrees: 2026-07 is
-routed to the same handlers 2026-04 uses
-(``svc-global-apis/src/inference/routes/mod.rs:32`` for ``/models``,
-``inference-server/src/inference/routes/mod.rs:64`` for ``/embed`` and
-``/rerank``, pinecone-db@f6fd0a4019).
+routed to the same handlers 2026-04 uses.
 
 So these tests pin what a bump can still break: method, path, query and path
 parameters, the exact request bodies (which must be byte-for-byte what 2025-10

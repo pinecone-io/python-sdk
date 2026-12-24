@@ -596,7 +596,8 @@ class AsyncPinecone:
 
         Raises:
             :exc:`PineconeValueError`: If *name* or *backup_id* is empty, or
-                *read_capacity* is an empty dict.
+                *read_capacity* is an empty dict. Also raised if the request
+                holds NaN or infinity.
             :exc:`PineconeTypeError`: If *name* or *backup_id* is not a ``str``.
             :exc:`PineconeTimeoutError`: If the index is not ready within the timeout.
             :exc:`IndexInitFailedError`: If the index enters ``InitializationFailed`` state.

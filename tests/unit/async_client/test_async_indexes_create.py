@@ -714,6 +714,25 @@ async def test_create_tag_key_too_long_raises(indexes: AsyncIndexes) -> None:
         await indexes.create(schema=DENSE_SCHEMA, tags={"k" * 81: "v"})
 
 
+@pytest.mark.parametrize(
+    "tags",
+    [
+        pytest.param({f"key{i}": "v" for i in range(20)}, id="20-tags"),
+        pytest.param({"k" * 80: "v"}, id="80-char-key"),
+        pytest.param({"key": "v" * 120}, id="120-char-value"),
+    ],
+)
+@respx.mock
+async def test_create_accepts_tags_at_the_limit(
+    indexes: AsyncIndexes, tags: dict[str, str]
+) -> None:
+    route = respx.post(f"{BASE_URL}/indexes").mock(return_value=_mock_created())
+
+    await indexes.create(schema=DENSE_SCHEMA, tags=tags, timeout=-1)
+
+    assert json.loads(route.calls.last.request.content)["tags"] == tags
+
+
 async def test_create_tag_value_non_ascii_raises(indexes: AsyncIndexes) -> None:
     with pytest.raises(PineconeValueError, match="printable ASCII"):
         await indexes.create(schema=DENSE_SCHEMA, tags={"key": "café"})

@@ -4,7 +4,7 @@
   "base_path_overrides": {
     "assistant_data": {
       "issue": 173,
-      "reason": "The spec's servers url (https://{assistant_host}) has no path, but the data plane is mounted under /assistant: the backend builds Location headers as /assistant/operations/... (svc-knowledge-engine/src/ingest/service/routes/v202604/mod.rs:65, pinecone-db@f6fd0a4019) and Assistants._data_plane_http has always sent that prefix.",
+      "reason": "The spec's servers url (https://{assistant_host}) has no path, but the data plane is mounted under /assistant: the backend builds Location headers as /assistant/operations/... and Assistants._data_plane_http has always sent that prefix.",
       "base_path": "/assistant"
     }
   },
