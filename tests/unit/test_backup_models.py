@@ -121,7 +121,7 @@ class TestBackupModelRequiredFields:
         assert backup.status == status
 
     def test_backend_initialization_failed_status_decodes(self) -> None:
-        """pinecone-db maps a failed backup to ``InitializationFailed``, not ``Failed``."""
+        """The server maps a failed backup to ``InitializationFailed``, not ``Failed``."""
         backup = msgspec.convert(
             {**SPEC_DESCRIBE_BACKUP, "status": "InitializationFailed"}, BackupModel
         )
@@ -209,7 +209,7 @@ class TestBackupModelSchema:
         assert backup.schema is None
 
     def test_legacy_metadata_schema_decodes_through_adapter(self) -> None:
-        """pinecone-db still returns the untyped ``{filterable}`` schema for backups."""
+        """The server still returns the untyped ``{filterable}`` schema for backups."""
         payload = {
             **SPEC_DESCRIBE_BACKUP,
             "schema": {"fields": {"genre": {"filterable": True}}},

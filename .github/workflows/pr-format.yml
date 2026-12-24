@@ -22,4 +22,4 @@ jobs:
           templates: |
             .github/pull_request_template.md
           server-internals-pattern: >-
-            \bpinecone-db\b|(?<![\w.-])(?:pc|svc)-[a-z0-9]+(?:-[a-z0-9]+)*/[\w./:-]*|(?<![\w.-])svc-[a-z0-9]+(?:-[a-z0-9]+)*
+            \bpinecone[-]db\b|(?<![\w.-])(?:pc|svc)-[a-z0-9]+(?:-[a-z0-9]+)*/[\w./:-]*|(?<![\w.-])svc-[a-z0-9]+(?:-[a-z0-9]+)*

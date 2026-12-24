@@ -8,10 +8,10 @@ unconditionally, so every full-text-search field built from the typed
 models degraded to a filter-only metadata field.
 
 Each expected body below was measured against a faithful copy of the
-create-path deserialization chain built at pinecone-db's pinned
-``serde 1.0.228`` / ``serde_json 1.0.149`` (pinecone-db ``71dacafc``):
-the bodies with no ``filterable`` land in the searchable variant, and the
-bodies that carry one land in the metadata variant.
+create-path deserialization chain built at the server's pinned ``serde
+1.0.228`` / ``serde_json 1.0.149``: the bodies with no ``filterable`` land
+in the searchable variant, and the bodies that carry one land in the
+metadata variant.
 """
 
 from __future__ import annotations

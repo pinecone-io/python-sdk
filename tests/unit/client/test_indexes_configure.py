@@ -368,6 +368,23 @@ def test_configure_deployment_type_in_deployment_raises(indexes: Indexes) -> Non
         indexes.configure("test-index", deployment={"deployment_type": "pod", "replicas": 2})
 
 
+@pytest.mark.parametrize(
+    "tags",
+    [
+        pytest.param({f"key{i}": "v" for i in range(20)}, id="20-tags"),
+        pytest.param({"k" * 80: "v"}, id="80-char-key"),
+        pytest.param({"key": "v" * 120}, id="120-char-value"),
+    ],
+)
+@respx.mock
+def test_configure_accepts_tags_at_the_limit(indexes: Indexes, tags: dict[str, str]) -> None:
+    route = _mock_patch()
+
+    indexes.configure("test-index", tags=tags)
+
+    assert json.loads(route.calls.last.request.content)["tags"] == tags
+
+
 def test_configure_invalid_tag_value_raises(indexes: Indexes) -> None:
     with pytest.raises(PineconeValueError, match="120-character limit"):
         indexes.configure("test-index", tags={"key": "v" * 121})
