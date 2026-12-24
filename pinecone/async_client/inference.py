@@ -15,6 +15,7 @@ from pinecone._internal.adapters.inference_adapter import (
     resolve_model_id,
 )
 from pinecone._internal.constants import INFERENCE_API_VERSION
+from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.validation import (
     require_non_empty,
     require_rerank_top_n,
@@ -35,6 +36,7 @@ logger = logging.getLogger(__name__)
 _DEFAULT_RANK_FIELDS: list[str] = ["text"]
 
 
+@keyword_only_methods
 class AsyncModelResource:
     """Discovery for the embedding and reranking models a project can use.
 
@@ -170,6 +172,7 @@ class AsyncModelResource:
         return await self._inference.get_model(model=effective)
 
 
+@keyword_only_methods
 class AsyncInference:
     """Embedding and reranking against Pinecone's hosted models.
 

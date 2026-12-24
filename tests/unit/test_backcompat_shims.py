@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import pickle
 
 import pytest
 
@@ -160,7 +161,7 @@ _CONTROL_SHIM_TRIPLES = [
     ("pinecone.control", "CollectionList", "pinecone.models.collections.list"),
     ("pinecone.control", "DeletionProtection", "pinecone.models.enums"),
     ("pinecone.control", "GcpRegion", "pinecone.models.enums"),
-    ("pinecone.control", "IndexEmbed", "pinecone.inference.models.index_embed"),
+    ("pinecone.control", "IndexEmbed", "pinecone.models.indexes.index_embed"),
     ("pinecone.control", "IndexList", "pinecone.models.indexes.list"),
     ("pinecone.control", "IndexModel", "pinecone.models.indexes.index"),
     ("pinecone.control", "Metric", "pinecone.models.enums"),
@@ -511,7 +512,7 @@ def test_exceptions_shim_names_are_the_canonical_classes() -> None:
 
 def test_inference_models_shim_reexports_canonical() -> None:
     import pinecone.inference.models as shim
-    import pinecone.inference.models.index_embed as index_embed
+    import pinecone.models.indexes.index_embed as index_embed
     import pinecone.models.inference.embed as embed
     import pinecone.models.inference.model_list as model_list
     import pinecone.models.inference.models as models
@@ -525,8 +526,8 @@ def test_inference_models_shim_reexports_canonical() -> None:
 
 
 def test_index_embed_is_not_marked_private() -> None:
-    import pinecone.inference.models.index_embed as module
-    from pinecone.inference.models.index_embed import IndexEmbed
+    import pinecone.models.indexes.index_embed as module
+    from pinecone.models.indexes.index_embed import IndexEmbed
 
     assert IndexEmbed.__doc__ is not None
     assert ":meta private:" not in IndexEmbed.__doc__
@@ -550,3 +551,24 @@ def test_data_shim_omits_removed_vector_errors() -> None:
         assert not hasattr(data_shim, name), (
             f"`from pinecone.data import {name}` should raise ImportError"
         )
+
+
+def test_index_embed_is_one_class_at_every_path() -> None:
+    import pinecone
+    import pinecone.inference.models as package
+    import pinecone.inference.models.index_embed as module
+
+    assert package.IndexEmbed is pinecone.IndexEmbed
+    assert module.IndexEmbed is pinecone.IndexEmbed
+
+
+def test_index_embed_pickled_at_its_old_path_still_loads() -> None:
+    from pinecone import IndexEmbed
+
+    pickled = (
+        b"\x80\x02cpinecone.inference.models.index_embed\nIndexEmbed\nq\x00)\x81q\x01}q\x02("
+        b"X\x05\x00\x00\x00modelq\x03X\x01\x00\x00\x00mq\x04X\t\x00\x00\x00field_mapq\x05}q\x06"
+        b"X\x04\x00\x00\x00textq\x07X\x01\x00\x00\x00tq\x08sX\x06\x00\x00\x00metricq\tN"
+        b"X\x0f\x00\x00\x00read_parametersq\n}q\x0bX\x10\x00\x00\x00write_parametersq\x0c}q\rub."
+    )
+    assert pickle.loads(pickled) == IndexEmbed(model="m", field_map={"text": "t"})  # noqa: S301

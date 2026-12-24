@@ -59,11 +59,11 @@ connection pool.
 - **Namespace aliases**: :attr:`~pinecone.async_client.async_index.AsyncIndex.namespace_aliases`, a
   :class:`~pinecone.async_client.namespace_aliases.AsyncNamespaceAliases` resource (``create``, ``describe``, ``update``,
   ``delete``, ``list``, ``list_paginated``). See `AsyncNamespaceAliases`_ below.
-- **Bulk import**: :meth:`~pinecone.async_client.async_index.AsyncIndex.start_import`,
-  :meth:`~pinecone.async_client.async_index.AsyncIndex.describe_import`,
-  :meth:`~pinecone.async_client.async_index.AsyncIndex.cancel_import`,
-  :meth:`~pinecone.async_client.async_index.AsyncIndex.list_imports`,
-  :meth:`~pinecone.async_client.async_index.AsyncIndex.list_imports_paginated`
+- **Bulk import**: :attr:`~pinecone.async_client.async_index.AsyncIndex.bulk_imports`, a
+  :class:`~pinecone.async_client.bulk_imports.AsyncBulkImports` resource (``start``, ``describe``, ``cancel``, ``list``,
+  ``list_paginated``). See `AsyncBulkImports`_ below. The flat methods it replaces
+  (``start_import``, ``describe_import``, ``cancel_import``, ``list_imports``,
+  ``list_imports_paginated``) still work and are deprecated.
 - **Lifecycle**: :attr:`~pinecone.async_client.async_index.AsyncIndex.host`,
   :meth:`~pinecone.async_client.async_index.AsyncIndex.close`
 
@@ -95,6 +95,14 @@ AsyncNamespaceAliases
 ---------------------
 
 .. autoclass:: pinecone.async_client.namespace_aliases.AsyncNamespaceAliases
+   :members:
+   :undoc-members: False
+   :show-inheritance:
+
+AsyncBulkImports
+----------------
+
+.. autoclass:: pinecone.async_client.bulk_imports.AsyncBulkImports
    :members:
    :undoc-members: False
    :show-inheritance:

@@ -129,7 +129,7 @@ RULES: dict[str, Rule] = {
             "15",
             "unit tests are sealed, and every API operation has a conformance test",
             "add a test under tests/unit/conformance/ that claims the operation with "
-            "@pytest.mark.api_op, the way test_db_control_backups_2026_07.py does",
+            "@api_op, the way test_db_control_backups_2026_07.py does",
         ),
         Rule(
             "S1",
@@ -205,7 +205,9 @@ def failure_message(
         parts.append(
             _paragraph(
                 "What to change: delete an exemption that excuses nothing, and give every "
-                "other one a reason. Deleting one that no longer applies needs no request."
+                "other one a reason. Deleting one that no longer applies is right. If it is "
+                "listed in a file under tests/unit/architecture/, the pull request then needs a "
+                "maintainer to add the `architecture-change` label."
             )
         )
     instruction = (

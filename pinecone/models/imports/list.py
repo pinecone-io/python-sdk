@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 class ImportList:
     """One page of :class:`ImportModel` objects, iterable and sized like a list.
 
-    What ``list_imports_paginated`` returns. Iterate it, index into it, or take
+    What ``index.bulk_imports.list_paginated`` returns. Iterate it, index into it, or take
     ``len()``; ``pagination`` carries the token for the next page, and is ``None`` when
     this is the last one.
 
@@ -24,7 +24,7 @@ class ImportList:
     Examples:
         .. code-block:: python
 
-            page = idx.list_imports_paginated()
+            page = idx.bulk_imports.list_paginated()
             for operation in page:
                 print(operation.id, operation.status, operation.percent_complete)
 
@@ -68,7 +68,7 @@ class ImportList:
 
         Examples:
             >>> idx = pc.index(name="article-search")
-            >>> idx.list_imports_paginated().to_dict()
+            >>> idx.bulk_imports.list_paginated().to_dict()
             {'data': []}
         """
         result: dict[str, Any] = {"data": [i.to_dict() for i in self._imports]}

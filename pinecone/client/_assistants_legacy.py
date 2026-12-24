@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
+from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone.errors.exceptions import PineconeValueError
 
 if TYPE_CHECKING:
@@ -69,6 +70,7 @@ class _AlignmentEvaluationProxy:
         self.metrics = _AlignmentMetricsProxy(assistants)
 
 
+@keyword_only_methods
 class AssistantsLegacyNamespaceMixin:
     """Legacy-name method shims for the :class:`Assistants` namespace.
 

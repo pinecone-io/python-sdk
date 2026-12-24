@@ -18,13 +18,20 @@ from pinecone._internal.index_migration import (
     reject_legacy_create_kwargs,
 )
 from pinecone._internal.indexes_helpers import (
+    JSON_HEADERS,
+    POLL_INTERVAL_SECONDS,
+    embed_to_body,
     hoist_legacy_manual_shards,
     poll_index_until_ready,
     poll_sleep_seconds,
+    reject_legacy_metadata_schema,
+    require_fields_dict,
+    require_non_empty_dict,
     require_semantic_text_keys,
     resolve_enum_value,
     validate_wait_timeout,
 )
+from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.legacy_index_translation import (
     legacy_pod_scaling,
     legacy_vector_schema,
@@ -58,66 +65,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_POLL_INTERVAL_SECONDS = 5
-_JSON_HEADERS = {"Content-Type": "application/json"}
 
-
-def _require_fields_dict(param: str, schema: dict[str, Any] | IndexSchema) -> None:
-    """Require a ``{"fields": {...}}``-shaped schema with at least one field."""
-    if isinstance(schema, IndexSchema):
-        return
-    if not schema:
-        raise PineconeValueError(f"{param} cannot be an empty dict")
-    fields = schema.get("fields")
-    if not isinstance(fields, dict) or "fields" not in schema:
-        raise PineconeValueError(
-            f"{param} must be a dict of the form {{'fields': {{'<field-name>': "
-            "{...}}}} mapping field names to searched-field configurations "
-            "(dense_vector, sparse_vector, or string with full_text_search, embed, "
-            "or sparse_embed). "
-            "Metadata-only fields are not declared at create time in the 2026-07 "
-            "API; they are indexed automatically at upsert."
-        )
-    if not fields:
-        raise PineconeValueError(
-            f"{param}['fields'] cannot be empty: the 2026-07 API requires at least "
-            "one searched field (dense_vector, sparse_vector, or string with "
-            "full_text_search, embed, or sparse_embed)."
-        )
-
-
-def _require_non_empty_dict(param: str, value: Mapping[str, Any] | None) -> None:
-    if value is not None and not value:
-        raise PineconeValueError(f"{param} cannot be an empty dict")
-
-
-def _reject_legacy_metadata_schema(schema: dict[str, Any] | IndexSchema) -> None:
-    """Raise a guided error for a 9.x metadata ``schema=`` value.
-
-    On 9.x, ``create(schema=...)`` declared filterable metadata fields shaped
-    ``{"fields": {"<name>": {"filterable": bool}}}``, with no ``"type"`` key. At
-    2026-07 the same keyword declares searched fields instead, so silently
-    reinterpreting one as the other would create a wrong index rather than
-    fail loudly.
-    """
-    if not isinstance(schema, dict):
-        return
-    fields = schema.get("fields")
-    if not isinstance(fields, dict) or not fields:
-        return
-    if all(isinstance(f, dict) and "type" not in f for f in fields.values()):
-        raise PineconeValueError(
-            f"schema={schema!r} looks like a 9.x metadata schema: none of its fields "
-            "carry a 'type' key. At 2026-07, schema= declares searched fields instead "
-            "(dense_vector, sparse_vector, or string with full_text_search, embed, or "
-            "sparse_embed) — metadata "
-            "fields are no longer declared at create time; they are indexed "
-            "automatically at upsert. If you meant to declare a searched field, add "
-            "'type': 'dense_vector' | 'sparse_vector' | 'string' to each field. See "
-            "the migration guide: https://sdk.pinecone.io/python/migration/v10-migration.html"
-        )
-
-
+@keyword_only_methods
 class Indexes:
     """Control-plane operations for Pinecone indexes.
 
@@ -383,7 +332,7 @@ class Indexes:
                 elapsed = time.monotonic() - start
                 if elapsed >= timeout:
                     raise PineconeTimeoutError(f"Index '{name}' still exists after {timeout}s")
-            time.sleep(poll_sleep_seconds(_POLL_INTERVAL_SECONDS, timeout, start))
+            time.sleep(poll_sleep_seconds(POLL_INTERVAL_SECONDS, timeout, start))
 
     def create(
         self,
@@ -526,7 +475,8 @@ class Indexes:
                 ``dimension=`` is given, or mutually exclusive arguments
                 (``schema=`` with a legacy vector kwarg, or ``deployment=``
                 with ``spec=``) are combined, or *timeout* is a negative value
-                other than ``-1``.
+                other than ``-1``. Also raised if the request holds NaN or
+                infinity.
             :exc:`PineconeTypeError`: If an unsupported legacy keyword (e.g.
                 ``pods=``) or ``spec=IntegratedSpec(...)`` is passed, or if
                 *tags* is not a mapping of ``str`` to ``str``.
@@ -653,9 +603,9 @@ class Indexes:
                 dimension=dimension, metric=metric, vector_type=vector_type
             )
         else:
-            _reject_legacy_metadata_schema(schema)
+            reject_legacy_metadata_schema(schema)
             resolved_schema = schema
-        _require_fields_dict("schema", resolved_schema)
+        require_fields_dict("schema", resolved_schema)
 
         if name is not None:
             require_valid_resource_name("name", name)
@@ -667,8 +617,8 @@ class Indexes:
             if resolved_read_capacity is None:
                 resolved_read_capacity = spec_to_read_capacity(spec)
 
-        _require_non_empty_dict("deployment", resolved_deployment)
-        _require_non_empty_dict("read_capacity", resolved_read_capacity)
+        require_non_empty_dict("deployment", resolved_deployment)
+        require_non_empty_dict("read_capacity", resolved_read_capacity)
         validate_index_tags(tags)
         resolved_dp: str | None = None
         if deletion_protection is not None:
@@ -689,7 +639,7 @@ class Indexes:
         response = self._http.post(
             "/indexes",
             content=self._adapter.to_create_request(request),
-            headers=_JSON_HEADERS,
+            headers=JSON_HEADERS,
         )
         model = self._adapter.to_index_model(response.content)
         logger.debug("Created index %r", model.name)
@@ -735,7 +685,7 @@ class Indexes:
             region: Cloud region, e.g. ``"us-east-1"``.
             embed: Embedding configuration. A dict (or
                 :class:`~pinecone.models.indexes.specs.EmbedConfig` /
-                :class:`~pinecone.inference.models.index_embed.IndexEmbed`)
+                :class:`~pinecone.models.indexes.index_embed.IndexEmbed`)
                 with required ``model`` and ``field_map`` (e.g.
                 ``{"text": "chunk_text"}``) and optional ``metric``,
                 ``dimension``, ``read_parameters``, ``write_parameters``.
@@ -805,9 +755,9 @@ class Indexes:
         require_non_empty("cloud", cloud_str)
         require_non_empty("region", region_str)
 
-        embed_body = self._embed_to_body(embed)
+        embed_body = embed_to_body(embed)
         validate_index_tags(tags)
-        _require_non_empty_dict("read_capacity", read_capacity)
+        require_non_empty_dict("read_capacity", read_capacity)
 
         body: dict[str, Any] = {
             "name": name,
@@ -920,7 +870,7 @@ class Indexes:
                 *deployment*/*read_capacity* is combined with the deprecated
                 keyword argument it translates to, or a ``semantic_text``
                 entry in *schema* doesn't name a semantic_text field of the
-                index.
+                index. Also raised if the request holds NaN or infinity.
             :exc:`PineconeTypeError`: If *name* is not a ``str``, if *tags*
                 is not a mapping of ``str`` to ``str``, or if
                 ``embed=`` or ``spec=`` is passed (neither has a translation
@@ -1041,7 +991,7 @@ class Indexes:
                 "deployment, schema, read_capacity, deletion_protection, or tags"
             )
 
-        _require_non_empty_dict("deployment", deployment)
+        require_non_empty_dict("deployment", deployment)
         if deployment is not None and "deployment_type" in deployment:
             raise PineconeValueError(
                 "configure() deployment must not include 'deployment_type': the "
@@ -1050,7 +1000,7 @@ class Indexes:
             )
         if isinstance(schema, dict) and not schema:
             raise PineconeValueError("schema cannot be an empty dict")
-        _require_non_empty_dict("read_capacity", read_capacity)
+        require_non_empty_dict("read_capacity", read_capacity)
         validate_index_tags(tags)
         resolved_dp: str | None = None
         if deletion_protection is not None:
@@ -1072,7 +1022,7 @@ class Indexes:
         response = self._http.patch(
             f"/indexes/{quote(name, safe='')}",
             content=self._adapter.to_configure_request(request),
-            headers=_JSON_HEADERS,
+            headers=JSON_HEADERS,
         )
         model = self._adapter.to_index_model(response.content)
         logger.debug("Configured index %r", name)
@@ -1273,45 +1223,6 @@ class Indexes:
         logger.info("Describing backup %r", backup_id)
         response = self._http.get(f"/backups/{quote(backup_id, safe='')}")
         return BackupsAdapter.to_backup(response.content)
-
-    @staticmethod
-    def _embed_to_body(embed: Mapping[str, Any] | Any) -> dict[str, Any]:
-        """Normalize dict / EmbedConfig / IndexEmbed into the embed wire dict."""
-        if isinstance(embed, Mapping):
-            raw: dict[str, Any] = dict(embed)
-        else:
-            raw = {
-                "model": getattr(embed, "model", None),
-                "field_map": getattr(embed, "field_map", None),
-                "metric": getattr(embed, "metric", None),
-                "dimension": getattr(embed, "dimension", None),
-                "read_parameters": getattr(embed, "read_parameters", None),
-                "write_parameters": getattr(embed, "write_parameters", None),
-            }
-        model = raw.get("model")
-        field_map = raw.get("field_map")
-        if not model:
-            raise PineconeValueError(
-                "embed must include a non-empty 'model' (e.g. 'multilingual-e5-large')"
-            )
-        if not field_map:
-            raise PineconeValueError(
-                "embed must include a non-empty 'field_map' "
-                "(e.g. {'text': 'chunk_text'}) naming the text field to embed"
-            )
-        body: dict[str, Any] = {
-            "model": resolve_enum_value(model),
-            "field_map": dict(field_map),
-        }
-        optional = ("metric", "dimension", "read_parameters", "write_parameters")
-        for key in optional:
-            value = raw.get(key)
-            if value is not None:
-                body[key] = resolve_enum_value(value) if key == "metric" else value
-        for key, value in raw.items():
-            if key not in body and key not in optional:
-                body[key] = value
-        return body
 
     def _poll_until_ready(self, name: str, timeout: int | None) -> IndexModel:
         """Poll describe() until the index is ready or timeout is reached."""

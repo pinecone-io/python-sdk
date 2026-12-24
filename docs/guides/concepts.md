@@ -395,7 +395,7 @@ methods. Each is a lazily created property, so nothing is constructed until you 
 |---|---|
 | `pc.indexes` | Create, list, describe, configure, delete indexes |
 | `pc.collections` | Create, list, describe, delete collections |
-| `pc.backups` | Create, list, describe, delete backups |
+| `pc.backups` | Create, list, describe, restore, delete backups |
 | `pc.backup_schedules` | Manage recurring backup schedules |
 | `pc.restore_jobs` | Track restores of a backup into a new index |
 | `pc.inference` | Embed text, rerank results |
@@ -433,7 +433,7 @@ the result.
 |---|---|---|
 | Source index | Pod-based | Serverless or BYOC |
 | Sub-client | `pc.collections` | `pc.backups` |
-| Restorable | No | Yes, with `pc.create_index_from_backup()` |
+| Restorable | No | Yes, with `pc.backups.restore()` |
 
 ```python
 from pinecone import Pinecone

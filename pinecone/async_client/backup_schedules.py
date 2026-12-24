@@ -34,6 +34,7 @@ from pinecone._internal.backups_helpers import (
     schedule_request_validation,
     scheduled_backups_plan_gate,
 )
+from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.validation import require_non_empty, require_positive
 from pinecone.models.backups.list import BackupScheduleHistoryList, BackupScheduleList
 from pinecone.models.backups.schedules import (
@@ -50,6 +51,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+@keyword_only_methods
 class AsyncBackupSchedules:
     """Recurring, time-based backups of a single index.
 

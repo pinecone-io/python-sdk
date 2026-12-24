@@ -289,11 +289,11 @@ def test_create_index_from_backup_all_optionals_together(pc: Pinecone) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_create_index_source_backup_id_points_at_this_method(pc: Pinecone) -> None:
+def test_create_index_source_backup_id_points_at_restore(pc: Pinecone) -> None:
     with pytest.raises(PineconeTypeError) as exc_info:
         pc.create_index(name="restored", source_backup_id="bk-123")
 
-    assert "create_index_from_backup" in str(exc_info.value)
+    assert "pc.backups.restore" in str(exc_info.value)
 
 
 # ---------------------------------------------------------------------------
@@ -397,7 +397,9 @@ def test_both_guides_pass_read_capacity_on_the_restore_call_itself(
     blocks = _python_blocks(section())
     assert blocks, f"{label} restore section has no python example"
     for block in blocks:
-        assert "create_index_from_backup(" in block, f"{label}: example is not a restore"
+        assert re.search(r"backups\.restore\(|create_index_from_backup\(", block), (
+            f"{label}: example is not a restore"
+        )
         assert "read_capacity=" in block, f"{label}: restore example drops read_capacity"
 
 

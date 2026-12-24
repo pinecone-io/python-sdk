@@ -32,7 +32,7 @@ namespace (`iter_*`, `*_page`, or `*_paginated` on the index):
 | Documents | `idx.documents.list(namespace=…)` | — |
 | Vector IDs | `idx.list()` | `idx.list_paginated()` |
 | Namespaces | `idx.namespaces.list()` | `idx.namespaces.list_paginated()` |
-| Bulk imports | `idx.list_imports()` | `idx.list_imports_paginated()` |
+| Bulk imports | `idx.bulk_imports.list()` | `idx.bulk_imports.list_paginated()` |
 | Admin users, invites, service accounts, role bindings | `admin.<ns>.list()` | — |
 
 Unpaged listings (`pc.collections.list()`, `pc.inference.list_models()`,
@@ -234,9 +234,9 @@ also caps the total number of items iteration will yield:
   `pc.assistants.list`, `pc.assistants.list_files`,
   `pc.assistants.list_operations`.
 - **Page size only** (the paginator still walks every page):
-  `idx.documents.list`, `admin.users.list`, `admin.invites.list`,
+  `idx.documents.list`, `idx.bulk_imports.list`, `admin.users.list`, `admin.invites.list`,
   `admin.service_accounts.list`, `admin.role_bindings.list`, and the
-  `Index` listings (`idx.list`, `idx.namespaces.list`, `idx.list_imports`).
+  `Index` listings (`idx.list`, `idx.namespaces.list`).
 
 Check the method's own `limit` documentation before relying on it to stop
 iteration. To stop early on any listing, `break` out of the loop or wrap it in
@@ -335,12 +335,10 @@ rejected without a `filter`.
 
 ## Listings on the index
 
-The data-plane listings on `Index` keep their own shape. The auto-following
-form is a plain generator, not a paginator, so `.pages()`,
-`.to_list()`, and `.pagination_token` are not available on it.
-
-`idx.list()` and `idx.namespaces.list()` yield **one response object per page**,
-not one row at a time, so the loop body iterates the page as well:
+`idx.list()` and `idx.namespaces.list()` each return a plain generator, not a
+paginator, so `.pages()`, `.to_list()`, and `.pagination_token` are not available
+on them. They yield **one response object per page**, not one row at a time, so the
+loop body iterates the page as well:
 
 ```python
 from pinecone import Pinecone
@@ -357,18 +355,19 @@ for page in idx.namespaces.list(prefix="prod-"):
         print(ns.name, ns.record_count, ns.size_bytes)
 ```
 
-`idx.list_imports()` is the exception: it yields the import records themselves.
+`idx.bulk_imports.list()` returns a paginator instead, so it yields the import records
+themselves.
 
 ```python
 from pinecone import Pinecone
 
 idx = Pinecone().index(name="product-search")
 
-for imp in idx.list_imports():
+for imp in idx.bulk_imports.list():
     print(imp.id, imp.status)
 ```
 
-Each has a `*_paginated` twin that fetches exactly one page and leaves the token
+Each has a `list_paginated` twin that fetches exactly one page and leaves the token
 to you:
 
 ```python

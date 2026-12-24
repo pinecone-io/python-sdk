@@ -30,6 +30,8 @@ from typing import Any
 
 import msgspec
 
+from pinecone.errors.exceptions import PineconeTypeError, ResponseParsingError
+
 __all__ = ["RECURSION_LIMIT", "JSONDecodeError", "JSONEncodeError", "dumps", "loads"]
 
 _INT_MIN = -(2**63)
@@ -56,15 +58,17 @@ _is_str = frozenset({str}).__contains__
 _BATCH_SEQUENCE_MAX_LEN = 64
 
 
-class JSONEncodeError(TypeError):
+class JSONEncodeError(PineconeTypeError):
     """Raised by :func:`dumps` for a value, key or nesting depth it does not encode."""
 
 
-class JSONDecodeError(json.JSONDecodeError):
+class JSONDecodeError(ResponseParsingError, json.JSONDecodeError):
     """Raised by :func:`loads` for input that is not a JSON document it reads."""
 
     def __init__(self, msg: str, doc: str = "", pos: int = 0) -> None:
-        super().__init__(msg, doc, pos)
+        json.JSONDecodeError.__init__(self, msg, doc, pos)
+        self.message = self.args[0]
+        self.cause = None
 
 
 def dumps(obj: Any) -> bytes:
@@ -212,7 +216,7 @@ def _to_plain(value: Any, depth: int) -> Any:
 
 
 def _enter(depth: int) -> None:
-    if depth >= _MAX_ENCODE_DEPTH:
+    if depth >= _MAX_ENCODE_DEPTH:  # sdk-lint: allow value-list - the encoder's nesting limit
         raise JSONEncodeError(RECURSION_LIMIT)
 
 
@@ -225,7 +229,9 @@ def _checked_str(value: str) -> str:
 
 
 def _checked_int(value: int) -> int:
-    if not _INT_MIN <= value <= _INT_MAX:
+    if (
+        not _INT_MIN <= value <= _INT_MAX
+    ):  # sdk-lint: allow value-list - the encoder's integer range
         raise JSONEncodeError("Integer exceeds 64-bit range")
     return value
 

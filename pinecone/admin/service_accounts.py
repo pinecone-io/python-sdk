@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 from pinecone._internal.adapters.admin_adapter import AdminAdapter
+from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.role_bindings import normalize_role_bindings
 from pinecone._internal.validation import require_in_range, require_non_empty
 from pinecone.errors.exceptions import ValidationError
@@ -24,6 +25,7 @@ _LIMIT_MIN = 1
 _LIMIT_MAX = 100
 
 
+@keyword_only_methods
 class ServiceAccounts:
     """The organization's machine identities, and the credentials they authenticate with.
 

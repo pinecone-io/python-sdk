@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 from pinecone._internal.adapters.restore_jobs_adapter import RestoreJobsAdapter
 from pinecone._internal.backups_helpers import restore_job_list_params
+from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.validation import require_non_empty
 from pinecone.models.backups.list import RestoreJobList
 from pinecone.models.backups.model import RestoreJobModel
@@ -18,10 +19,11 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+@keyword_only_methods
 class RestoreJobs:
     """Progress reports for restores of a backup into a new index.
 
-    :meth:`~pinecone.Pinecone.create_index_from_backup` hands back a
+    :meth:`~pinecone.client.backups.Backups.restore` hands back a
     ``restore_job_id`` and leaves the restore running in the background; use
     this namespace to follow it to completion. Reached as
     ``pc.restore_jobs``; not constructed directly.

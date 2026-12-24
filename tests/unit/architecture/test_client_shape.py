@@ -46,7 +46,6 @@ VECTOR_METHODS = frozenset(
         "query",
         "query_namespaces",
         "search",
-        "search_records",
         "update",
         "upsert",
         "upsert_from_dataframe",
@@ -55,30 +54,10 @@ VECTOR_METHODS = frozenset(
 )
 
 _ASSISTANT = "an alias that wraps pc.assistants in a new proxy on each access"
-_RESTORE = "restore from a backup, not yet on a resource"
-_IMPORT = "bulk import, not yet on a resource"
 EXEMPT = {
     "Pinecone.assistant": _ASSISTANT,
-    "Pinecone.create_index_from_backup": _RESTORE,
     "AsyncPinecone.assistant": _ASSISTANT,
-    "AsyncPinecone.create_index_from_backup": _RESTORE,
     "PineconeGRPC.assistant": _ASSISTANT,
-    "PineconeGRPC.create_index_from_backup": _RESTORE,
-    "Index.cancel_import": _IMPORT,
-    "Index.describe_import": _IMPORT,
-    "Index.list_imports": _IMPORT,
-    "Index.list_imports_paginated": _IMPORT,
-    "Index.start_import": _IMPORT,
-    "AsyncIndex.cancel_import": _IMPORT,
-    "AsyncIndex.describe_import": _IMPORT,
-    "AsyncIndex.list_imports": _IMPORT,
-    "AsyncIndex.list_imports_paginated": _IMPORT,
-    "AsyncIndex.start_import": _IMPORT,
-    "GrpcIndex.cancel_import": _IMPORT,
-    "GrpcIndex.describe_import": _IMPORT,
-    "GrpcIndex.list_imports": _IMPORT,
-    "GrpcIndex.list_imports_paginated": _IMPORT,
-    "GrpcIndex.start_import": _IMPORT,
 }
 
 
@@ -316,11 +295,9 @@ def test_check_accepts_a_lazy_resource_and_a_method_that_forwards_to_it() -> Non
 
 
 def test_an_exemption_covers_only_the_class_it_names() -> None:
-    borrowed = type(
-        "Index", (), {"create_index_from_backup": _BadPinecone.__dict__["returns_a_function"]}
-    )
+    borrowed = type("Index", (), {"assistant": _BadPinecone.__dict__["returns_a_function"]})
     (violation,), _ = without_listed(Path(__file__), EXEMPT, findings(borrowed))
-    assert "the property Index.create_index_from_backup imports no resource class" in violation
+    assert "the property Index.assistant imports no resource class" in violation
 
 
 def test_an_exemption_is_stale_once_its_own_class_is_fixed() -> None:

@@ -15,10 +15,10 @@ from urllib.parse import quote
 if TYPE_CHECKING:
     import pandas as pd  # type: ignore[import-untyped]
 
+    from pinecone.client.bulk_imports import BulkImports
     from pinecone.grpc.namespace_aliases import GrpcNamespaceAliases
     from pinecone.grpc.namespaces import GrpcNamespaces
 
-from pinecone._internal.adapters.imports_adapter import ImportsAdapter
 from pinecone._internal.adapters.vectors_adapter import VectorsAdapter, extract_response_info
 from pinecone._internal.adaptive import _AdaptiveLimiterRegistry
 from pinecone._internal.batching import validate_batch_size
@@ -40,6 +40,7 @@ from pinecone._internal.data_plane_helpers import (
 from pinecone._internal.dataframe import _resolve_on_error, extract_records
 from pinecone._internal.http_client import _closed_client_error
 from pinecone._internal.keyword_only import keyword_only_methods
+from pinecone._internal.kwargs_aliases import namespace_name
 from pinecone._internal.validation import (
     DELETE_EMPTY_FILTER_MESSAGE,
     FETCH_BY_METADATA_EMPTY_FILTER_MESSAGE,
@@ -47,7 +48,6 @@ from pinecone._internal.validation import (
     UPDATE_EMPTY_FILTER_MESSAGE,
     require_delete_selectors,
     require_in_range,
-    require_non_empty,
     require_non_empty_filter,
     require_query_selectors,
     require_update_selectors,
@@ -61,7 +61,6 @@ from pinecone._internal.vector_factory import VectorFactory, validate_vector_dic
 from pinecone.errors.exceptions import (
     PineconeRuntimeError,
     PineconeTimeoutError,
-    PineconeTypeError,
     PineconeValueError,
     ValidationError,
 )
@@ -151,7 +150,7 @@ def _build_grpc_endpoint(host: str, *, secure: bool, scheme: str | None) -> str:
         PineconeValueError: If *scheme* is ``"https"`` while *secure* is
             ``False``, or names anything other than ``http`` or ``https``.
     """
-    if scheme is not None and scheme not in GRPC_SCHEMES:
+    if scheme is not None and scheme not in GRPC_SCHEMES:  # sdk-lint: allow value-list - SDK option
         raise PineconeValueError(
             f"Invalid gRPC scheme {scheme!r}. Must be one of: {', '.join(GRPC_SCHEMES)}."
         )
@@ -362,7 +361,7 @@ def _as_sentence(text: str) -> str:
     return f"{stripped}."
 
 
-@keyword_only_methods
+@keyword_only_methods(raises=PineconeValueError)
 class GrpcIndex:
     """Synchronous gRPC data plane client targeting a specific Pinecone index.
 
@@ -662,8 +661,8 @@ class GrpcIndex:
 
         self._http = HTTPClient(rest_config, DATA_PLANE_API_VERSION)
         self._adapter = VectorsAdapter()
-        self._imports_adapter = ImportsAdapter()
         self._namespaces: GrpcNamespaces | None = None
+        self._bulk_imports: BulkImports | None = None
 
         logger.info("GrpcIndex client created for host %s", self._host)
 
@@ -703,6 +702,32 @@ class GrpcIndex:
 
             self._namespaces = _GrpcNamespaces(channel=self._channel)
         return self._namespaces
+
+    @property
+    def bulk_imports(self) -> BulkImports:
+        """Start, describe, cancel, and list this index's bulk imports over REST.
+
+        The same instance is returned on every access.
+
+        Returns:
+            :class:`~pinecone.client.bulk_imports.BulkImports` resource instance.
+
+        Examples:
+            .. code-block:: python
+
+                operation = idx.bulk_imports.start(uri="s3://acme-exports/articles/")
+                for import_op in idx.bulk_imports.list():
+                    print(import_op.id, import_op.status)
+
+        .. seealso::
+           :class:`~pinecone.client.bulk_imports.BulkImports`:
+           every import operation, with an example each.
+        """
+        if self._bulk_imports is None:
+            from pinecone.client.bulk_imports import BulkImports as _BulkImports
+
+            self._bulk_imports = _BulkImports(http=self._http)
+        return self._bulk_imports
 
     @property
     def namespace_aliases(self) -> GrpcNamespaceAliases:
@@ -850,7 +875,9 @@ class GrpcIndex:
              integrated index.
            - :meth:`upsert_from_dataframe`: the same write from a pandas DataFrame,
              batched for you.
-           - :meth:`start_import`: millions of vectors from cloud storage, server-side
+           - :meth:`index.bulk_imports.start()
+             <pinecone.client.bulk_imports.BulkImports.start>`:
+             millions of vectors from cloud storage, server-side
              and asynchronous.
            - `gRPC partial failures
              <https://sdk.pinecone.io/python/migration/v10-grpc-partial-failures.html>`__:
@@ -864,7 +891,9 @@ class GrpcIndex:
             return UpsertResponse(upserted_count=result.get("upserted_count", 0))
 
         validate_batch_size(batch_size)
-        require_in_range("max_concurrency", max_concurrency, 1, 64)
+        require_in_range(
+            "max_concurrency", max_concurrency, 1, 64
+        )  # sdk-lint: allow value-list - an SDK option
 
         built = [VectorFactory.build(v) for v in vectors]
         items: builtins.list[dict[str, Any]] = [_vector_to_grpc_dict(v) for v in built]
@@ -1140,7 +1169,7 @@ class GrpcIndex:
             raise ValidationError("at least one of 'vector' or 'sparse_vector' must be provided")
 
         valid_metrics = {"cosine", "euclidean", "dotproduct"}
-        if metric not in valid_metrics:
+        if metric not in valid_metrics:  # sdk-lint: allow value-list - it sets the merge order
             raise ValidationError(
                 f"Invalid metric {metric!r}. Must be one of: {', '.join(sorted(valid_metrics))}"
             )
@@ -1914,7 +1943,9 @@ class GrpcIndex:
         .. seealso::
            - :meth:`upsert`: the same batched write from a list of vectors, with no
              ``pandas`` dependency.
-           - :meth:`start_import`: millions of vectors from cloud storage, server-side
+           - :meth:`index.bulk_imports.start()
+             <pinecone.client.bulk_imports.BulkImports.start>`:
+             millions of vectors from cloud storage, server-side
              and asynchronous.
 
         .. versionchanged:: 10.0
@@ -1945,7 +1976,9 @@ class GrpcIndex:
         resolved_concurrency = (
             DEFAULT_MAX_CONCURRENCY if max_concurrency is None else max_concurrency
         )
-        require_in_range("max_concurrency", resolved_concurrency, 1, 64)
+        require_in_range(
+            "max_concurrency", resolved_concurrency, 1, 64
+        )  # sdk-lint: allow value-list - an SDK option
 
         records: builtins.list[dict[str, Any]] = extract_records(df)
 
@@ -2048,10 +2081,9 @@ class GrpcIndex:
                 )
                 print(future.result().upserted_count)
         """
-        future: PineconeFuture[UpsertResponse] = PineconeFuture(
+        return PineconeFuture(
             self._submit(self.upsert, vectors=vectors, namespace=namespace, timeout=timeout)
         )
-        return future
 
     def query_async(
         self,
@@ -2091,7 +2123,7 @@ class GrpcIndex:
                 for match in future.result().matches:
                     print(match.id, match.score)
         """
-        future: PineconeFuture[QueryResponse] = PineconeFuture(
+        return PineconeFuture(
             self._submit(
                 self.query,
                 top_k=top_k,
@@ -2107,7 +2139,6 @@ class GrpcIndex:
                 timeout=timeout,
             )
         )
-        return future
 
     def fetch_async(
         self,
@@ -2137,10 +2168,9 @@ class GrpcIndex:
                 for vid, vec in future.result().vectors.items():
                     print(vid, len(vec.values))
         """
-        future: PineconeFuture[FetchResponse] = PineconeFuture(
+        return PineconeFuture(
             self._submit(self.fetch, ids=ids, namespace=namespace, timeout=timeout)
         )
-        return future
 
     def delete_async(
         self,
@@ -2174,7 +2204,7 @@ class GrpcIndex:
                 )
                 future.result()
         """
-        future: PineconeFuture[None] = PineconeFuture(
+        return PineconeFuture(
             self._submit(
                 self.delete,
                 ids=ids,
@@ -2184,7 +2214,6 @@ class GrpcIndex:
                 timeout=timeout,
             )
         )
-        return future
 
     def update_async(
         self,
@@ -2637,15 +2666,9 @@ class GrpcIndex:
 
                 ns = idx.describe_namespace(name="movies-en")
         """
-        legacy_namespace: str | None = kwargs.pop("namespace", None)
-        if kwargs:
-            raise PineconeTypeError(
-                f"describe_namespace() got unexpected keyword arguments: {sorted(kwargs)!r}"
-            )
-        if name is not None and legacy_namespace is not None:
-            raise ValidationError("Provide either name= or namespace=, not both")
-        effective: str = name if name is not None else (legacy_namespace or "")
-        return self.namespaces.describe(name=effective, timeout=timeout)
+        return self.namespaces.describe(
+            name=namespace_name(name, kwargs, method_name="describe_namespace"), timeout=timeout
+        )
 
     def delete_namespace(
         self,
@@ -2679,15 +2702,9 @@ class GrpcIndex:
 
                 idx.delete_namespace(name="movies-deprecated")
         """
-        legacy_namespace: str | None = kwargs.pop("namespace", None)
-        if kwargs:
-            raise PineconeTypeError(
-                f"delete_namespace() got unexpected keyword arguments: {sorted(kwargs)!r}"
-            )
-        if name is not None and legacy_namespace is not None:
-            raise ValidationError("Provide either name= or namespace=, not both")
-        effective: str = name if name is not None else (legacy_namespace or "")
-        self.namespaces.delete(name=effective, timeout=timeout)
+        self.namespaces.delete(
+            name=namespace_name(name, kwargs, method_name="delete_namespace"), timeout=timeout
+        )
 
     def list_namespaces_paginated(
         self,
@@ -2766,171 +2783,99 @@ class GrpcIndex:
         """
         yield from self.namespaces.list(prefix=prefix, limit=limit, timeout=timeout)
 
-    def _validate_import_id(self, id: str | int) -> str:
-        """Validate and normalize an import operation ID.
-
-        Args:
-            id: Import operation ID. If int, converted to str silently.
-
-        Returns:
-            The validated string ID.
-
-        Raises:
-            :exc:`PineconeTypeError`: If the ID is not a ``str`` or an ``int``.
-            :exc:`PineconeValueError`: If the ID is empty or exceeds 1000 characters.
-        """
-        if not isinstance(id, (str, int)):
-            raise PineconeTypeError(f"id must be a string or an integer, got {type(id).__name__}")
-        str_id = str(id) if isinstance(id, int) else id
-        if not str_id or len(str_id) > 1000:
-            raise ValidationError(
-                "import id must be between 1 and 1000 characters, "
-                f"got {len(str_id) if str_id else 0}"
-            )
-        return str_id
-
     def start_import(
         self,
         uri: str,
         *,
         error_mode: str | None = None,
         integration_id: str | None = None,
+        timeout: float | None = None,
     ) -> StartImportResponse:
         """Start a server-side bulk import of vectors from cloud storage.
 
-        Returns as soon as the server accepts the import, not when it finishes: poll
-        :meth:`describe_import` for the outcome. Imports work on indexes created with
-        ``dimension``/``metric`` and on document indexes; the server refuses them on an
-        index with integrated embedding (a legacy integrated index, or a document index
-        with an ``embed`` field).
+        .. deprecated:: 11.2.0
+           Use :meth:`index.bulk_imports.start()
+           <pinecone.client.bulk_imports.BulkImports.start>`, which takes the
+           same arguments by keyword. This method calls it and still works, with no
+           warning.
 
         Args:
-            uri (str): Directory prefix holding the Parquet files, not a single
-                file. Three forms are accepted: ``s3://`` for Amazon S3,
-                ``gs://`` for Google Cloud Storage, and an ``https://`` URL
-                naming an Azure Blob Storage container. ``s3://`` additionally
-                requires that the index itself be hosted on AWS.
-            error_mode (str | None): How to handle a record the import cannot
-                read. ``"continue"`` skips it and imports the rest; ``"abort"``
-                ends the whole import at the first such record. Case-insensitive.
-                Defaults to ``"abort"`` when omitted, so an unreadable record
-                fails the import unless you opt into skipping.
-            integration_id (str | None): ID of a storage integration in your
-                project that grants Pinecone read access to a private bucket. Its
-                cloud provider must match the scheme of *uri*.
+            uri (str): Directory prefix holding the Parquet files, as an ``s3://``,
+                ``gs://`` or Azure ``https://`` URL.
+            error_mode (str | None): ``"continue"`` skips a record the import cannot
+                read; ``"abort"``, the default, ends the import there.
+            integration_id (str | None): ID of the storage integration that grants
+                Pinecone read access to a private bucket.
+            timeout (float | None): Per-request timeout in seconds. Overrides the
+                client-level default for this call only.
 
         Returns:
-            :class:`~pinecone.models.imports.model.StartImportResponse` with ``id``, the
-            handle the other import methods take.
+            :class:`~pinecone.models.imports.model.StartImportResponse` with the import's
+            ``id``.
 
         Raises:
-            :exc:`PineconeValueError`: If *error_mode* is blank. Raised before
-                any HTTP request is made. A mode this SDK does not list is sent as
-                given, lowercased, and the server decides.
+            :exc:`PineconeValueError`: If *error_mode* is blank.
             :exc:`PineconeTypeError`: If *error_mode* is not a string.
-            :exc:`ApiError`: If the server rejects *uri* (for example, an
-                ``s3://`` URI on an index not hosted on AWS) or the index uses
-                integrated embedding.
+            :exc:`ApiError`: If the server rejects *uri* or the index does not support
+                imports.
             :exc:`PineconeTimeoutError` or :exc:`PineconeConnectionError`: If the
-                request fails in transit. ``start_import`` does not automatically
-                retry a request that may already have reached the server: check
-                :meth:`list_imports` before calling again.
+                request fails in transit. A request that may already have reached the
+                server is not retried.
 
         Examples:
-            The call returns as soon as the import is accepted, so poll
-            :meth:`describe_import` for the outcome:
-
             .. code-block:: python
-
-                import time
 
                 response = idx.start_import(uri="s3://acme-exports/articles/")
-                import_op = idx.describe_import(response.id)
-                while import_op.status not in ("Completed", "Failed", "Cancelled"):
-                    time.sleep(10)
-                    import_op = idx.describe_import(response.id)
-                print(import_op.status, import_op.records_imported)
-
-            Skip unreadable records rather than failing the whole import:
-
-            .. code-block:: python
-
-                response = idx.start_import(
-                    uri="s3://acme-exports/articles/",
-                    error_mode="continue",
-                )
-
-        .. note::
-           *uri* must name a directory of Parquet files following Pinecone's import
-           schema. See the
-           `import guide <https://docs.pinecone.io/guides/data/understanding-imports>`_
-           for that schema and the supported storage formats.
-
-        .. seealso::
-           - :meth:`describe_import`: progress and the terminal status.
-           - :meth:`cancel_import`: stops an import that is still running.
-           - :meth:`upsert`: writes vectors directly, for data too small to need an
-             import.
         """
-        if error_mode is not None:
-            require_non_empty("error_mode", error_mode)
-            error_mode = error_mode.lower()
-
-        body: dict[str, Any] = {"uri": uri}
-        if error_mode is not None:
-            body["errorMode"] = {"onError": error_mode}
-        if integration_id is not None:
-            body["integrationId"] = integration_id
-
-        logger.info("Starting bulk import from %s", uri)
-        from pinecone._internal.http_client import NO_RETRY_AFTER_SEND
-
-        response = self._http.post(
-            "/bulk/imports", json=body, extensions={NO_RETRY_AFTER_SEND: True}
+        return self.bulk_imports.start(
+            uri=uri, error_mode=error_mode, integration_id=integration_id, timeout=timeout
         )
-        return self._imports_adapter.to_start_import_response(response.content)
 
-    def describe_import(self, id: str | int) -> ImportModel:
+    def describe_import(self, id: str | int, *, timeout: float | None = None) -> ImportModel:
         """Describe a bulk import operation by ID.
 
+        .. deprecated:: 11.2.0
+           Use :meth:`index.bulk_imports.describe()
+           <pinecone.client.bulk_imports.BulkImports.describe>`, which takes the
+           same arguments by keyword. This method calls it and still works, with no
+           warning.
+
         Args:
-            id: The ``id`` :meth:`start_import` returned, e.g. ``"1"``. An
-                ``int`` is accepted and converted to a string.
+            id (str | int): The ``id`` :meth:`start_import` returned, e.g. ``"1"``. An
+                ``int`` is converted to a string.
+            timeout (float | None): Per-request timeout in seconds. Overrides the
+                client-level default for this call only.
 
         Returns:
-            :class:`~pinecone.models.imports.model.ImportModel` with ``status``
-            (``"Pending"``, ``"InProgress"``, ``"Failed"``, ``"Completed"``, or
-            ``"Cancelled"``; the last three are terminal), ``percent_complete``,
-            ``records_imported``, ``uri``, and ``error`` when it failed.
+            :class:`~pinecone.models.imports.model.ImportModel` with the import's
+            ``status`` and progress.
 
         Raises:
             :exc:`PineconeTypeError`: If *id* is neither a ``str`` nor an ``int``.
-            :exc:`PineconeValueError`: If *id* is empty or too long. Raised
-                before any HTTP request is made.
+            :exc:`PineconeValueError`: If *id* is empty or too long.
 
         Examples:
             .. code-block:: python
 
                 import_op = idx.describe_import("1")
                 print(import_op.status, import_op.percent_complete)
-
-        .. seealso::
-           - :meth:`start_import`: starts an import and returns the ``id`` these
-             methods take.
-           - :meth:`list_imports`: every import on the index, when you do not have an
-             ``id``.
         """
-        str_id = self._validate_import_id(id)
-        logger.info("Describing import %s", str_id)
-        response = self._http.get(f"/bulk/imports/{quote(str_id, safe='')}")
-        return self._imports_adapter.to_import_model(response.content)
+        return self.bulk_imports.describe(id=id, timeout=timeout)
 
-    def cancel_import(self, id: str | int) -> None:
+    def cancel_import(self, id: str | int, *, timeout: float | None = None) -> None:
         """Cancel a bulk import operation by ID.
 
+        .. deprecated:: 11.2.0
+           Use :meth:`index.bulk_imports.cancel()
+           <pinecone.client.bulk_imports.BulkImports.cancel>`, which takes the
+           same arguments by keyword. This method calls it and still works, with no
+           warning.
+
         Args:
-            id: The ``id`` :meth:`start_import` returned, e.g. ``"1"``. An
-                ``int`` is accepted and converted to a string.
+            id (str | int): The ``id`` :meth:`start_import` returned, e.g. ``"1"``. An
+                ``int`` is converted to a string.
+            timeout (float | None): Per-request timeout in seconds. Overrides the
+                client-level default for this call only.
 
         Returns:
             None. Poll :meth:`describe_import` to see the import reach
@@ -2938,120 +2883,86 @@ class GrpcIndex:
 
         Raises:
             :exc:`PineconeTypeError`: If *id* is neither a ``str`` nor an ``int``.
-            :exc:`PineconeValueError`: If *id* is empty or too long. Raised
-                before any HTTP request is made.
+            :exc:`PineconeValueError`: If *id* is empty or too long.
 
         Examples:
             .. code-block:: python
 
                 idx.cancel_import("1")
-
-        .. seealso::
-           - :meth:`start_import`: starts an import and returns the ``id`` these
-             methods take.
-           - :meth:`list_imports`: every import on the index, when you do not have an
-             ``id``.
         """
-        str_id = self._validate_import_id(id)
-        logger.info("Cancelling import %s", str_id)
-        self._http.delete(f"/bulk/imports/{quote(str_id, safe='')}")
+        self.bulk_imports.cancel(id=id, timeout=timeout)
 
     def list_imports(
         self,
         *,
         limit: int | None = None,
         pagination_token: str | None = None,
+        timeout: float | None = None,
     ) -> Iterator[ImportModel]:
         """List every bulk import on this index, following pagination.
 
-        Yields :class:`~pinecone.models.imports.model.ImportModel` objects rather
-        than pages, and fetches the next page as you exhaust the current one, so
-        nothing is requested until you iterate. See
-        `Pagination <https://sdk.pinecone.io/python/guides/pagination.html>`__.
+        .. deprecated:: 11.2.0
+           Use :meth:`index.bulk_imports.list()
+           <pinecone.client.bulk_imports.BulkImports.list>`, which takes the
+           same arguments by keyword. This method calls it and still works, with no
+           warning.
 
         Args:
             limit (int | None): Maximum number of imports per page, e.g. ``10``.
-                Omit to let the server choose the page size.
-            pagination_token (str | None): Token to resume from, when you are
-                continuing a listing rather than starting one.
+            pagination_token (str | None): Token from an earlier listing to resume from.
+            timeout (float | None): Per-request timeout in seconds, applied to each
+                page request.
 
         Yields:
             :class:`~pinecone.models.imports.model.ImportModel` for each import
             operation.
 
         Raises:
-            :exc:`ApiError`: If a page request fails part-way through the listing;
-                the imports already yielded are still yours, the rest are not.
+            :exc:`ApiError`: If a page request fails, while you iterate.
 
         Examples:
             .. code-block:: python
 
                 for imp in idx.list_imports():
-                    print(imp.id, imp.status)
-
-        .. seealso::
-           - :meth:`list_imports_paginated`: one page at a time, with the token in
-             your hands.
-           - :meth:`describe_import`: one import, when you know its ``id``.
+                    print(imp.id, imp.status, imp.uri)
         """
-        params: dict[str, Any] = {}
-        if limit is not None:
-            params["limit"] = limit
-        if pagination_token is not None:
-            params["paginationToken"] = pagination_token
-
-        while True:
-            response = self._http.get("/bulk/imports", params=params)
-            import_list = self._imports_adapter.to_import_list(response.content)
-            yield from import_list
-            next_token = import_list.pagination.next if import_list.pagination else None
-            if next_token is None:
-                break
-            params["paginationToken"] = next_token
+        yield from self.bulk_imports.list(
+            limit=limit, pagination_token=pagination_token, timeout=timeout
+        )
 
     def list_imports_paginated(
         self,
         *,
         limit: int | None = None,
         pagination_token: str | None = None,
+        timeout: float | None = None,
     ) -> ImportList:
         """Fetch one page of bulk imports, holding the token yourself.
 
-        :meth:`list_imports` walks the pages for you; use this one when you need to
-        persist the token between calls. See
-        `Pagination <https://sdk.pinecone.io/python/guides/pagination.html>`__.
+        .. deprecated:: 11.2.0
+           Use :meth:`index.bulk_imports.list_paginated()
+           <pinecone.client.bulk_imports.BulkImports.list_paginated>`, which takes the
+           same arguments by keyword. This method calls it and still works, with no
+           warning.
 
         Args:
-            limit (int | None): Maximum number of imports in this page, e.g.
-                ``10``.
+            limit (int | None): Maximum number of imports in this page, e.g. ``10``.
             pagination_token (str | None): ``pagination.next`` from the previous
                 response. ``None`` (default) fetches the first page.
+            timeout (float | None): Per-request timeout in seconds. Overrides the
+                client-level default for this call only.
 
         Returns:
-            :class:`~pinecone.models.imports.list.ImportList` you can iterate for this
-            page's :class:`~pinecone.models.imports.model.ImportModel` objects, with
-            ``pagination.next`` holding the token for the following page or ``None``
-            on the last one.
+            :class:`~pinecone.models.imports.list.ImportList` for the page.
 
         Examples:
             .. code-block:: python
 
                 page = idx.list_imports_paginated(limit=10)
-                for imp in page:
-                    print(imp.id, imp.status)
-                next_token = page.pagination.next if page.pagination else None
-
-        .. seealso::
-           - :meth:`list_imports`: the same listing with the token handled for you.
         """
-        params: dict[str, Any] = {}
-        if limit is not None:
-            params["limit"] = limit
-        if pagination_token is not None:
-            params["paginationToken"] = pagination_token
-
-        response = self._http.get("/bulk/imports", params=params)
-        return self._imports_adapter.to_import_list(response.content)
+        return self.bulk_imports.list_paginated(
+            limit=limit, pagination_token=pagination_token, timeout=timeout
+        )
 
     def close(self) -> None:
         """Close the connection to the index and release background resources.

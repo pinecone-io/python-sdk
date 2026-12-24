@@ -152,7 +152,7 @@ _GRPC_PROXY_REMEDY = (
 
 
 def _try_parse_url(url: str) -> httpx.URL | None:
-    import httpx
+    import httpx  # sdk-lint: allow import-layer - parses proxy URLs as httpx does
 
     try:
         return httpx.URL(url)
@@ -221,7 +221,7 @@ def validate_proxy_url(proxy_url: str, *, grpc: bool = False) -> None:
         )
     if scheme is None:
         raise invalid("it has no scheme; start it with http:// or https://")
-    if scheme.group(1).lower() not in _PROXY_SCHEMES:
+    if scheme.group(1).lower() not in _PROXY_SCHEMES:  # sdk-lint: allow value-list - httpx's list
         raise invalid(
             f"scheme must be 'http', 'https', 'socks5' or 'socks5h', got {scheme.group(1)!r}"
         )
@@ -229,7 +229,9 @@ def validate_proxy_url(proxy_url: str, *, grpc: bool = False) -> None:
         raise invalid(_unparseable_reason(proxy_url[scheme.end() :]))
     if not parsed.host:
         raise invalid("it has no host")
-    if parsed.port is not None and not 1 <= parsed.port <= 65535:
+    if (
+        parsed.port is not None and not 1 <= parsed.port <= 65535
+    ):  # sdk-lint: allow value-list - TCP's port range
         raise invalid("the port must be a number from 1 to 65535")
     if b"@" in parsed.raw_path or "@" in parsed.fragment:
         raise invalid(f"it has an '@' after the host; {_PERCENT_ENCODE_HINT}")
@@ -331,7 +333,7 @@ class RetryConfig:
                 raise PineconeTypeError(
                     f"retryable_status_codes must hold int HTTP status codes, got {code!r}"
                 )
-            if not 100 <= code <= 599:
+            if not 100 <= code <= 599:  # sdk-lint: allow value-list - HTTP's status codes
                 raise PineconeValueError(
                     f"retryable_status_codes must hold HTTP status codes from 100 to 599, "
                     f"got {code}"

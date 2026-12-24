@@ -8,9 +8,6 @@ import time
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-import httpx
-
-from pinecone import __version__
 from pinecone._internal.adapters._decode import decode_response
 from pinecone._internal.config import PineconeConfig, normalize_host, validate_proxy_url
 from pinecone._internal.constants import (
@@ -20,15 +17,8 @@ from pinecone._internal.constants import (
     API_VERSION_HEADER,
     DEFAULT_BASE_URL,
 )
-from pinecone._internal.http_client import (
-    HTTPClient,
-    _build_socket_options,
-    _raise_for_status,
-    _raise_transport_error,
-    _RetryTransport,
-)
-from pinecone._internal.json_codec import dumps
-from pinecone._internal.user_agent import build_user_agent
+from pinecone._internal.http_client import HTTPClient, request_oauth_token
+from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.validation import RequestTimeout
 from pinecone.errors.exceptions import (
     ApiError,
@@ -40,6 +30,8 @@ from pinecone.models.admin.token import TokenResponse
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    import httpx
 
     from pinecone.admin.api_keys import ApiKeys
     from pinecone.admin.invites import Invites
@@ -169,6 +161,7 @@ class _TokenRefreshingHTTPClient(HTTPClient):
         return self._with_refresh(lambda: bound(path, timeout=timeout, **kwargs))
 
 
+@keyword_only_methods
 class Admin:
     """Manage Pinecone organizations, projects, and the credentials that reach them.
 
@@ -414,52 +407,19 @@ class Admin:
                 status, as on every other call (``UnauthorizedError`` for
                 rejected credentials).
         """
-        body = dumps(
+        response = request_oauth_token(
+            oauth_url or _OAUTH_URL,
             {
                 "client_id": client_id,
                 "client_secret": client_secret,
                 "grant_type": "client_credentials",
                 "audience": _OAUTH_AUDIENCE,
-            }
+            },
+            api_version=ADMIN_API_VERSION,
+            proxy_url=proxy_url,
+            ssl_verify=ssl_verify,
+            source_tag=source_tag,
         )
-
-        transport = _RetryTransport(
-            transport=httpx.HTTPTransport(
-                verify=ssl_verify,
-                http2=False,
-                proxy=proxy_url or None,
-                socket_options=_build_socket_options(),
-            ),
-        )
-        with httpx.Client(transport=transport) as client:
-            try:
-                response = client.post(
-                    oauth_url or _OAUTH_URL,
-                    content=body,
-                    headers={
-                        "Content-Type": "application/json",
-                        "User-Agent": build_user_agent(__version__, source_tag),
-                        API_VERSION_HEADER: ADMIN_API_VERSION,
-                    },
-                )
-            except httpx.TransportError as exc:
-                _raise_transport_error(exc)
-
-        if not response.is_success:
-            err_body: Any = None
-            try:
-                err_body = response.json()
-            except Exception:
-                err_body = None
-
-            oauth_message: str | None = None
-            if isinstance(err_body, dict):
-                for key in ("error_description", "error"):
-                    value = err_body.get(key)
-                    if isinstance(value, str) and value:
-                        oauth_message = value
-                        break
-            _raise_for_status(response, message=oauth_message)
 
         try:
             token = decode_response(response.content, TokenResponse)

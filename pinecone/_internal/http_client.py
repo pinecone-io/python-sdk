@@ -124,13 +124,11 @@ def _default_pool_size() -> int:
 def _encode_error(
     body: Any, exc: TypeError, path_prefix: str = ""
 ) -> PineconeTypeError | PineconeValueError:
-    """Build the Pinecone-typed replacement for an encoder ``TypeError``.
+    """Build the replacement for an encoder ``JSONEncodeError``, naming the value at fault.
 
-    ``PineconeTypeError`` subclasses both ``PineconeError`` and the built-in
-    ``TypeError``, so this swap is strictly additive: callers who were catching
-    the bare ``TypeError`` still catch it, and ``except PineconeError`` now
-    works too. A body nested past the encoder's depth limit is the exception: its
-    depth is at fault, not the type of a value, so it is a ``PineconeValueError``.
+    The replacement is a ``PineconeTypeError``, the base class of ``JSONEncodeError``.
+    A body nested past the encoder's depth limit is the exception: its depth is at
+    fault, not the type of a value, so it is a ``PineconeValueError``.
     """
     if str(exc) == RECURSION_LIMIT:
         return PineconeValueError(
@@ -181,11 +179,10 @@ def _locate_non_finite(body: Any, path_prefix: str = "") -> tuple[str, float] | 
 def _encode_json(body: Any, path_prefix: str = "") -> bytes:
     """Serialize *body* to compact JSON bytes with :func:`pinecone._internal.json_codec.dumps`.
 
-    The encoder reports an unencodable body as a bare ``TypeError`` that names
-    neither the offending field nor the limit it broke — "Integer exceeds
-    64-bit range" and nothing else. Locate the value and re-raise it as a
-    Pinecone error carrying the path, so the caller learns which document key
-    or metadata field to fix (issue #187).
+    The encoder reports an unencodable body as a ``JSONEncodeError`` that does
+    not name the offending field — "Integer exceeds 64-bit range" and nothing
+    else. Locate the value and re-raise the error with its path, so the caller
+    learns which document key or metadata field to fix (issue #187).
 
     The encoder also writes NaN and ±inf as ``null`` without complaint, which the
     server takes as "no value" and drops the field (issue #855). JSON has no
@@ -1077,7 +1074,7 @@ def _raise_for_status(response: httpx.Response, *, message: str | None = None) -
             request_id=request_id,
             details=details,
         )
-    if 500 <= status <= 599:
+    if 500 <= status <= 599:  # sdk-lint: allow value-list - HTTP's 5xx range
         raise ServiceError(
             message=message,
             status_code=status,
@@ -1664,3 +1661,58 @@ class AsyncHTTPClient:
         client, self._client = self._client, None
         if client is not None and self._loop in (None, asyncio.get_running_loop()):
             await client.aclose()
+
+
+def request_oauth_token(
+    url: str,
+    body: dict[str, str],
+    *,
+    api_version: str,
+    proxy_url: str | None,
+    ssl_verify: bool,
+    source_tag: str | None,
+) -> httpx.Response:
+    """Send one OAuth token request and return its successful response.
+
+    The request carries no API key, and its connection closes when it returns. It
+    retries like every other request. An encoding error does not quote *body*, because
+    it holds the client secret.
+
+    Raises:
+        ApiError: If the token endpoint refuses the request, with the reason it gave.
+    """
+    transport = _RetryTransport(
+        transport=httpx.HTTPTransport(
+            verify=ssl_verify,
+            http2=False,
+            proxy=proxy_url or None,
+            socket_options=_build_socket_options(),
+        ),
+    )
+    with httpx.Client(transport=transport) as client:
+        try:
+            response = client.post(
+                url,
+                content=dumps(body),
+                headers={
+                    "Content-Type": "application/json",
+                    "User-Agent": build_user_agent(__version__, source_tag),
+                    API_VERSION_HEADER: api_version,
+                },
+            )
+        except httpx.TransportError as exc:
+            _raise_transport_error(exc)
+    if not response.is_success:
+        _raise_for_status(response, message=_oauth_error_message(response))
+    return response
+
+
+def _oauth_error_message(response: httpx.Response) -> str | None:
+    try:
+        body = response.json()
+    except Exception:
+        return None
+    if not isinstance(body, dict):
+        return None
+    reasons = (body.get("error_description"), body.get("error"))
+    return next((reason for reason in reasons if isinstance(reason, str) and reason), None)

@@ -17,7 +17,7 @@ create_backup - older name for pc.backups.create
 create_collection - older name for pc.collections.create
 create_index - older name for pc.indexes.create
 create_index_for_model - older name for pc.indexes.create_for_model
-create_index_from_backup - restore from a backup, not yet on a resource
+create_index_from_backup - older name for pc.backups.restore
 delete_backup - older name for pc.backups.delete
 delete_collection - older name for pc.collections.delete
 delete_index - older name for pc.indexes.delete

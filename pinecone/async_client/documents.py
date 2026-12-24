@@ -20,6 +20,7 @@ from pinecone._internal.documents_helpers import (
 )
 from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.validation import require_in_range, validate_request_timeout
+from pinecone.errors.exceptions import PineconeValueError
 from pinecone.models.batch import BatchResult
 from pinecone.models.documents.document import DocumentRecord, UpdateDocumentRecord
 from pinecone.models.documents.fusion import RrfFusion
@@ -40,7 +41,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-@keyword_only_methods
+@keyword_only_methods(raises=PineconeValueError)
 class AsyncDocuments:
     """Document data-plane operations for a schema-based index.
 
@@ -372,8 +373,12 @@ class AsyncDocuments:
         effective_max_concurrency = (
             DEFAULT_MAX_CONCURRENCY if max_concurrency is None else max_concurrency
         )
-        require_in_range("batch_size", batch_size, 1, 1000)
-        require_in_range("max_concurrency", effective_max_concurrency, 1, 64)
+        require_in_range(
+            "batch_size", batch_size, 1, 1000
+        )  # sdk-lint: allow value-list - an SDK option
+        require_in_range(
+            "max_concurrency", effective_max_concurrency, 1, 64
+        )  # sdk-lint: allow value-list - an SDK option
         segment = _encode_document_namespace(namespace)
         normalized = _validate_documents(documents, max_documents=None)
 

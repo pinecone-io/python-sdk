@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pinecone.errors.exceptions import PineconeValueError
+from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError, ValidationError
 
 
 def remap_legacy_kwargs(
@@ -87,3 +87,41 @@ def reject_unknown_kwargs(
             f"{method_name}() received unexpected keyword argument(s): "
             f"{unknown_list}. Expected one of: {allowed_list}."
         )
+
+
+def namespace_name(name: str | None, kwargs: dict[str, str], *, method_name: str) -> str:
+    """The namespace a flat namespace method was asked for, as ``name=`` or ``namespace=``.
+
+    Args:
+        name: The value passed as ``name=``.
+        kwargs: The ``**kwargs`` of the calling method.
+        method_name: Name of the calling method, used in error messages.
+
+    Returns:
+        The name, or ``""`` when neither keyword was passed.
+
+    Raises:
+        PineconeTypeError: If ``kwargs`` holds anything but ``namespace``.
+        ValidationError: If both keywords were passed.
+    """
+    legacy = kwargs.get("namespace")
+    _reject_all_but("namespace", kwargs, method_name)
+    if name is not None and legacy is not None:
+        raise ValidationError("Provide either name= or namespace=, not both")
+    return name if name is not None else (legacy or "")
+
+
+def legacy_pool_threads(kwargs: dict[str, Any], *, method_name: str) -> Any:
+    """The 9.x ``pool_threads`` keyword, or ``None`` when it was not passed.
+
+    Raises:
+        PineconeTypeError: If ``kwargs`` holds anything but ``pool_threads``.
+    """
+    _reject_all_but("pool_threads", kwargs, method_name)
+    return kwargs.get("pool_threads")
+
+
+def _reject_all_but(accepted: str, kwargs: dict[str, Any], method_name: str) -> None:
+    unexpected = sorted(kwargs.keys() - {accepted})
+    if unexpected:
+        raise PineconeTypeError(f"{method_name}() got unexpected keyword arguments: {unexpected!r}")

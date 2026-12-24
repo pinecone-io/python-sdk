@@ -7,7 +7,7 @@ types, and they are not interchangeable:
 | | Snapshot mechanism | Taken with | Restored with |
 |---|---|---|---|
 | Pod-based index | Collection | `pc.collections.create()` | a new index created from it, with a 9.x release of this SDK (`pinecone<10`) only; see [below](#create-an-index-from-a-collection) |
-| Managed (serverless) or BYOC index | Backup | `pc.backups.create()` | `pc.create_index_from_backup()` |
+| Managed (serverless) or BYOC index | Backup | `pc.backups.create()` | `pc.backups.restore()` |
 
 For backups, see [backups and restore](indexes/backups-and-restore.md).
 
@@ -97,5 +97,5 @@ sends an API version that creates an index from a collection (see
 [API versions by SDK release](../reference/api-versions.md)), and pass
 `spec=PodSpec(..., source_collection=...)`. Or call the REST API with an API version header
 before `2026-07`. Backups of serverless and BYOC indexes restore with
-{meth}`~pinecone.Pinecone.create_index_from_backup`; see
+{meth}`pc.backups.restore() <pinecone.client.backups.Backups.restore>`; see
 [backups and restore](indexes/backups-and-restore.md).

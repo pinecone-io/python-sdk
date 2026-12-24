@@ -7,7 +7,7 @@ on the target Struct, plus any pre-processing documented in its docstring.
 
 from __future__ import annotations
 
-import httpx
+from typing import TYPE_CHECKING
 
 from pinecone._internal.adapters._decode import decode_response, decode_response_lax
 from pinecone.models.namespaces.models import (
@@ -27,6 +27,9 @@ from pinecone.models.vectors.responses import (
     UpsertResponse,
 )
 from pinecone.models.vectors.search import SearchRecordsResponse
+
+if TYPE_CHECKING:
+    import httpx
 
 
 def extract_response_info(response: httpx.Response) -> ResponseInfo:

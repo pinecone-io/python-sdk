@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ssl
+import traceback
 from typing import Any
 from unittest.mock import patch
 
@@ -19,6 +20,7 @@ from pinecone.errors.exceptions import (
     ForbiddenError,
     PineconeConnectionError,
     PineconeTimeoutError,
+    PineconeTypeError,
     ServiceError,
     UnauthorizedError,
     ValidationError,
@@ -226,6 +228,23 @@ class TestAdminTokenFetch:
         assert exc_info.value.status_code == 400
 
 
+class TestAdminCredentialsNotLeaked:
+    """Test that a credential that cannot be encoded stays out of the error."""
+
+    @respx.mock
+    @pytest.mark.parametrize("field", ["client_id", "client_secret"])
+    def test_admin_encoding_error_does_not_quote_the_credential(self, field: str) -> None:
+        text = "supersecretvalue"
+        credentials: dict[str, Any] = {"client_id": "id", "client_secret": "secret"}
+        credentials[field] = f"{text}\udce9"
+
+        with pytest.raises(PineconeTypeError) as exc_info:
+            Admin(**credentials)
+
+        assert text not in str(exc_info.value)
+        assert text not in "".join(traceback.format_exception(exc_info.value))
+
+
 class TestAdminHeaders:
     """Test that the Admin client configures correct headers."""
 
@@ -381,7 +400,7 @@ class TestAdminProxyAndSsl:
             created.append(transport)
             return transport
 
-        with patch("pinecone.admin.admin.httpx.HTTPTransport", spy):
+        with patch("pinecone._internal.http_client.httpx.HTTPTransport", spy):
             admin = Admin(client_id="test-id", client_secret="test-secret", **kwargs)
         admin.close()
         assert created, "the OAuth token exchange built no transport"
@@ -419,7 +438,7 @@ class TestAdminProxyAndSsl:
             created.append(transport)
             return transport
 
-        with patch("pinecone.admin.admin.httpx.HTTPTransport", spy):
+        with patch("pinecone._internal.http_client.httpx.HTTPTransport", spy):
             admin = Admin(client_id="test-id", client_secret="test-secret", **kwargs)
         admin.close()
         assert created, "the OAuth token exchange built no transport"
@@ -445,7 +464,7 @@ class TestAdminProxyAndSsl:
             captured.append(client_kwargs)
             return real_client(**client_kwargs)
 
-        with patch("pinecone.admin.admin.httpx.Client", spy):
+        with patch("pinecone._internal.http_client.httpx.Client", spy):
             admin = Admin(
                 client_id="test-id",
                 client_secret="test-secret",

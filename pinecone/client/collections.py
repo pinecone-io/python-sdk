@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from pinecone._internal.adapters.collections_adapter import CollectionsAdapter
+from pinecone._internal.keyword_only import keyword_only_methods
 from pinecone._internal.validation import require_non_empty, require_valid_resource_name
 from pinecone.models.collections.list import CollectionList
 from pinecone.models.collections.model import CollectionModel
@@ -19,6 +20,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+@keyword_only_methods
 class Collections:
     """Control-plane operations for Pinecone collections.
 
@@ -30,7 +32,7 @@ class Collections:
     :class:`~pinecone.client.backups.Backups` is the one for serverless and BYOC
     indexes. The difference that decides which you want is restore: a backup can be
     restored into a new index with
-    :meth:`~pinecone.Pinecone.create_index_from_backup`. This SDK cannot restore a
+    :meth:`~pinecone.client.backups.Backups.restore`. This SDK cannot restore a
     collection: only a 9.x release (``pinecone<10``) creates an index from one.
 
     Examples:
@@ -110,7 +112,7 @@ class Collections:
            deprecated ``spec=`` argument. If you need a snapshot you can
            restore, back up a serverless index with
            :meth:`Backups.create() <pinecone.client.backups.Backups.create>` and restore it with
-           :meth:`~pinecone.Pinecone.create_index_from_backup`.
+           :meth:`~pinecone.client.backups.Backups.restore`.
 
         .. seealso::
            :meth:`Backups.create() <pinecone.client.backups.Backups.create>`, the serverless

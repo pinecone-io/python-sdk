@@ -56,6 +56,7 @@ class ImportSite:
     target: str
     kind: ImportKind
     lineno: int
+    last_lineno: int = 0
 
 
 def resolve_from(module: str, is_package: bool, node: ast.ImportFrom) -> str:
@@ -87,7 +88,9 @@ def iter_import_sites(
 
     def visit(stmt: ast.stmt, kind: ImportKind) -> None:
         if isinstance(stmt, ast.Import):
-            sites.extend(ImportSite(a.name, kind, stmt.lineno) for a in stmt.names)
+            sites.extend(
+                ImportSite(a.name, kind, stmt.lineno, stmt.end_lineno or 0) for a in stmt.names
+            )
             return
         if isinstance(stmt, ast.ImportFrom):
             base = resolve_from(module, is_package, stmt)
@@ -97,11 +100,11 @@ def iter_import_sites(
                     names_base = True
                     continue
                 full = f"{base}.{alias.name}" if base else alias.name
-                sites.append(ImportSite(full, kind, stmt.lineno))
+                sites.append(ImportSite(full, kind, stmt.lineno, stmt.end_lineno or 0))
                 if full not in known_modules:
                     names_base = True
             if names_base and base:
-                sites.append(ImportSite(base, kind, stmt.lineno))
+                sites.append(ImportSite(base, kind, stmt.lineno, stmt.end_lineno or 0))
             return
         if isinstance(stmt, ast.If) and is_type_checking_guard(stmt.test):
             for child in stmt.body:

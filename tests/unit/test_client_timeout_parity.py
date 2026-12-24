@@ -1,13 +1,13 @@
-"""Unit tests verifying per-call timeout parameter parity across Index, AsyncIndex, GrpcIndex.
+"""A per-call ``timeout`` reaches the request on Index, AsyncIndex and GrpcIndex.
 
-Resolution: Option 1 — per-call `timeout` added to REST Index/AsyncIndex methods to match
-GrpcIndex. All three clients now accept `timeout: float | None = None` on every data-plane
-method, enabling callers to override the constructor-level default on a per-request basis.
+``tests/unit/architecture/test_data_plane_timeout.py`` checks that every method accepts one.
 """
 
 from __future__ import annotations
 
 import inspect
+from collections.abc import AsyncIterator, Iterator
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import httpx
@@ -34,35 +34,6 @@ def _request_timeout(route: respx.Route) -> float | None:
         return None
     return ext.get("read")
 
-
-_DATA_PLANE_METHODS = [
-    "upsert",
-    "query",
-    "fetch",
-    "delete",
-    "update",
-    "describe_index_stats",
-    "upsert_records",
-    "search",
-    "search_records",
-    "list",
-]
-
-# Methods present on Index/AsyncIndex but not GrpcIndex — checked separately below
-_HTTP_ONLY_DATA_PLANE_METHODS = [
-    "query_namespaces",
-    "fetch_by_metadata",
-    "delete_namespace",
-]
-
-# Namespace methods present on all three clients
-_NAMESPACE_METHODS = [
-    "create_namespace",
-    "describe_namespace",
-    "delete_namespace",
-    "list_namespaces",
-    "list_namespaces_paginated",
-]
 
 _QUERY_RESPONSE = {
     "matches": [{"id": "v1", "score": 0.9}],
@@ -435,52 +406,6 @@ class TestGrpcIndexQueryAcceptsPerCallTimeout:
 
 
 # ---------------------------------------------------------------------------
-# Parity check — all data-plane methods on all three clients have `timeout`
-# ---------------------------------------------------------------------------
-
-
-class TestAllDataPlaneMethodsAcceptTimeoutParity:
-    """Every data-plane method on Index, AsyncIndex, and GrpcIndex accepts a timeout param."""
-
-    def _check_methods(self, cls: type, methods: list[str]) -> None:
-        for name in methods:
-            method = getattr(cls, name, None)
-            assert method is not None, f"{cls.__name__} is missing method {name!r}"
-            sig = inspect.signature(method)
-            assert "timeout" in sig.parameters, (
-                f"{cls.__name__}.{name}() is missing a `timeout` parameter"
-            )
-            param = sig.parameters["timeout"]
-            assert param.default is None, (
-                f"{cls.__name__}.{name}(timeout) default should be None, got {param.default!r}"
-            )
-
-    def test_index_methods_have_timeout(self) -> None:
-        self._check_methods(Index, _DATA_PLANE_METHODS)
-
-    def test_async_index_methods_have_timeout(self) -> None:
-        self._check_methods(AsyncIndex, _DATA_PLANE_METHODS)
-
-    def test_grpc_index_methods_have_timeout(self) -> None:
-        self._check_methods(GrpcIndex, _DATA_PLANE_METHODS)
-
-    def test_index_http_only_methods_have_timeout(self) -> None:
-        self._check_methods(Index, _HTTP_ONLY_DATA_PLANE_METHODS)
-
-    def test_async_index_http_only_methods_have_timeout(self) -> None:
-        self._check_methods(AsyncIndex, _HTTP_ONLY_DATA_PLANE_METHODS)
-
-    def test_namespace_methods_have_timeout_on_all_clients(self) -> None:
-        for cls in (Index, AsyncIndex, GrpcIndex):
-            self._check_methods(cls, _NAMESPACE_METHODS)
-            for name in _NAMESPACE_METHODS:
-                param = inspect.signature(getattr(cls, name)).parameters["timeout"]
-                assert param.kind is inspect.Parameter.KEYWORD_ONLY, (
-                    f"{cls.__name__}.{name}(timeout) should be keyword-only"
-                )
-
-
-# ---------------------------------------------------------------------------
 # Namespace methods — per-call timeout forwarded, sync and async
 # ---------------------------------------------------------------------------
 
@@ -577,3 +502,82 @@ class TestNamespaceMethodsAcceptPerCallTimeout:
         pages = [p async for p in _make_async_index().list_namespaces(timeout=7.0)]
         assert len(pages) == 2
         assert [c.request.extensions["timeout"]["read"] for c in route.calls] == [7.0, 7.0]
+
+
+_IMPORT = {
+    "id": "101",
+    "uri": "s3://acme-exports/articles/",
+    "status": "Completed",
+    "createdAt": "2026-01-01T00:00:00Z",
+}
+_IMPORT_LIST = {"data": [_IMPORT]}
+
+_IMPORT_CALLS = [
+    ("start_import", {"uri": "s3://acme-exports/articles/"}, "POST", "", {"id": "101"}),
+    ("describe_import", {"id": "101"}, "GET", "/101", _IMPORT),
+    ("cancel_import", {"id": "101"}, "DELETE", "/101", {}),
+    ("list_imports", {}, "GET", "", _IMPORT_LIST),
+    ("list_imports_paginated", {}, "GET", "", _IMPORT_LIST),
+]
+
+
+@pytest.mark.parametrize(
+    ("client", "default"),
+    [("Index", _DEFAULT_TIMEOUT), ("AsyncIndex", _DEFAULT_TIMEOUT), ("GrpcIndex", 20.0)],
+)
+@pytest.mark.parametrize(
+    ("method", "kwargs", "http_method", "path", "body"),
+    _IMPORT_CALLS,
+    ids=[call[0] for call in _IMPORT_CALLS],
+)
+@pytest.mark.parametrize("timeout", [4.0, None])
+@respx.mock
+@pytest.mark.asyncio
+async def test_import_timeout_reaches_the_request(
+    client: str,
+    default: float,
+    method: str,
+    kwargs: dict[str, object],
+    http_method: str,
+    path: str,
+    body: dict[str, object],
+    timeout: float | None,
+) -> None:
+    route = respx.route(method=http_method, url=f"{INDEX_HOST_HTTPS}/bulk/imports{path}").mock(
+        return_value=httpx.Response(200, json=body)
+    )
+    make: dict[str, Any] = {
+        "Index": _make_index,
+        "AsyncIndex": _make_async_index,
+        "GrpcIndex": _make_grpc_index,
+    }
+    result = getattr(make[client](), method)(**kwargs, timeout=timeout)
+    if inspect.isawaitable(result):
+        await result
+    elif isinstance(result, AsyncIterator):
+        _ = [item async for item in result]
+    elif isinstance(result, Iterator):
+        list(result)
+    assert route.call_count == 1
+    assert _request_timeout(route) == (timeout or default)
+
+
+@respx.mock
+def test_list_imports_applies_timeout_to_every_page() -> None:
+    first = {**_IMPORT_LIST, "pagination": {"next": "tok-2"}}
+    route = respx.get(f"{INDEX_HOST_HTTPS}/bulk/imports").mock(
+        side_effect=[httpx.Response(200, json=first), httpx.Response(200, json=_IMPORT_LIST)]
+    )
+    assert len(list(_make_index().list_imports(timeout=7.0))) == 2
+    assert [c.request.extensions["timeout"]["read"] for c in route.calls] == [7.0, 7.0]
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_async_list_imports_applies_timeout_to_every_page() -> None:
+    first = {**_IMPORT_LIST, "pagination": {"next": "tok-2"}}
+    route = respx.get(f"{INDEX_HOST_HTTPS}/bulk/imports").mock(
+        side_effect=[httpx.Response(200, json=first), httpx.Response(200, json=_IMPORT_LIST)]
+    )
+    assert len([imp async for imp in _make_async_index().list_imports(timeout=7.0)]) == 2
+    assert [c.request.extensions["timeout"]["read"] for c in route.calls] == [7.0, 7.0]

@@ -14,6 +14,7 @@ import msgspec
 from msgspec import Struct
 
 from pinecone.models._display import render_table
+from pinecone.models._mixin import StructDictMixin
 from pinecone.models.documents.document import Document
 from pinecone.models.response_info import ResponseInfo
 from pinecone.models.vectors.responses import Pagination
@@ -101,7 +102,7 @@ class DocumentUpdateUsage(Struct, kw_only=True, gc=False):
     embed_total_tokens: int
 
 
-class UpsertDocumentsResponse(Struct, kw_only=True):
+class UpsertDocumentsResponse(StructDictMixin, Struct, kw_only=True):
     """What a document upsert wrote.
 
     Attributes:
@@ -117,7 +118,7 @@ class UpsertDocumentsResponse(Struct, kw_only=True):
     response_info: ResponseInfo | None = None
 
 
-class DeleteDocumentsResponse(Struct, kw_only=True):
+class DeleteDocumentsResponse(StructDictMixin, Struct, kw_only=True):
     """Confirmation that a document delete was accepted, and what it matched.
 
     Attributes:
@@ -136,7 +137,7 @@ class DeleteDocumentsResponse(Struct, kw_only=True):
     response_info: ResponseInfo | None = None
 
 
-class UpdateDocumentsResponse(Struct, kw_only=True):
+class UpdateDocumentsResponse(StructDictMixin, Struct, kw_only=True):
     """Confirmation that a document update was accepted, and what it matched.
 
     Attributes:
@@ -157,7 +158,7 @@ class UpdateDocumentsResponse(Struct, kw_only=True):
     response_info: ResponseInfo | None = None
 
 
-class ListedDocumentRecord(Struct, kw_only=True, gc=False):
+class ListedDocumentRecord(StructDictMixin, Struct, kw_only=True, gc=False):
     """One document ID from a list, and nothing else.
 
     This is what iterating ``idx.documents.list(...)`` yields. A list walks the IDs in a

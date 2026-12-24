@@ -30,7 +30,7 @@ def _validate_batch_params(
     """Raise ``PineconeValueError`` for invalid batch_size, concurrency or total_timeout."""
     if batch_size < 1:
         raise PineconeValueError(f"batch_size must be >= 1, got {batch_size}")
-    if concurrency < 1 or concurrency > _MAX_WORKERS:
+    if concurrency < 1 or concurrency > _MAX_WORKERS:  # sdk-lint: allow value-list - an SDK option
         raise PineconeValueError(
             f"concurrency must be between 1 and {_MAX_WORKERS}, got {concurrency}"
         )

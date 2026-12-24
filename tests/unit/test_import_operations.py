@@ -11,6 +11,7 @@ import respx
 from typing_extensions import assert_type
 
 from pinecone import Index
+from pinecone._internal.imports_helpers import import_path
 from pinecone.errors.exceptions import (
     ApiError,
     PineconeConnectionError,
@@ -236,7 +237,7 @@ class TestCancelImport:
 
 
 # ---------------------------------------------------------------------------
-# Shared validation: _validate_import_id
+# Shared validation: import_path
 # ---------------------------------------------------------------------------
 
 
@@ -251,17 +252,14 @@ class TestValidateImportId:
 
     def test_id_at_max_length_ok(self) -> None:
         """IDs exactly 1000 characters are accepted (validation only, no HTTP)."""
-        idx = _make_index()
-        # This will fail at HTTP level since we're not mocking, but validation passes
         long_id = "x" * 1000
-        result = idx._validate_import_id(long_id)
-        assert result == long_id
+        result = import_path(long_id)
+        assert result == f"/bulk/imports/{long_id}"
 
     def test_int_zero_converts_to_string(self) -> None:
         """Integer 0 converts to '0' which is valid (length 1)."""
-        idx = _make_index()
-        result = idx._validate_import_id(0)
-        assert result == "0"
+        result = import_path(0)
+        assert result == "/bulk/imports/0"
 
 
 # ---------------------------------------------------------------------------

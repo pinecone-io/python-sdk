@@ -149,7 +149,7 @@ def reject_legacy_spec_fields(spec: Any) -> None:
         lines.append(
             "  source_collection=: the 2026-07 API rejects index creation from a collection "
             "or backup with 400 'Creating an index from collection or backup is not yet "
-            "supported'; use pc.create_index_from_backup(backup_id=..., name=...) to restore "
+            "supported'; use pc.backups.restore(backup_id=..., name=...) to restore "
             "a backup."
         )
     lines.append(
@@ -186,7 +186,7 @@ def reject_legacy_create_kwargs(legacy: dict[str, Any], name: Any = None) -> Non
             f"Indexes.create() does not accept {', '.join(sources)}: the 2026-07 API "
             "rejects index creation from a collection or backup with 400 'Creating an "
             "index from collection or backup is not yet supported'. To restore a backup, "
-            "use pc.create_index_from_backup(backup_id=..., name=...). "
+            "use pc.backups.restore(backup_id=..., name=...). "
             f"(See {MIGRATION_GUIDE}.)"
         )
 
@@ -210,7 +210,7 @@ def reject_legacy_create_kwargs(legacy: dict[str, Any], name: Any = None) -> Non
         lines.append(
             f"  {', '.join(sources)}: rejected with 400 'Creating an index from "
             "collection or backup is not yet supported'; use "
-            "pc.create_index_from_backup(...) to restore a backup."
+            "pc.backups.restore(...) to restore a backup."
         )
     lines.append(f"See the migration guide: {MIGRATION_GUIDE}")
     raise PineconeTypeError("\n".join(lines))

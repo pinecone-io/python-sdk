@@ -15,7 +15,7 @@ Report what you ran and what passed. If you skipped a step, say so and give the 
 - Always give pytest a path (`tests/unit`). A bare `pytest` also collects `tests/integration` and `tests/smoke`, which use a real API key and are out of scope. `tests/perf` is mocked and runs offline (`uv run --no-sync pytest tests/perf -q`). It is optional, for changes to gRPC dispatch.
 - A dead proxy (`HTTPS_PROXY=http://127.0.0.1:9`) catches only stray plain `httpx` or `requests` calls. The SDK builds its own transport with an explicit proxy setting, and the Rust gRPC channel ignores the variable. The mocks in the tests are the real protection.
 - Network use: `uv sync`, a cold-cache `uv lock --check`, `uv build`, and cargo with a cold `~/.cargo` read package registries. The docs build fetches public intersphinx inventories. `tests/unit/tooling/test_package_metadata.py` runs `uv tool run maturin`, which needs PyPI unless `UV_OFFLINE=1` is set and uv's cache is warm.
-- Don't make a guard test pass by editing the test. If anything in `tests/unit/architecture/` fails, change the design of your code. Don't edit a file in that directory, including its exemption lists and `.txt` files, unless the task explicitly asks for a change to a design rule. Deleting an exemption that no longer applies needs no request. The `.txt` allowlists also need human code-owner approval, and agents must not add names on their own. The same goes for `tests/unit/conformance/divergences_2026-10.json`. If you see no way to satisfy a rule, stop and ask.
+- Don't make a guard test pass by editing the test. If anything in `tests/unit/architecture/` fails, change the design of your code. Don't edit a file in that directory, including its exemption lists and `.txt` files, unless the task explicitly asks for a change to a design rule. Deleting an exemption that no longer applies is right. If it is listed in a file under `tests/unit/architecture/`, the pull request then needs a maintainer to add the `architecture-change` label. The `.txt` allowlists also need human code-owner approval, and agents must not add names on their own. The same goes for `tests/unit/conformance/divergences_2026-10.json`. If you see no way to satisfy a rule, stop and ask.
 
 ## Setup (once per checkout, and after any dependency or `rust/` change)
 
@@ -85,11 +85,12 @@ bad=$(grep -E 'WARNING|ERROR|CRITICAL|Traceback|Exception' /tmp/docs.log | grep 
 if [ $rc -eq 0 ] || { [ -z "$bad" ] && grep -q '^build finished with problems' /tmp/docs.log; }; then echo "docs: ok"; else echo "docs: FAIL (rc=$rc)"; echo "$bad"; tail -3 /tmp/docs.log; fi
 uv run --no-sync python scripts/check_docs_urls.py
 uv run --no-sync python scripts/check_redirect_anchors.py
+uv run --no-sync python scripts/check_docs_rules.py --self-test && uv run --no-sync python scripts/check_docs_rules.py
 ```
 
 - Vale must be on PATH (`brew install vale`). CI pins Vale 3.30.0. Only error-level alerts fail. To exempt a passage from a rule, see "Prose lint (Vale)" in `docs/README.md`.
 - `make doctest` runs the `>>>` examples in `pinecone/` docstrings, with HTTP mocked by `docs/conf.py`. CI does not run it, so run it whenever you add or change a `>>>` example. It must report `0 failures`.
-- The HTML build treats warnings as errors, and `-E` forces a full rebuild, as CI does. Offline, it exits non-zero because of unreachable intersphinx inventories and the `await` reference that depends on them. The `if` line passes such a build only when Sphinx finished and printed no warning, error or traceback outside those two messages. It must print `docs: ok`. Anything else is a real failure, including a build that never reached Sphinx. The HTML is still written, so the two URL checks still run.
+- The HTML build treats warnings as errors, and `-E` forces a full rebuild, as CI does. Offline, it exits non-zero because of unreachable intersphinx inventories and the `await` reference that depends on them. The `if` line passes such a build only when Sphinx finished and printed no warning, error or traceback outside those two messages. It must print `docs: ok`. Anything else is a real failure, including a build that never reached Sphinx. The HTML is still written, so the checks after it still run.
 - CI's docs job installs only the `docs` extra, so a build that depends on a dev-only package passes locally and fails in CI.
 
 ## 5. Full unit suite (CI job `unit-tests`)

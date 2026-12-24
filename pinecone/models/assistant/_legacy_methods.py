@@ -66,8 +66,6 @@ class AssistantModelLegacyMethodsMixin:
                 the namespace method directly (e.g. ``await pc.assistants.chat(
                 assistant_name=model.name, ...)``).
         """
-
-        # AsyncAssistants is imported lazily to avoid a circular import at module level.
         ref: Assistants | None = getattr(self, "_assistants", None)
         if ref is None:
             raise PineconeRuntimeError(
@@ -76,9 +74,7 @@ class AssistantModelLegacyMethodsMixin:
                 "directly, or obtain the model via "
                 "pc.assistants.describe(name=...)."
             )
-        from pinecone.async_client.assistants import AsyncAssistants
-
-        if isinstance(ref, AsyncAssistants):
+        if getattr(ref, "_is_async", False) is True:
             raise PineconeTypeError(
                 "Legacy assistant methods on AssistantModel are sync-only "
                 "and cannot be used on a model retrieved from AsyncAssistants. "
