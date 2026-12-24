@@ -156,6 +156,19 @@ class TestDescribeImport:
         with pytest.raises(ValidationError, match="import id"):
             idx.describe_import("")
 
+    @respx.mock
+    def test_describe_import_id_length_limit(self, mock_channel: MagicMock) -> None:
+        import_id = "x" * 1000
+        route = respx.get(f"{_IMPORTS_URL}/{import_id}").mock(
+            return_value=httpx.Response(200, json=_import_payload(id=import_id)),
+        )
+        idx = _make_grpc_index(mock_channel)
+
+        assert idx.describe_import(import_id).id == import_id
+        with pytest.raises(ValidationError, match="between 1 and 1000 characters"):
+            idx.describe_import(import_id + "x")
+        assert route.call_count == 1
+
 
 # ---------------------------------------------------------------------------
 # cancel_import

@@ -1,4 +1,4 @@
-"""Imports resource: start, describe, cancel, and list an index's bulk imports."""
+"""BulkImports resource: start, describe, cancel, and list an index's bulk imports."""
 
 from __future__ import annotations
 
@@ -23,14 +23,14 @@ logger = logging.getLogger(__name__)
 
 
 @keyword_only_methods
-class Imports:
+class BulkImports:
     """Start, describe, cancel, and list the bulk imports of one index.
 
     A bulk import loads vectors from Parquet files in cloud storage. It runs on the
     server, so no client connection stays open. Every method here is keyword-only.
 
-    Accessed via :attr:`Index.imports <pinecone.index.Index.imports>` or
-    :attr:`GrpcIndex.imports <pinecone.grpc.GrpcIndex.imports>`, which sends these
+    Accessed via :attr:`Index.bulk_imports <pinecone.index.Index.bulk_imports>` or
+    :attr:`GrpcIndex.bulk_imports <pinecone.grpc.GrpcIndex.bulk_imports>`, which sends these
     requests over REST. Not constructed directly; the parent index builds and caches
     its own instance on first access.
 
@@ -41,15 +41,15 @@ class Imports:
 
             pc = Pinecone(api_key="your-api-key")
             idx = pc.index(name="article-search")
-            operation = idx.imports.start(uri="s3://acme-exports/articles/")
-            print(idx.imports.describe(id=operation.id).status)
+            operation = idx.bulk_imports.start(uri="s3://acme-exports/articles/")
+            print(idx.bulk_imports.describe(id=operation.id).status)
     """
 
     def __init__(self, *, http: HTTPClient) -> None:
         self._http = http
 
     def __repr__(self) -> str:
-        return "Imports()"
+        return "BulkImports()"
 
     def start(
         self,
@@ -106,7 +106,7 @@ class Imports:
 
             .. code-block:: python
 
-                operation = idx.imports.start(uri="s3://acme-exports/articles/")
+                operation = idx.bulk_imports.start(uri="s3://acme-exports/articles/")
 
             Waiting it out is on you; three of the five statuses are terminal:
 
@@ -114,10 +114,10 @@ class Imports:
 
                 import time
 
-                import_op = idx.imports.describe(id=operation.id)
+                import_op = idx.bulk_imports.describe(id=operation.id)
                 while import_op.status not in ("Completed", "Failed", "Cancelled"):
                     time.sleep(10)
-                    import_op = idx.imports.describe(id=operation.id)
+                    import_op = idx.bulk_imports.describe(id=operation.id)
                 print(import_op.status, import_op.records_imported)
 
             ``error_mode="continue"`` finishes the import around records it cannot
@@ -125,7 +125,7 @@ class Imports:
 
             .. code-block:: python
 
-                operation = idx.imports.start(
+                operation = idx.bulk_imports.start(
                     uri="s3://acme-exports/articles/",
                     error_mode="continue",
                 )
@@ -174,7 +174,7 @@ class Imports:
 
             .. code-block:: python
 
-                import_op = idx.imports.describe(id="1")
+                import_op = idx.bulk_imports.describe(id="1")
                 print(import_op.status, import_op.percent_complete)
                 if import_op.status == "Failed":
                     print(import_op.error)
@@ -209,7 +209,7 @@ class Imports:
         Examples:
             .. code-block:: python
 
-                idx.imports.cancel(id="1")
+                idx.bulk_imports.cancel(id="1")
 
         .. seealso::
            :meth:`list`: every import on the index, when you do not have an ``id``.
@@ -247,7 +247,7 @@ class Imports:
         Examples:
             .. code-block:: python
 
-                page = idx.imports.list_paginated(limit=10)
+                page = idx.bulk_imports.list_paginated(limit=10)
                 for import_op in page:
                     print(import_op.id, import_op.status)
                 next_token = page.pagination.next if page.pagination else None
@@ -296,7 +296,7 @@ class Imports:
         Examples:
             .. code-block:: python
 
-                for import_op in idx.imports.list():
+                for import_op in idx.bulk_imports.list():
                     print(import_op.id, import_op.status, import_op.uri)
 
         .. seealso::

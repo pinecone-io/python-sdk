@@ -7,10 +7,10 @@ Payloads marked "spec example" are copied verbatim from
 ``backup-schedules/ListBackupScheduleHistory.yaml``) so a spec change breaks a
 test here.
 
-Payloads marked "backend example" are shaped after what pinecone-db actually
-returns, which for schedule *history* is its shared backup handler
-(``v202604/backups.rs`` ``BackupResponse``) rather than the spec's
-``BackupScheduleHistoryItem``. See the divergence recorded on issue #224.
+Payloads marked "backend example" are shaped after what the server actually
+returns, which for schedule *history* is its shared backup response rather than
+the spec's ``BackupScheduleHistoryItem``. See the divergence recorded on issue
+#224.
 """
 
 from __future__ import annotations

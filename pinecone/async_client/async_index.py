@@ -12,8 +12,8 @@ from urllib.parse import quote
 if TYPE_CHECKING:
     import pandas as pd  # type: ignore[import-untyped]
 
+    from pinecone.async_client.bulk_imports import AsyncBulkImports
     from pinecone.async_client.documents import AsyncDocuments
-    from pinecone.async_client.imports import AsyncImports
     from pinecone.async_client.namespace_aliases import AsyncNamespaceAliases
     from pinecone.async_client.namespaces import AsyncNamespaces
 
@@ -194,7 +194,7 @@ class AsyncIndex:
         self._documents: AsyncDocuments | None = None
         self._namespace_aliases: AsyncNamespaceAliases | None = None
         self._namespaces: AsyncNamespaces | None = None
-        self._imports: AsyncImports | None = None
+        self._bulk_imports: AsyncBulkImports | None = None
 
         logger.info("AsyncIndex client created for host %s", self._host)
 
@@ -292,30 +292,30 @@ class AsyncIndex:
         return self._namespaces
 
     @property
-    def imports(self) -> AsyncImports:
+    def bulk_imports(self) -> AsyncBulkImports:
         """Start, describe, cancel, and list this index's bulk imports.
 
         The same instance is returned on every access.
 
         Returns:
-            :class:`~pinecone.async_client.imports.AsyncImports` resource instance.
+            :class:`~pinecone.async_client.bulk_imports.AsyncBulkImports` resource instance.
 
         Examples:
             .. code-block:: python
 
-                operation = await idx.imports.start(uri="s3://acme-exports/articles/")
-                async for import_op in idx.imports.list():
+                operation = await idx.bulk_imports.start(uri="s3://acme-exports/articles/")
+                async for import_op in idx.bulk_imports.list():
                     print(import_op.id, import_op.status)
 
         .. seealso::
-           :class:`~pinecone.async_client.imports.AsyncImports`:
+           :class:`~pinecone.async_client.bulk_imports.AsyncBulkImports`:
            every import operation, with an example each.
         """
-        if self._imports is None:
-            from pinecone.async_client.imports import AsyncImports as _AsyncImports
+        if self._bulk_imports is None:
+            from pinecone.async_client.bulk_imports import AsyncBulkImports as _AsyncBulkImports
 
-            self._imports = _AsyncImports(http=self._http)
-        return self._imports
+            self._bulk_imports = _AsyncBulkImports(http=self._http)
+        return self._bulk_imports
 
     async def upsert_records(
         self,
@@ -524,8 +524,8 @@ class AsyncIndex:
              integrated index.
            - :meth:`upsert_from_dataframe`: the same write from a pandas DataFrame,
              batched for you.
-           - :meth:`index.imports.start()
-             <pinecone.async_client.imports.AsyncImports.start>`:
+           - :meth:`index.bulk_imports.start()
+             <pinecone.async_client.bulk_imports.AsyncBulkImports.start>`:
              millions of vectors from cloud storage, server-side
              and asynchronous.
         """
@@ -722,8 +722,8 @@ class AsyncIndex:
         .. seealso::
            - :meth:`upsert`: the same batched write from a list of vectors, with no
              ``pandas`` dependency.
-           - :meth:`index.imports.start()
-             <pinecone.async_client.imports.AsyncImports.start>`:
+           - :meth:`index.bulk_imports.start()
+             <pinecone.async_client.bulk_imports.AsyncBulkImports.start>`:
              millions of vectors from cloud storage, server-side
              and asynchronous.
         """
@@ -1999,8 +1999,8 @@ class AsyncIndex:
         """Start a server-side bulk import of vectors from cloud storage.
 
         .. deprecated:: 11.2.0
-           Use :meth:`index.imports.start()
-           <pinecone.async_client.imports.AsyncImports.start>`, which takes the
+           Use :meth:`index.bulk_imports.start()
+           <pinecone.async_client.bulk_imports.AsyncBulkImports.start>`, which takes the
            same arguments by keyword. This method calls it and still works, with no
            warning.
 
@@ -2032,7 +2032,7 @@ class AsyncIndex:
 
                 response = await idx.start_import(uri="s3://acme-exports/articles/")
         """
-        return await self.imports.start(
+        return await self.bulk_imports.start(
             uri=uri, error_mode=error_mode, integration_id=integration_id, timeout=timeout
         )
 
@@ -2040,8 +2040,8 @@ class AsyncIndex:
         """Describe a bulk import operation by ID.
 
         .. deprecated:: 11.2.0
-           Use :meth:`index.imports.describe()
-           <pinecone.async_client.imports.AsyncImports.describe>`, which takes the
+           Use :meth:`index.bulk_imports.describe()
+           <pinecone.async_client.bulk_imports.AsyncBulkImports.describe>`, which takes the
            same arguments by keyword. This method calls it and still works, with no
            warning.
 
@@ -2065,14 +2065,14 @@ class AsyncIndex:
                 import_op = await idx.describe_import("1")
                 print(import_op.status, import_op.percent_complete)
         """
-        return await self.imports.describe(id=id, timeout=timeout)
+        return await self.bulk_imports.describe(id=id, timeout=timeout)
 
     async def cancel_import(self, id: str | int, *, timeout: float | None = None) -> None:
         """Cancel a bulk import operation by ID.
 
         .. deprecated:: 11.2.0
-           Use :meth:`index.imports.cancel()
-           <pinecone.async_client.imports.AsyncImports.cancel>`, which takes the
+           Use :meth:`index.bulk_imports.cancel()
+           <pinecone.async_client.bulk_imports.AsyncBulkImports.cancel>`, which takes the
            same arguments by keyword. This method calls it and still works, with no
            warning.
 
@@ -2095,7 +2095,7 @@ class AsyncIndex:
 
                 await idx.cancel_import("1")
         """
-        await self.imports.cancel(id=id, timeout=timeout)
+        await self.bulk_imports.cancel(id=id, timeout=timeout)
 
     async def list_imports(
         self,
@@ -2107,8 +2107,8 @@ class AsyncIndex:
         """List every bulk import on this index, following pagination.
 
         .. deprecated:: 11.2.0
-           Use :meth:`index.imports.list()
-           <pinecone.async_client.imports.AsyncImports.list>`, which takes the
+           Use :meth:`index.bulk_imports.list()
+           <pinecone.async_client.bulk_imports.AsyncBulkImports.list>`, which takes the
            same arguments by keyword. This method calls it and still works, with no
            warning.
 
@@ -2131,7 +2131,7 @@ class AsyncIndex:
                 async for imp in idx.list_imports():
                     print(imp.id, imp.status, imp.uri)
         """
-        async for import_op in self.imports.list(
+        async for import_op in self.bulk_imports.list(
             limit=limit, pagination_token=pagination_token, timeout=timeout
         ):
             yield import_op
@@ -2146,8 +2146,8 @@ class AsyncIndex:
         """Fetch one page of bulk imports, holding the token yourself.
 
         .. deprecated:: 11.2.0
-           Use :meth:`index.imports.list_paginated()
-           <pinecone.async_client.imports.AsyncImports.list_paginated>`, which takes the
+           Use :meth:`index.bulk_imports.list_paginated()
+           <pinecone.async_client.bulk_imports.AsyncBulkImports.list_paginated>`, which takes the
            same arguments by keyword. This method calls it and still works, with no
            warning.
 
@@ -2166,7 +2166,7 @@ class AsyncIndex:
 
                 page = await idx.list_imports_paginated(limit=10)
         """
-        return await self.imports.list_paginated(
+        return await self.bulk_imports.list_paginated(
             limit=limit, pagination_token=pagination_token, timeout=timeout
         )
 

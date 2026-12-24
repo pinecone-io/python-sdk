@@ -15,7 +15,7 @@ from urllib.parse import quote
 if TYPE_CHECKING:
     import pandas as pd  # type: ignore[import-untyped]
 
-    from pinecone.client.imports import Imports
+    from pinecone.client.bulk_imports import BulkImports
     from pinecone.grpc.namespace_aliases import GrpcNamespaceAliases
     from pinecone.grpc.namespaces import GrpcNamespaces
 
@@ -662,7 +662,7 @@ class GrpcIndex:
         self._http = HTTPClient(rest_config, DATA_PLANE_API_VERSION)
         self._adapter = VectorsAdapter()
         self._namespaces: GrpcNamespaces | None = None
-        self._imports: Imports | None = None
+        self._bulk_imports: BulkImports | None = None
 
         logger.info("GrpcIndex client created for host %s", self._host)
 
@@ -704,30 +704,30 @@ class GrpcIndex:
         return self._namespaces
 
     @property
-    def imports(self) -> Imports:
+    def bulk_imports(self) -> BulkImports:
         """Start, describe, cancel, and list this index's bulk imports over REST.
 
         The same instance is returned on every access.
 
         Returns:
-            :class:`~pinecone.client.imports.Imports` resource instance.
+            :class:`~pinecone.client.bulk_imports.BulkImports` resource instance.
 
         Examples:
             .. code-block:: python
 
-                operation = idx.imports.start(uri="s3://acme-exports/articles/")
-                for import_op in idx.imports.list():
+                operation = idx.bulk_imports.start(uri="s3://acme-exports/articles/")
+                for import_op in idx.bulk_imports.list():
                     print(import_op.id, import_op.status)
 
         .. seealso::
-           :class:`~pinecone.client.imports.Imports`:
+           :class:`~pinecone.client.bulk_imports.BulkImports`:
            every import operation, with an example each.
         """
-        if self._imports is None:
-            from pinecone.client.imports import Imports as _Imports
+        if self._bulk_imports is None:
+            from pinecone.client.bulk_imports import BulkImports as _BulkImports
 
-            self._imports = _Imports(http=self._http)
-        return self._imports
+            self._bulk_imports = _BulkImports(http=self._http)
+        return self._bulk_imports
 
     @property
     def namespace_aliases(self) -> GrpcNamespaceAliases:
@@ -875,8 +875,8 @@ class GrpcIndex:
              integrated index.
            - :meth:`upsert_from_dataframe`: the same write from a pandas DataFrame,
              batched for you.
-           - :meth:`index.imports.start()
-             <pinecone.client.imports.Imports.start>`:
+           - :meth:`index.bulk_imports.start()
+             <pinecone.client.bulk_imports.BulkImports.start>`:
              millions of vectors from cloud storage, server-side
              and asynchronous.
            - `gRPC partial failures
@@ -1941,8 +1941,8 @@ class GrpcIndex:
         .. seealso::
            - :meth:`upsert`: the same batched write from a list of vectors, with no
              ``pandas`` dependency.
-           - :meth:`index.imports.start()
-             <pinecone.client.imports.Imports.start>`:
+           - :meth:`index.bulk_imports.start()
+             <pinecone.client.bulk_imports.BulkImports.start>`:
              millions of vectors from cloud storage, server-side
              and asynchronous.
 
@@ -2790,8 +2790,8 @@ class GrpcIndex:
         """Start a server-side bulk import of vectors from cloud storage.
 
         .. deprecated:: 11.2.0
-           Use :meth:`index.imports.start()
-           <pinecone.client.imports.Imports.start>`, which takes the
+           Use :meth:`index.bulk_imports.start()
+           <pinecone.client.bulk_imports.BulkImports.start>`, which takes the
            same arguments by keyword. This method calls it and still works, with no
            warning.
 
@@ -2823,7 +2823,7 @@ class GrpcIndex:
 
                 response = idx.start_import(uri="s3://acme-exports/articles/")
         """
-        return self.imports.start(
+        return self.bulk_imports.start(
             uri=uri, error_mode=error_mode, integration_id=integration_id, timeout=timeout
         )
 
@@ -2831,8 +2831,8 @@ class GrpcIndex:
         """Describe a bulk import operation by ID.
 
         .. deprecated:: 11.2.0
-           Use :meth:`index.imports.describe()
-           <pinecone.client.imports.Imports.describe>`, which takes the
+           Use :meth:`index.bulk_imports.describe()
+           <pinecone.client.bulk_imports.BulkImports.describe>`, which takes the
            same arguments by keyword. This method calls it and still works, with no
            warning.
 
@@ -2856,14 +2856,14 @@ class GrpcIndex:
                 import_op = idx.describe_import("1")
                 print(import_op.status, import_op.percent_complete)
         """
-        return self.imports.describe(id=id, timeout=timeout)
+        return self.bulk_imports.describe(id=id, timeout=timeout)
 
     def cancel_import(self, id: str | int, *, timeout: float | None = None) -> None:
         """Cancel a bulk import operation by ID.
 
         .. deprecated:: 11.2.0
-           Use :meth:`index.imports.cancel()
-           <pinecone.client.imports.Imports.cancel>`, which takes the
+           Use :meth:`index.bulk_imports.cancel()
+           <pinecone.client.bulk_imports.BulkImports.cancel>`, which takes the
            same arguments by keyword. This method calls it and still works, with no
            warning.
 
@@ -2886,7 +2886,7 @@ class GrpcIndex:
 
                 idx.cancel_import("1")
         """
-        self.imports.cancel(id=id, timeout=timeout)
+        self.bulk_imports.cancel(id=id, timeout=timeout)
 
     def list_imports(
         self,
@@ -2898,8 +2898,8 @@ class GrpcIndex:
         """List every bulk import on this index, following pagination.
 
         .. deprecated:: 11.2.0
-           Use :meth:`index.imports.list()
-           <pinecone.client.imports.Imports.list>`, which takes the
+           Use :meth:`index.bulk_imports.list()
+           <pinecone.client.bulk_imports.BulkImports.list>`, which takes the
            same arguments by keyword. This method calls it and still works, with no
            warning.
 
@@ -2922,7 +2922,7 @@ class GrpcIndex:
                 for imp in idx.list_imports():
                     print(imp.id, imp.status, imp.uri)
         """
-        yield from self.imports.list(
+        yield from self.bulk_imports.list(
             limit=limit, pagination_token=pagination_token, timeout=timeout
         )
 
@@ -2936,8 +2936,8 @@ class GrpcIndex:
         """Fetch one page of bulk imports, holding the token yourself.
 
         .. deprecated:: 11.2.0
-           Use :meth:`index.imports.list_paginated()
-           <pinecone.client.imports.Imports.list_paginated>`, which takes the
+           Use :meth:`index.bulk_imports.list_paginated()
+           <pinecone.client.bulk_imports.BulkImports.list_paginated>`, which takes the
            same arguments by keyword. This method calls it and still works, with no
            warning.
 
@@ -2956,7 +2956,7 @@ class GrpcIndex:
 
                 page = idx.list_imports_paginated(limit=10)
         """
-        return self.imports.list_paginated(
+        return self.bulk_imports.list_paginated(
             limit=limit, pagination_token=pagination_token, timeout=timeout
         )
 

@@ -7,9 +7,7 @@ drops ``claude-3-5-sonnet``/``claude-3-7-sonnet`` and gains ``gpt-5`` and
 everywhere it appears; ``ChatModel`` gains ``context_snippet_count`` and
 ``content_filter_results``; and the ``text/event-stream`` response with its
 ``StreamChatChunkModel`` discriminated union is formally documented. The
-backend routes 2026-07 chat/context to the v202604 handlers
-(``svc-knowledge-engine/src/search/service/routes/mod.rs:21``,
-pinecone-db@f6fd0a4019).
+backend routes 2026-07 chat/context to the 2026-04 handlers.
 
 These tests pin method and path — including the ``/assistant`` prefix the SDK
 really sends, which the spec's ``servers`` URL omits (#173, registered as a
