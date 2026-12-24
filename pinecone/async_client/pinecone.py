@@ -24,7 +24,7 @@ from pinecone._internal.removed_attributes import (
     REMOVED_CLIENT_ATTRIBUTES,
     removed_client_attribute_message,
 )
-from pinecone._internal.validation import require_non_empty
+from pinecone._internal.validation import require_non_empty, validate_index_tags
 from pinecone.errors.exceptions import FailedPreconditionError, PineconeValueError, ValidationError
 from pinecone.models.indexes.list import IndexList
 
@@ -559,7 +559,8 @@ class AsyncPinecone:
             deletion_protection (DeletionProtection | str | None): ``"enabled"`` or
                 ``"disabled"``. Defaults to ``"disabled"`` server-side when omitted.
             tags (Mapping[str, str] | None): Optional key-value tags for the new index.
-                When omitted, the server copies the backup's own tags.
+                When omitted, the server copies the backup's own tags. Pass
+                ``{}`` to restore without any tags.
             read_capacity (ReadCapacityParams | dict[str, Any] | None): Optional
                 read capacity for the restored index — ``{"mode": "OnDemand"}`` or
                 ``{"mode": "Dedicated", "dedicated": {"node_type": ..., "shards": ...,
@@ -595,9 +596,12 @@ class AsyncPinecone:
             the restored index once it is ready.
 
         Raises:
-            :exc:`PineconeValueError`: If *name* or *backup_id* is empty, or
-                *read_capacity* is an empty dict.
-            :exc:`PineconeTypeError`: If *name* or *backup_id* is not a ``str``.
+            :exc:`PineconeValueError`: If *name* or *backup_id* is empty,
+                *read_capacity* is an empty dict, or *tags* has too many
+                entries or a key or value the server does not allow. Also
+                raised if the request holds NaN or infinity.
+            :exc:`PineconeTypeError`: If *name* or *backup_id* is not a
+                ``str``, or if *tags* is not a mapping of ``str`` to ``str``.
             :exc:`PineconeTimeoutError`: If the index is not ready within the timeout.
             :exc:`IndexInitFailedError`: If the index enters ``InitializationFailed`` state.
             :exc:`IndexTerminatedError`: If the index enters ``Failed``,
@@ -688,6 +692,7 @@ class AsyncPinecone:
         require_non_empty("backup_id", backup_id)
         if read_capacity is not None and not read_capacity:
             raise ValidationError("read_capacity cannot be an empty dict")
+        validate_index_tags(tags, allow_empty=True)
 
         dp_val: str | None = None
         if deletion_protection is not None:

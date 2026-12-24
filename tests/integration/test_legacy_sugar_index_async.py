@@ -28,7 +28,7 @@ pytestmark = [
         os.environ.get("PINECONE_CONTROLLER_HOST", DEFAULT_BASE_URL) != DEFAULT_BASE_URL,
         reason=(
             "PINECONE_CONTROLLER_HOST points away from production. minicone "
-            "does not yet implement pinecone-io/pinecone-db#18066, so an index "
+            "does not yet route reserved-field schemas to the vectors API, so an index "
             "built through Indexes.create()'s dimension=/metric=/vector_type=/"
             "spec= keywords lands on the documents API there; see "
             "issue #504."

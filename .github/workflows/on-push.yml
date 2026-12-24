@@ -458,3 +458,11 @@ jobs:
       # and does not scroll. Nothing else in the build notices.
       - name: Check redirect anchor targets still exist
         run: uv run --no-sync python scripts/check_redirect_anchors.py
+
+      # Markup nested in bold text, or a role copied into a Markdown page,
+      # builds without a warning and shows readers the raw markup. The
+      # self-test proves each rule still catches its own planted defect.
+      - name: Check no raw markup reaches the published pages
+        run: |
+          uv run --no-sync python scripts/check_docs_rules.py --self-test
+          uv run --no-sync python scripts/check_docs_rules.py

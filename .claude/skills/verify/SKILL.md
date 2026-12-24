@@ -85,11 +85,12 @@ bad=$(grep -E 'WARNING|ERROR|CRITICAL|Traceback|Exception' /tmp/docs.log | grep 
 if [ $rc -eq 0 ] || { [ -z "$bad" ] && grep -q '^build finished with problems' /tmp/docs.log; }; then echo "docs: ok"; else echo "docs: FAIL (rc=$rc)"; echo "$bad"; tail -3 /tmp/docs.log; fi
 uv run --no-sync python scripts/check_docs_urls.py
 uv run --no-sync python scripts/check_redirect_anchors.py
+uv run --no-sync python scripts/check_docs_rules.py --self-test && uv run --no-sync python scripts/check_docs_rules.py
 ```
 
 - Vale must be on PATH (`brew install vale`). CI pins Vale 3.30.0. Only error-level alerts fail. To exempt a passage from a rule, see "Prose lint (Vale)" in `docs/README.md`.
 - `make doctest` runs the `>>>` examples in `pinecone/` docstrings, with HTTP mocked by `docs/conf.py`. CI does not run it, so run it whenever you add or change a `>>>` example. It must report `0 failures`.
-- The HTML build treats warnings as errors, and `-E` forces a full rebuild, as CI does. Offline, it exits non-zero because of unreachable intersphinx inventories and the `await` reference that depends on them. The `if` line passes such a build only when Sphinx finished and printed no warning, error or traceback outside those two messages. It must print `docs: ok`. Anything else is a real failure, including a build that never reached Sphinx. The HTML is still written, so the two URL checks still run.
+- The HTML build treats warnings as errors, and `-E` forces a full rebuild, as CI does. Offline, it exits non-zero because of unreachable intersphinx inventories and the `await` reference that depends on them. The `if` line passes such a build only when Sphinx finished and printed no warning, error or traceback outside those two messages. It must print `docs: ok`. Anything else is a real failure, including a build that never reached Sphinx. The HTML is still written, so the checks after it still run.
 - CI's docs job installs only the `docs` extra, so a build that depends on a dev-only package passes locally and fails in CI.
 
 ## 5. Full unit suite (CI job `unit-tests`)

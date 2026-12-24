@@ -4,8 +4,7 @@ Async mirror of tests/unit/client/test_indexes_create_for_model.py. The
 2026-07 wire shape for this operation is the legacy cloud/region/embed form:
 apis@5f808858 restored it at the source level
 (src/release/db/control/resources/indexes/CreateIndexForModel.yaml) and the
-backend accepts only this shape (pinecone-db v202607/indexes.rs
-test_create_for_model @ f6fd0a40). The published _build OAS is stale here.
+backend accepts only this shape. The published _build OAS is stale here.
 """
 
 from __future__ import annotations

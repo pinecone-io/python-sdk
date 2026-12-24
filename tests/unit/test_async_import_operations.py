@@ -207,6 +207,20 @@ class TestAsyncDescribeImport:
         with pytest.raises(ValidationError, match="import id"):
             await idx.describe_import("")
 
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_async_describe_import_id_length_limit(self) -> None:
+        import_id = "x" * 1000
+        route = respx.get(f"{IMPORTS_URL}/{import_id}").mock(
+            return_value=httpx.Response(200, json=_make_import_response(id=import_id)),
+        )
+        idx = _make_async_index()
+
+        assert (await idx.describe_import(import_id)).id == import_id
+        with pytest.raises(ValidationError, match="between 1 and 1000 characters"):
+            await idx.describe_import(import_id + "x")
+        assert route.call_count == 1
+
 
 # ---------------------------------------------------------------------------
 # cancel_import

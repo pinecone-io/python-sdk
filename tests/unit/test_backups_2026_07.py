@@ -6,9 +6,7 @@ Payloads named ``SPEC_*`` are copied from
 test here. Payloads named ``BACKEND_*`` are the shape the v202607 router
 actually returns today, because it delegates ``/backups`` to the v202604
 handler (legacy metadata schema, ``dimension`` on the wire,
-``Failed`` remapped to ``InitializationFailed``) — pinecone-db
-``svc-global-apis/src/control_plane/http/handler/global/v202604/backups.rs``
-@ f6fd0a40. Both must decode: see #224.
+``Failed`` remapped to ``InitializationFailed``). Both must decode: see #224.
 """
 
 from __future__ import annotations
