@@ -38,15 +38,12 @@ CLASSES = {
     GrpcIndex: "index_client_methods.txt",
 }
 
-_RESTORE = "restore from a backup, not yet on a resource"
 _CLIENT = "builds a client, so there is no replacement to call"
 EXEMPT = {
     "Pinecone.index": _CLIENT,
     "Pinecone.IndexAsyncio": _CLIENT,
-    "Pinecone.create_index_from_backup": _RESTORE,
     "AsyncPinecone.index": _CLIENT,
     "AsyncPinecone.IndexAsyncio": _CLIENT,
-    "AsyncPinecone.create_index_from_backup": _RESTORE,
 }
 
 LOGIC: dict[type[ast.AST], str] = {
@@ -261,8 +258,9 @@ def test_check_flags_logic(name: str, problem: str) -> None:
 
 
 def test_an_exemption_covers_only_the_class_it_names() -> None:
+    exempt = {"_Fixed.create_index_from_backup": "a reason"}
     found = findings(_Broken.create_index_from_backup)
-    (violation,), _ = without_listed(Path(__file__), EXEMPT, found)
+    (violation,), _ = without_listed(Path(__file__), exempt, found)
     assert "_Broken.create_index_from_backup sends its own request" in violation
 
 

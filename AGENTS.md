@@ -231,7 +231,7 @@ pc = Pinecone(api_key="your-api-key")
 backup = pc.backups.create(index_name="my-index", name="pre-migration")
 
 # Restore the backup as a new index
-pc.create_index_from_backup(backup_id=backup.backup_id, name="my-index-restored")
+pc.backups.restore(backup_id=backup.backup_id, name="my-index-restored")
 
 # Collections (snapshots for pod-based indexes)
 pc.collections.create(name="snapshot", source="my-index")

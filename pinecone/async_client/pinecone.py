@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, NoReturn
-from urllib.parse import quote
 
 from pinecone._internal.adaptive import _AdaptiveLimiterRegistry
 from pinecone._internal.config import PineconeConfig, RetryConfig, check_api_key_is_header_safe
@@ -16,7 +15,6 @@ from pinecone._internal.index_migration import (
 )
 from pinecone._internal.indexes_helpers import (
     IndexKwargs,
-    async_poll_index_until_ready,
     pass_host_hint,
 )
 from pinecone._internal.keyword_only import keyword_only_methods, unexpected_keywords_error
@@ -24,7 +22,6 @@ from pinecone._internal.removed_attributes import (
     REMOVED_CLIENT_ATTRIBUTES,
     removed_client_attribute_message,
 )
-from pinecone._internal.validation import require_non_empty, validate_index_tags
 from pinecone.errors.exceptions import FailedPreconditionError, PineconeValueError, ValidationError
 from pinecone.models.indexes.list import IndexList
 
@@ -395,11 +392,9 @@ class AsyncPinecone:
 
     @property
     def backups(self) -> AsyncBackups:
-        """Create, inspect, and delete backups of a serverless index.
+        """Create, inspect, restore, and delete backups of a serverless index.
 
-        Restoring one is not done from here: pass a ``backup_id`` to
-        :meth:`create_index_from_backup`, which creates a new index from it. For
-        pod-based indexes the snapshot format is a collection, under
+        For pod-based indexes the snapshot format is a collection, under
         :attr:`collections`.
 
         Returns:
@@ -424,7 +419,7 @@ class AsyncPinecone:
         if self._backups is None:
             from pinecone.async_client.backups import AsyncBackups as _AsyncBackups
 
-            self._backups = _AsyncBackups(http=self._http)
+            self._backups = _AsyncBackups(http=self._http, host_cache=self._host_cache)
         return self._backups
 
     @property
@@ -463,7 +458,8 @@ class AsyncPinecone:
 
     @property
     def restore_jobs(self) -> AsyncRestoreJobs:
-        """Track a restore that :meth:`create_index_from_backup` started.
+        """Track a restore that :meth:`pc.backups.restore()
+        <pinecone.async_client.backups.AsyncBackups.restore>` started.
 
         A restore job is the request itself, so it is what to follow when you
         passed ``timeout=-1`` and the target index does not exist yet.
@@ -544,187 +540,57 @@ class AsyncPinecone:
     ) -> CreateIndexFromBackupResponse | IndexModel:
         """Create a new index by restoring from a backup.
 
-        Polls until the restored index is ready, unless *timeout* is ``-1``. This
-        is the only supported way to restore a backup:
-        :meth:`~pinecone.async_client.indexes.AsyncIndexes.create` rejects
-        ``source_backup_id=`` with a message pointing here.
+        .. deprecated:: 11.2.0
+           Use :meth:`pc.backups.restore()
+           <pinecone.async_client.backups.AsyncBackups.restore>`, which takes the same arguments.
+           This method calls it and still works, with no warning.
 
         Args:
             name (str): Name for the new index.
-            backup_id (str): Identifier of the backup to restore from. Obtain it from
-                :meth:`AsyncBackups.create
-                <pinecone.async_client.backups.AsyncBackups.create>` or
-                :meth:`AsyncBackups.list
-                <pinecone.async_client.backups.AsyncBackups.list>`.
+            backup_id (str): Identifier of the backup to restore from.
             deletion_protection (DeletionProtection | str | None): ``"enabled"`` or
                 ``"disabled"``. Defaults to ``"disabled"`` server-side when omitted.
-            tags (Mapping[str, str] | None): Optional key-value tags for the new index.
-                When omitted, the server copies the backup's own tags. Pass
-                ``{}`` to restore without any tags.
-            read_capacity (ReadCapacityParams | dict[str, Any] | None): Optional
-                read capacity for the restored index — ``{"mode": "OnDemand"}`` or
-                ``{"mode": "Dedicated", "dedicated": {"node_type": ..., "shards": ...,
-                "scaling": "Manual", "manual": {"replicas": ...}}}``, or ``"scaling":
-                "Auto"`` with ``"auto": {"min_replicas": ..., "max_replicas": ...}``
-                instead of ``manual``. Omitted entirely
-                when ``None``, leaving the server's on-demand default in place.
-                Serverless backups only; the server rejects a dedicated
-                configuration too small to hold the backup.
-            deployment (dict[str, Any] | None): Where to create the restored
-                index, in the same shape as ``deployment=`` on
-                ``indexes.create``: ``{"deployment_type": "managed", "cloud":
-                ..., "region": ...}`` or ``{"deployment_type": "byoc",
-                "environment": ...}``. Omitted when ``None``, so the server
-                restores to the cloud and region, or the BYOC environment, the
-                backup was taken in. A managed restore must stay on the
-                backup's cloud, and a BYOC restore in the backup's
-                environment; the server enforces both.
-            timeout (int | None): Seconds to wait for readiness. ``None`` (default)
-                blocks up to 300 s. ``-1`` returns a :class:`CreateIndexFromBackupResponse`
-                immediately (contains ``restore_job_id`` and ``index_id``) without polling.
-                Waiting ends on ``status.ready``, not on read capacity:
-                dedicated read capacity can still be provisioning
-                (``read_capacity.status.state`` ``"Migrating"`` or
-                ``"Scaling"``), and a
-                :meth:`~pinecone.async_client.indexes.AsyncIndexes.configure`
-                that changes read capacity before it reaches ``"Ready"`` raises
-                :exc:`~pinecone.errors.exceptions.ConflictError`.
+            tags (Mapping[str, str] | None): Tags for the new index. When omitted, the
+                server copies the backup's own tags. Pass ``{}`` for no tags.
+            read_capacity (ReadCapacityParams | dict[str, Any] | None): Read capacity for
+                the restored index. On-demand when omitted.
+            deployment (dict[str, Any] | None): Where to create the restored index. The
+                backup's own location when omitted.
+            timeout (int | None): Seconds to wait for readiness. ``None`` (default) waits
+                up to 300 s, and ``-1`` returns without waiting.
 
         Returns:
-            A :class:`CreateIndexFromBackupResponse` when *timeout* is ``-1`` (contains
-            ``restore_job_id`` and ``index_id``), or an :class:`IndexModel` describing
-            the restored index once it is ready.
+            A :class:`CreateIndexFromBackupResponse` when *timeout* is ``-1``, or an
+            :class:`IndexModel` describing the restored index once it is ready.
 
         Raises:
             :exc:`PineconeValueError`: If *name* or *backup_id* is empty,
-                *read_capacity* is an empty dict, or *tags* has too many
-                entries or a key or value the server does not allow. Also
-                raised if the request holds NaN or infinity.
-            :exc:`PineconeTypeError`: If *name* or *backup_id* is not a
-                ``str``, or if *tags* is not a mapping of ``str`` to ``str``.
+                *read_capacity* is an empty dict, *tags* has too many entries or a
+                key or value the server does not allow, the request holds NaN or
+                infinity, or *timeout* is negative and not ``-1``.
+            :exc:`PineconeTypeError`: If *name* or *backup_id* is not a ``str``, or
+                *tags* is not a mapping of ``str`` to ``str``.
             :exc:`PineconeTimeoutError`: If the index is not ready within the timeout.
-            :exc:`IndexInitFailedError`: If the index enters ``InitializationFailed`` state.
-            :exc:`IndexTerminatedError`: If the index enters ``Failed``,
-                ``Terminating`` or ``Disabled`` state.
-            :exc:`NotFoundError`: If *backup_id* does not match an existing backup.
-            :exc:`ConflictError`: If an index named *name* already exists.
-            :exc:`ApiError`: If the API returns another error response, for
-                example if the backup is not yet complete.
 
         Examples:
 
-            The default form blocks until the restored index is ready and hands
-            back the index itself, so the next call can use it:
-
-            .. code-block:: python
-
-                from pinecone import AsyncPinecone
-
-                async with AsyncPinecone(api_key="your-api-key") as pc:
-                    index = await pc.create_index_from_backup(
-                        name="product-search-restored",
-                        backup_id="bk-abc123",
-                    )
-                    print(index.status.state)
-
-            ``timeout=-1`` returns as soon as the restore is accepted. What
-            comes back is a :class:`CreateIndexFromBackupResponse`, not an
-            index — the index does not exist yet, so follow the restore through
-            ``pc.restore_jobs`` rather than treating the return value as one:
-
-            .. code-block:: python
-
-                async with AsyncPinecone(api_key="your-api-key") as pc:
-                    result = await pc.create_index_from_backup(
-                        name="product-search-restored",
-                        backup_id="bk-abc123",
-                        timeout=-1,
-                    )
-                    job = await pc.restore_jobs.describe(job_id=result.restore_job_id)
-                    print(job.status)
-
-            A restore can land straight onto dedicated read nodes instead of
-            the on-demand default:
-
             .. code-block:: python
 
                 async with AsyncPinecone(api_key="your-api-key") as pc:
                     index = await pc.create_index_from_backup(
-                        name="product-search-restored",
-                        backup_id="bk-abc123",
-                        read_capacity={
-                            "mode": "Dedicated",
-                            "dedicated": {
-                                "node_type": "t1",
-                                "shards": 2,
-                                "scaling": "Manual",
-                                "manual": {"replicas": 2},
-                            },
-                        },
+                        name="product-search-restored", backup_id="bk-abc123"
                     )
                     print(index.status.state)
-
-            Restore into a different region of the backup's cloud:
-
-            .. code-block:: python
-
-                async with AsyncPinecone(api_key="your-api-key") as pc:
-                    index = await pc.create_index_from_backup(
-                        name="product-search-west",
-                        backup_id="bk-abc123",
-                        deployment={
-                            "deployment_type": "managed",
-                            "cloud": "aws",
-                            "region": "us-west-2",
-                        },
-                    )
-                    print(index.status.state)
-
-        .. versionchanged:: 10.0
-           Added *read_capacity*, so a restore can land straight onto dedicated
-           read nodes instead of defaulting to on-demand capacity.
-
-        .. versionchanged:: 11.0
-           Added *deployment*, to choose the region (or BYOC environment) the
-           restored index lands in.
         """
-        require_non_empty("name", name)
-        require_non_empty("backup_id", backup_id)
-        if read_capacity is not None and not read_capacity:
-            raise ValidationError("read_capacity cannot be an empty dict")
-        validate_index_tags(tags, allow_empty=True)
-
-        dp_val: str | None = None
-        if deletion_protection is not None:
-            dp_val = (
-                deletion_protection.value
-                if hasattr(deletion_protection, "value")
-                else deletion_protection
-            )
-
-        from pinecone._internal.adapters.backups_adapter import BackupsAdapter
-        from pinecone._internal.indexes_helpers import hoist_legacy_manual_shards
-        from pinecone.models.backups.model import CreateIndexFromBackupRequest
-
-        request = CreateIndexFromBackupRequest(
+        return await self.backups.restore(
             name=name,
-            tags=dict(tags) if tags is not None else None,
-            deletion_protection=dp_val,
-            read_capacity=hoist_legacy_manual_shards(read_capacity, patch=False),
-            deployment=dict(deployment) if deployment is not None else None,
+            backup_id=backup_id,
+            deletion_protection=deletion_protection,
+            tags=tags,
+            read_capacity=read_capacity,
+            deployment=deployment,
+            timeout=timeout,
         )
-        response = await self._http.post(
-            f"/backups/{quote(backup_id, safe='')}/create-index",
-            content=BackupsAdapter.to_create_index_from_backup_request(request),
-            headers={"Content-Type": "application/json"},
-        )
-        create_response = BackupsAdapter.to_create_index_from_backup_response(response.content)
-
-        if timeout == -1:
-            return create_response
-
-        effective_timeout = timeout if timeout is not None else 300
-        return await async_poll_index_until_ready(self.indexes.describe, name, effective_timeout)
 
     @property
     def config(self) -> PineconeConfig:

@@ -1,7 +1,8 @@
-"""create_index_from_backup refuses bad tags before sending, sync and async."""
+"""Both restore methods refuse bad tags before sending, sync and async."""
 
 from __future__ import annotations
 
+import functools
 import json
 from collections.abc import Awaitable, Callable
 from types import MappingProxyType
@@ -21,20 +22,26 @@ ACCEPTED = httpx.Response(202, json={"restore_job_id": "rj-1", "index_id": "idx-
 Restore = Callable[..., Awaitable[Any]]
 
 
-async def _restore_sync(**kwargs: Any) -> Any:
+async def _restore_sync(flat: bool, **kwargs: Any) -> Any:
     with Pinecone(api_key="k", host=HOST) as pc:
-        return pc.create_index_from_backup(name="a", backup_id="bk-1", timeout=-1, **kwargs)
+        call = pc.create_index_from_backup if flat else pc.backups.restore
+        return call(name="a", backup_id="bk-1", timeout=-1, **kwargs)
 
 
-async def _restore_async(**kwargs: Any) -> Any:
+async def _restore_async(flat: bool, **kwargs: Any) -> Any:
     async with AsyncPinecone(api_key="k", host=HOST) as pc:
-        return await pc.create_index_from_backup(name="a", backup_id="bk-1", timeout=-1, **kwargs)
+        call = pc.create_index_from_backup if flat else pc.backups.restore
+        return await call(name="a", backup_id="bk-1", timeout=-1, **kwargs)
+
+
+@pytest.fixture(params=[False, True], ids=["restore", "create_index_from_backup"])
+def flat(request: pytest.FixtureRequest) -> bool:
+    return bool(request.param)
 
 
 @pytest.fixture(params=[_restore_sync, _restore_async], ids=["sync", "async"])
-def restore(request: pytest.FixtureRequest) -> Restore:
-    chosen: Restore = request.param
-    return chosen
+def restore(request: pytest.FixtureRequest, flat: bool) -> Restore:
+    return functools.partial(request.param, flat)
 
 
 @pytest.mark.parametrize(
