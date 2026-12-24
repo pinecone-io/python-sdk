@@ -229,7 +229,9 @@ def validate_proxy_url(proxy_url: str, *, grpc: bool = False) -> None:
         raise invalid(_unparseable_reason(proxy_url[scheme.end() :]))
     if not parsed.host:
         raise invalid("it has no host")
-    if parsed.port is not None and not 1 <= parsed.port <= 65535:
+    if (
+        parsed.port is not None and not 1 <= parsed.port <= 65535
+    ):  # sdk-lint: allow value-list - TCP's port range
         raise invalid("the port must be a number from 1 to 65535")
     if b"@" in parsed.raw_path or "@" in parsed.fragment:
         raise invalid(f"it has an '@' after the host; {_PERCENT_ENCODE_HINT}")
@@ -331,7 +333,7 @@ class RetryConfig:
                 raise PineconeTypeError(
                     f"retryable_status_codes must hold int HTTP status codes, got {code!r}"
                 )
-            if not 100 <= code <= 599:
+            if not 100 <= code <= 599:  # sdk-lint: allow value-list - HTTP's status codes
                 raise PineconeValueError(
                     f"retryable_status_codes must hold HTTP status codes from 100 to 599, "
                     f"got {code}"

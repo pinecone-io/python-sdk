@@ -373,8 +373,12 @@ class AsyncDocuments:
         effective_max_concurrency = (
             DEFAULT_MAX_CONCURRENCY if max_concurrency is None else max_concurrency
         )
-        require_in_range("batch_size", batch_size, 1, 1000)
-        require_in_range("max_concurrency", effective_max_concurrency, 1, 64)
+        require_in_range(
+            "batch_size", batch_size, 1, 1000
+        )  # sdk-lint: allow value-list - an SDK option
+        require_in_range(
+            "max_concurrency", effective_max_concurrency, 1, 64
+        )  # sdk-lint: allow value-list - an SDK option
         segment = _encode_document_namespace(namespace)
         normalized = _validate_documents(documents, max_documents=None)
 

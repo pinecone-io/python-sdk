@@ -891,7 +891,9 @@ class GrpcIndex:
             return UpsertResponse(upserted_count=result.get("upserted_count", 0))
 
         validate_batch_size(batch_size)
-        require_in_range("max_concurrency", max_concurrency, 1, 64)
+        require_in_range(
+            "max_concurrency", max_concurrency, 1, 64
+        )  # sdk-lint: allow value-list - an SDK option
 
         built = [VectorFactory.build(v) for v in vectors]
         items: builtins.list[dict[str, Any]] = [_vector_to_grpc_dict(v) for v in built]
@@ -1974,7 +1976,9 @@ class GrpcIndex:
         resolved_concurrency = (
             DEFAULT_MAX_CONCURRENCY if max_concurrency is None else max_concurrency
         )
-        require_in_range("max_concurrency", resolved_concurrency, 1, 64)
+        require_in_range(
+            "max_concurrency", resolved_concurrency, 1, 64
+        )  # sdk-lint: allow value-list - an SDK option
 
         records: builtins.list[dict[str, Any]] = extract_records(df)
 

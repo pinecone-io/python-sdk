@@ -315,7 +315,7 @@ def require_valid_alias_list_limit(param: str, value: Any) -> None:
     """
     if isinstance(value, bool) or not isinstance(value, int):
         raise PineconeTypeError(f"{param} must be an integer, got {type(value).__name__}")
-    require_in_range(param, value, 0, UINT32_MAX)
+    require_in_range(param, value, 0, UINT32_MAX)  # sdk-lint: allow value-list - a protobuf uint32
 
 
 def require_valid_fetch_by_metadata_limit(param: str, value: Any) -> None:
