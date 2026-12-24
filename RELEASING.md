@@ -209,7 +209,13 @@ git push <public remote> refs/tags/v10.3.1
 ```
 
 Then draft the release with the same options the workflow uses, attaching the
-files and `release-manifest.json`, and continue from step 7.
+files and `release-manifest.json`. For the current line, publish the docs site
+too, then continue from step 7:
+
+```sh
+gh workflow run build-and-publish-docs.yaml -R pinecone-io/python-sdk --ref main \
+  -f ref=<SHA> -f channel=prod
+```
 
 ## Roll back a release
 
