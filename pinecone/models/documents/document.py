@@ -77,7 +77,7 @@ def _to_json(data: dict[str, Any]) -> str:
 class Document:
     """One document a search or fetch returned: its ID, its score, and your own fields.
 
-    **Read the identifier as ``doc.id``.** ``doc._id`` returns the same string and is kept
+    **Read the identifier as** ``doc.id``. ``doc._id`` returns the same string and is kept
     so that code written against the wire shape keeps working, but ``doc.id`` is the
     canonical spelling in this SDK and the one every example uses.
 

@@ -41,6 +41,22 @@ environment, skip it the way CI does:
 make html SPHINXBUILD="uv run --no-sync sphinx-build"
 ```
 
+## Raw markup on the page
+
+Some mistakes build without a warning and show readers the markup itself. The
+common one is code or a role inside bold text, which reStructuredText can't
+nest. After a build, check the HTML for them from the repo root:
+
+```bash
+uv run --no-sync python scripts/check_docs_rules.py
+```
+
+Each report gives the page and anchor, the text and the fix. It also names the
+source file, with the line number, when the script can find them.
+
+To add a rule, add a `Rule` to `RULES` in that script. Its `planted` field is a
+defect the rule must catch, and `--self-test` fails if the rule misses it.
+
 ## Doctests
 
 `make doctest` executes the `>>>` examples in the docstrings under `pinecone/`.
