@@ -12,9 +12,8 @@ silently patched over with an empty default.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
 from msgspec import Struct
 
 from pinecone._internal.adapters._decode import decode_response
@@ -33,6 +32,9 @@ from pinecone.models.documents.responses import (
     UpsertDocumentsResponse,
 )
 from pinecone.models.vectors.responses import Pagination
+
+if TYPE_CHECKING:
+    import httpx
 
 __all__ = ["DocumentsAdapter"]
 

@@ -76,3 +76,13 @@ def uses_of(wanted: frozenset[str], source: SourceFile) -> Iterator[tuple[str, i
         if isinstance(node, ast.Name | ast.Attribute):
             for full in sorted(dotted_names(node, names) & wanted):
                 yield owner, node.lineno, full
+
+
+def calls_to(wanted: frozenset[str], source: SourceFile) -> Iterator[tuple[str, ast.Call, str]]:
+    """``(owner, call, full name)`` for each call in *source* to a name in *wanted*."""
+    tree = ast.parse(source.text)
+    names = imported_names(tree, source.module, source.is_package)
+    for owner, node in walk_with_owner(tree):
+        if isinstance(node, ast.Call):
+            for full in sorted(dotted_names(node.func, names) & wanted):
+                yield owner, node, full

@@ -23,6 +23,7 @@ not heuristics:
   are in ``ROOT_IMPORTS``.
 * C11 only a backwards-compatibility module imports from a path in ``OLD_PATHS``. The
   root package may do so under ``TYPE_CHECKING``.
+* C12 only ``pinecone/_internal/http_client.py`` imports ``httpx`` at runtime.
 
 An import that must break a contract carries a marker on one of its lines::
 
@@ -62,6 +63,7 @@ from tests.unit.architecture._rules import RULES, Rule, enforce
 RULE = RULES["4"]
 LAZY_RULE = RULES["2"]
 OLD_NAMES_RULE = RULES["9"]
+HTTP_RULE = RULES["5"]
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -88,7 +90,6 @@ OLD_PATHS = (
 _VERSION = "the release workflows write the version into pinecone/__init__.py"
 ROOT_IMPORTS = {
     "pinecone._internal.http_client: __version__": _VERSION,
-    "pinecone.admin.admin: __version__": _VERSION,
     "pinecone.grpc: __version__": _VERSION,
 }
 
@@ -186,6 +187,16 @@ CONTRACTS = (
         ),
         OLD_NAMES_RULE,
     ),
+    Contract(
+        "C12",
+        "only pinecone/_internal/http_client.py imports httpx at runtime",
+        "send the request through the client's self._http, the way pinecone/client/backups.py "
+        "does, or import httpx under `if TYPE_CHECKING:` if it is only an annotation",
+        lambda src, dst, kind: (
+            kind != "typing" and _under(dst, "httpx") and src != "pinecone._internal.http_client"
+        ),
+        HTTP_RULE,
+    ),
 )
 
 
@@ -234,7 +245,7 @@ def check_layers(root: Path) -> tuple[list[Violation], list[str]]:
 
 
 @pytest.mark.parametrize(
-    "rule", [RULE, LAZY_RULE, OLD_NAMES_RULE], ids=lambda rule: f"rule {rule.key}"
+    "rule", [RULE, LAZY_RULE, OLD_NAMES_RULE, HTTP_RULE], ids=lambda rule: f"rule {rule.key}"
 )
 def test_import_layer_contracts_hold(rule: Rule) -> None:
     violations, marker_problems = check_layers(REPO_ROOT)
@@ -386,6 +397,8 @@ def _write(root: Path, rel: str, source: str) -> None:
         ("pinecone/models/thing.py", "def f():\n    from ..exceptions import X\n", "C11"),
         ("pinecone/index/__init__.py", "from pinecone._legacy import async_req\n", "C11"),
         ("pinecone/__init__.py", "from pinecone.exceptions import X\n", "C11"),
+        ("pinecone/client/things.py", "import httpx\n", "C12"),
+        ("pinecone/client/things.py", "def f():\n    from httpx import Client\n", "C12"),
         (
             "pinecone/index/__init__.py",
             "try:\n    from pinecone.client import documents\nexcept ImportError:\n    pass\n",
@@ -428,6 +441,11 @@ def test_check_catches_a_deliberate_violation(
         (
             "pinecone/__init__.py",
             "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from pinecone.exceptions import X\n",
+        ),
+        ("pinecone/_internal/http_client.py", "import httpx\n"),
+        (
+            "pinecone/client/things.py",
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import httpx\n",
         ),
         (
             "pinecone/models/thing.py",
