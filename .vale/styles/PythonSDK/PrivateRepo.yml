@@ -3,4 +3,4 @@ message: "'%s' is a private Pinecone repository. Describe what the SDK does inst
 level: warning
 ignorecase: true
 tokens:
-  - 'pinecone-db'
+  - 'pinecone[-]db'

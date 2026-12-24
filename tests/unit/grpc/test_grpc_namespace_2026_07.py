@@ -147,10 +147,13 @@ class TestValidationParity:
         with pytest.raises(ValidationError, match="limit must be an integer, got bool"):
             grpc_index.list_namespaces_paginated(limit=True)
 
-    def test_empty_prefix_is_accepted(self, grpc_index: GrpcIndex, mock_channel: MagicMock) -> None:
+    @pytest.mark.parametrize("prefix", ["", "a" * 512], ids=["empty", "at_length_limit"])
+    def test_prefix_length_bounds_are_accepted(
+        self, grpc_index: GrpcIndex, mock_channel: MagicMock, prefix: str
+    ) -> None:
         mock_channel.list_namespaces.return_value = {"namespaces": [], "total_count": 0}
-        grpc_index.list_namespaces_paginated(prefix="")
-        assert mock_channel.list_namespaces.call_args.kwargs["prefix"] == ""
+        grpc_index.list_namespaces_paginated(prefix=prefix)
+        assert mock_channel.list_namespaces.call_args.kwargs["prefix"] == prefix
 
 
 # ---------------------------------------------------------------------------

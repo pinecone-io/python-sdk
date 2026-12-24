@@ -1,10 +1,9 @@
 """The ``embed`` / ``sparse_embed`` aspects and ``store_text`` on a string field.
 
 The describe payloads are the ones the server returned for the same create
-requests in a local run of pinecone-db PRs 20074 / 20229 / 20327: resolved
-model, dimension, metric and parameters are echoed, a stored field reports
-the full-text-search config it gained by default, and ``store_text`` is always
-reported on a search field.
+requests in a local run of the server: resolved model, dimension, metric and
+parameters are echoed, a stored field reports the full-text-search config it
+gained by default, and ``store_text`` is always reported on a search field.
 """
 
 from __future__ import annotations

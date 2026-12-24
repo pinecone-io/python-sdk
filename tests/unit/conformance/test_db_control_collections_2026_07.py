@@ -10,10 +10,8 @@ byte-identical between ``2025-10`` and ``2026-07`` once descriptions and
 examples are stripped, and the four ``/collections`` operations differ only
 in the ``X-Pinecone-Api-Version`` default — so no adapter, model, or client
 change was needed and the fixtures below are the ``2025-10`` shapes
-unchanged. The backend agrees: ``2026-07`` nests ``/collections`` on
-``v202604::collections``, which re-exports the ``v202510`` types and
-delegates to the ``v202404`` handlers, whose ``CollectionSpec``
-(``v202404/collections.rs:78-89`` @ pinecone-db ``cbee5a67fe``) matches the
+unchanged. The backend agrees: ``2026-07`` serves ``/collections`` with the
+``2025-10`` types and the ``2024-04`` handlers, whose response matches the
 spec field-for-field with ``size`` / ``vector_count`` / ``dimension``
 skipped when absent — which is what the ``optional_absent`` leg pins.
 

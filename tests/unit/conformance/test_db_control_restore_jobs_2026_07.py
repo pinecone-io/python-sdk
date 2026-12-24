@@ -9,11 +9,9 @@ differ only in the ``X-Pinecone-Api-Version`` default. ``RestoreJobList`` is
 the one schema that did change shape: ``2025-10`` referenced the shared
 ``PaginationResponse`` component, and ``2026-07`` inlines it and marks it
 ``nullable: true``. That is a documentation change catching up with the
-backend — ``base/restore_jobs.rs:47-50`` @ pinecone-db ``cbee5a67fe``
-declares ``pagination: Option<PaginationResponse>`` with no
-``skip_serializing_if``, so the final page has always gone out as a literal
-``"pagination": null`` — but it means ``null`` is now a spec-legal value the
-gate can hold the decode to, which is why it gets a claim of its own below.
+backend — the final page has always gone out as a literal ``"pagination":
+null`` — but it means ``null`` is now a spec-legal value the gate can hold
+the decode to, which is why it gets a claim of its own below.
 
 Absent-key and explicit-``null`` are two different wire shapes and are
 covered separately: the backend emits the second, a spec-conformant server
