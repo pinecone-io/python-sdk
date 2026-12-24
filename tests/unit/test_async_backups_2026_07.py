@@ -7,9 +7,7 @@ The asyncio twin of ``tests/unit/test_backups_2026_07.py``. Payloads named
 test here. Payloads named ``BACKEND_*`` are the shape the v202607 router
 actually returns today, because it delegates ``/backups`` to the v202604
 handler (legacy metadata schema, ``dimension`` on the wire, ``Failed``
-remapped to ``InitializationFailed``) — pinecone-db
-``svc-global-apis/src/control_plane/http/handler/global/v202604/backups.rs``
-@ f6fd0a40. Both must decode: see #224.
+remapped to ``InitializationFailed``). Both must decode: see #224.
 
 The fixtures are byte-identical to the sync module's on purpose — the two
 lanes share ``BackupsAdapter`` and ``_internal/backups_helpers.py``, so a

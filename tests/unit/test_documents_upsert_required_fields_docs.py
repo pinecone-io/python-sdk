@@ -2,8 +2,7 @@
 
 The server requires every ``dense_vector`` field and every ``string`` field declared
 with ``embed``; ``sparse_vector`` fields, ``sparse_embed``-only or full-text-only
-``string`` fields, and metadata are optional (pinecone-db ``pc-types`` ``DataSchema``
-conversion and ``pc-docs`` document parsing).
+``string`` fields, and metadata are optional.
 """
 
 from __future__ import annotations

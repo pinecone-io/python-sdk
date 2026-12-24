@@ -163,9 +163,6 @@ def test_string_field_filterable_true() -> None:
 
 # ---------------------------------------------------------------------------
 # add_string_field: every wire shape the server can actually deserialize
-# (#391) — measured against pinecone-db 71dacafc. Before the fix, the four
-# cases below all emitted `{"type": "string"}`, which matches neither of the
-# server's two `CreateStringSchemaField` variants and is rejected outright.
 # ---------------------------------------------------------------------------
 
 
@@ -810,9 +807,8 @@ def test_preview_schema_builder_name_is_gone() -> None:
 # ---------------------------------------------------------------------------
 #
 # All three deserialize into `MetadataSchemaField`, whose `filterable` is a bare
-# `bool` with no `#[serde(default)]` (pinecone-db
-# `pc-types/src/index_schema_def.rs:399-402` @ 71dacafc), so omitting the key
-# makes the whole create body undeserializable.
+# `bool` with no `#[serde(default)]`, so omitting the key makes the
+# whole create body undeserializable.
 #
 # Exact key sets rather than `"filterable" in field`, so that a *different*
 # unmodelled key reappearing here fails too — the #350 defect, which a

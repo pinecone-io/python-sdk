@@ -104,4 +104,4 @@ class BackupsAdapter:
         The struct is ``omit_defaults=True``, so unset optionals never reach
         the wire and the server applies its own defaults.
         """
-        return _encode_json(msgspec.to_builtins(request))
+        return _encode_json(msgspec.to_builtins(request, str_keys=True))
