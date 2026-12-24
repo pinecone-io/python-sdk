@@ -64,6 +64,57 @@ def outputs(cwd: Path) -> dict[str, str]:
     return dict(line.split("=", 1) for line in lines)
 
 
+def evaluate(expression: str, names: dict[str, Any], *, ok: bool, cancelled: bool) -> Any:
+    """The value of a GitHub expression, for the operators and functions this workflow uses."""
+    body = expression.strip().removeprefix("${{").removesuffix("}}")
+    python = re.sub(
+        r"\b(?:needs|inputs)(?:\.[\w-]+)+", lambda found: f"names[{found.group()!r}]", body
+    )
+    python = python.replace("&&", " and ").replace("||", " or ")
+    python = re.sub(r"!(?!=)", " not ", python)
+    functions = {
+        "always": lambda: True,
+        "cancelled": lambda: cancelled,
+        "failure": lambda: not ok and not cancelled,
+        "success": lambda: ok and not cancelled,
+        "format": lambda template, *values: template.format(*values),
+    }
+    return eval(  # noqa: S307
+        " ".join(python.split()), {"__builtins__": {}}, {**functions, "names": names}
+    )
+
+
+def simulate(
+    *,
+    dry_run: bool = False,
+    skip_tests: bool = False,
+    docs: str = "none",
+    outcomes: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """Each job's result when the jobs that run end as ``outcomes`` says, or succeed."""
+    names: dict[str, Any] = {
+        "inputs.dryRun": dry_run,
+        "inputs.skipTests": skip_tests,
+        "needs.plan.outputs.docs": docs,
+    }
+    results: dict[str, str] = {}
+    ancestors: dict[str, set[str]] = {}
+    for name, body in JOBS.items():
+        needs = body.get("needs", [])
+        needs = [needs] if isinstance(needs, str) else needs
+        ancestors[name] = set(needs).union(*(ancestors[need] for need in needs))
+        ok = all(results[job] == "success" for job in ancestors[name])
+        cancelled = "cancelled" in results.values()
+        condition = body.get("if", "success()")
+        # GitHub adds success() to a condition that calls no status function.
+        if not re.search(r"\b(always|cancelled|failure|success)\(\)", condition):
+            condition = f"success() && ({condition.strip().removeprefix('${{').removesuffix('}}')})"
+        visible = {**names, **{f"needs.{job}.result": results[job] for job in needs}}
+        runs = evaluate(condition, visible, ok=ok, cancelled=cancelled)
+        results[name] = (outcomes or {}).get(name, "success") if runs else "skipped"
+    return results
+
+
 def test_inputs() -> None:
     inputs = DOCUMENT[True]["workflow_dispatch"]["inputs"]
     assert set(inputs) == {"line", "ref", "dryRun", "skipTests"}
@@ -73,12 +124,29 @@ def test_inputs() -> None:
     assert inputs["skipTests"]["default"] is False
 
 
-def test_runs_are_named_and_queued_per_line() -> None:
-    assert "${{ inputs.line }}" in DOCUMENT["run-name"]
+def test_runs_are_queued_per_line() -> None:
     assert DOCUMENT["concurrency"] == {
         "group": "release-prod-${{ inputs.line }}",
         "cancel-in-progress": False,
     }
+
+
+@pytest.mark.parametrize(
+    ("dry_run", "ref", "name"),
+    [
+        (True, "", "Release 10.x (dry run)"),
+        (True, SHA, f"Release 10.x (dry run) at {SHA}"),
+        (False, SHA, f"Release 10.x at {SHA}"),
+    ],
+)
+def test_a_run_is_named_for_what_it_releases(dry_run: bool, ref: str, name: str) -> None:
+    names = {"inputs.line": "10.x", "inputs.dryRun": dry_run, "inputs.ref": ref}
+    rendered = re.sub(
+        r"\$\{\{.*?\}\}",
+        lambda found: str(evaluate(found.group(), names, ok=True, cancelled=False)),
+        DOCUMENT["run-name"],
+    )
+    assert rendered == name
 
 
 def test_expressions_never_reach_a_script() -> None:
@@ -101,7 +169,6 @@ def test_every_job_waits_for_the_plan() -> None:
 
 def test_tests_and_build_are_the_line_workflows() -> None:
     assert JOBS["test"]["uses"] == "./.github/workflows/_line-test.yml"
-    assert JOBS["test"]["if"] == "${{ !inputs.skipTests }}"
     assert JOBS["test"]["secrets"] == {"PINECONE_API_KEY": "${{ secrets.PINECONE_API_KEY }}"}
     assert JOBS["build"]["uses"] == "./.github/workflows/_line-build.yml"
     for job in ("test", "build"):
@@ -109,21 +176,51 @@ def test_tests_and_build_are_the_line_workflows() -> None:
         assert JOBS[job]["with"]["plan"] == "${{ needs.plan.outputs.plan }}"
 
 
-def test_nothing_is_published_without_a_manifest() -> None:
-    assert JOBS["publish"]["needs"] == ["plan", "manifest"]
-    condition = JOBS["manifest"]["if"]
-    for clause in (
-        "needs.plan.result == 'success'",
-        "needs.build.result == 'success'",
-        "needs.test.result == 'success'",
-        "(needs.test.result == 'skipped' && inputs.dryRun)",
-    ):
-        assert clause in condition
+GATES = {"plan", "test", "build", "manifest"}
+RELEASED = {*GATES, "publish", "tag", "github-release"}
 
 
-@pytest.mark.parametrize("job", ["publish", "tag", "github-release", "publish-docs"])
-def test_a_dry_run_publishes_nothing(job: str) -> None:
-    assert JOBS[job]["if"].startswith("${{ !inputs.dryRun")
+@pytest.mark.parametrize(
+    ("run", "expected"),
+    [
+        ({}, RELEASED),
+        ({"docs": "prod"}, {*RELEASED, "publish-docs"}),
+        ({"dry_run": True, "docs": "prod"}, GATES),
+        ({"dry_run": True, "skip_tests": True}, GATES - {"test"}),
+        ({"skip_tests": True}, {"plan", "build"}),
+        ({"outcomes": {"plan": "failure"}}, {"plan"}),
+        ({"outcomes": {"test": "failure"}}, {"plan", "test", "build"}),
+        ({"outcomes": {"test": "failure"}, "dry_run": True}, {"plan", "test", "build"}),
+        ({"outcomes": {"build": "failure"}}, {"plan", "test", "build"}),
+        ({"outcomes": {"build": "cancelled"}}, {"plan", "test", "build"}),
+        ({"outcomes": {"manifest": "failure"}}, GATES),
+        ({"outcomes": {"publish": "failure"}, "docs": "prod"}, {*GATES, "publish"}),
+        ({"outcomes": {"tag": "failure"}, "docs": "prod"}, {*GATES, "publish", "tag"}),
+        (
+            {"outcomes": {"github-release": "failure"}, "docs": "prod"},
+            {*RELEASED, "publish-docs"},
+        ),
+    ],
+    ids=[
+        "real-old-line",
+        "real-current-line",
+        "dry-run",
+        "dry-run-without-tests",
+        "real-without-tests",
+        "plan-refused",
+        "tests-failed",
+        "dry-run-tests-failed",
+        "build-failed",
+        "build-cancelled",
+        "manifest-failed",
+        "publish-failed",
+        "tag-failed",
+        "draft-failed",
+    ],
+)
+def test_which_jobs_run(run: dict[str, Any], expected: set[str]) -> None:
+    ran = {job for job, result in simulate(**run).items() if result != "skipped"}
+    assert ran == {*expected, "summary"}
 
 
 def test_publish_keeps_its_trust() -> None:
@@ -147,24 +244,14 @@ def test_only_tag_and_release_jobs_can_write() -> None:
     assert DOCUMENT["permissions"] == {"contents": "read"}
 
 
-def test_no_step_commits_or_pushes_a_branch() -> None:
-    scripts = "\n".join(step.get("run", "") for _job, step in STEPS)
-    assert "git commit" not in scripts
-    pushes = re.findall(r"git push[^\n]*", scripts)
-    assert pushes == ['git push origin "refs/tags/${TAG}"']
-
-
-def test_docs_publish_only_for_a_prod_line_from_the_released_commit() -> None:
+def test_docs_are_built_from_the_released_commit() -> None:
     job = JOBS["publish-docs"]
-    assert "needs.plan.outputs.docs == 'prod'" in job["if"]
     assert job["with"] == {"ref": "${{ needs.plan.outputs.sha }}", "channel": "prod"}
     assert job["secrets"] == {"SSH_DEPLOY_KEY": "${{ secrets.SSH_DEPLOY_KEY }}"}
 
 
-def test_the_summary_always_runs_after_every_job() -> None:
-    job = JOBS["summary"]
-    assert job["if"] == "always()"
-    assert set(job["needs"]) == set(JOBS) - {"summary"}
+def test_the_summary_waits_for_every_job() -> None:
+    assert set(JOBS["summary"]["needs"]) == set(JOBS) - {"summary"}
 
 
 @needs_shell

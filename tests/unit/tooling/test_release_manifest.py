@@ -369,18 +369,87 @@ def test_summary_of_the_current_line_sets_latest_and_names_the_docs(
     assert "| Docs | sdk.pinecone.io/python/ |" in text
 
 
-def test_summary_flags_a_release_published_but_not_finished(
-    run: Run, monkeypatch: pytest.MonkeyPatch
+RERUN = "gh run rerun 123 -R pinecone-io/python-sdk --failed"
+AFTER_PUBLISH_SKIPPED = {"tag": "skipped", "github-release": "skipped", "publish-docs": "skipped"}
+
+
+@pytest.mark.parametrize(
+    ("docs", "changes", "unfinished", "has_draft"),
+    [
+        (
+            "none",
+            {**AFTER_PUBLISH_SKIPPED, "tag": "failure"},
+            "tag (failure), github-release (skipped)",
+            False,
+        ),
+        (
+            "prod",
+            {**AFTER_PUBLISH_SKIPPED, "tag": "cancelled"},
+            "tag (cancelled), github-release (skipped), publish-docs (skipped)",
+            False,
+        ),
+        (
+            "none",
+            {"github-release": "failure", "publish-docs": "skipped"},
+            "github-release (failure)",
+            False,
+        ),
+        ("prod", {"github-release": "cancelled"}, "github-release (cancelled)", False),
+        ("prod", {"publish-docs": "failure"}, "publish-docs (failure)", True),
+        ("prod", {"publish-docs": "cancelled"}, "publish-docs (cancelled)", True),
+        ("prod", {"publish-docs": "skipped"}, "publish-docs (skipped)", True),
+    ],
+)
+def test_summary_names_every_job_left_unfinished_after_publishing(
+    monkeypatch: pytest.MonkeyPatch,
+    docs: str,
+    changes: dict[str, str],
+    unfinished: str,
+    has_draft: bool,
 ) -> None:
-    results = {**ALL_PASSED, "tag": "failure", "github-release": "skipped"}
-    text = summary(run.plan, None, results, dry_run=False, monkeypatch=monkeypatch)
-    assert "10.3.1 is on PyPI, but tag failed" in text
+    results = {**ALL_PASSED, **changes}
+    text = summary(plan(docs=docs), None, results, dry_run=False, monkeypatch=monkeypatch)
+    assert f"10.3.1 is on PyPI, but these jobs did not finish: {unfinished}.**" in text
+    assert RERUN in text
+    assert ("gh release edit" in text) is has_draft
+
+
+@pytest.mark.parametrize(
+    ("docs", "docs_result"), [("none", "skipped"), ("prod", "success")], ids=["none", "prod"]
+)
+def test_summary_of_a_finished_release_names_nothing_unfinished(
+    monkeypatch: pytest.MonkeyPatch, docs: str, docs_result: str
+) -> None:
+    results = {**ALL_PASSED, "publish-docs": docs_result}
+    text = summary(plan(docs=docs), None, results, dry_run=False, monkeypatch=monkeypatch)
+    assert "did not finish" not in text
+    assert "gh run rerun" not in text
+    assert "gh release edit" in text
+
+
+@pytest.mark.parametrize("result", ["failure", "cancelled"])
+def test_summary_when_publish_may_have_uploaded_some_files(
+    monkeypatch: pytest.MonkeyPatch, result: str
+) -> None:
+    results = {**ALL_PASSED, "publish": result, **AFTER_PUBLISH_SKIPPED}
+    text = summary(plan(), None, results, dry_run=False, monkeypatch=monkeypatch)
+    assert "some files may already be on PyPI" in text
+    assert "https://pypi.org/project/pinecone/10.3.1/" in text
+    assert RERUN in text
+    assert "Nothing was published" not in text
+    assert "gh release edit" not in text
 
 
 def test_summary_when_nothing_was_published(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
-    results = {**ALL_PASSED, "manifest": "failure", "publish": "skipped"}
+    results = {
+        **ALL_PASSED,
+        "manifest": "failure",
+        "publish": "skipped",
+        **AFTER_PUBLISH_SKIPPED,
+    }
     text = summary(run.plan, None, results, dry_run=False, monkeypatch=monkeypatch)
     assert "Nothing was published" in text
+    assert "gh run rerun" not in text
     assert "gh release edit" not in text
 
 

@@ -272,15 +272,39 @@ def _next_steps(plan: Table, results: Table, dry_run: bool, tests_skipped: bool)
             f"-f line={plan['line']} -f ref={plan['sha']} -f dryRun=false",
             "   ```",
         ]
-    if "publish" not in passed:
+    outcomes = {job: results.get(job, {}).get("result", "not run") for job in JOBS}
+    run_id = os.environ.get("GITHUB_RUN_ID") or "<run id>"
+    rerun = ["", "```", f"gh run rerun {run_id} -R {repository} --failed", "```"]
+    if outcomes["publish"] == "skipped":
         return ["Nothing was published. Fix what failed and dry-run again."]
-    unfinished = [job for job in AFTER_PUBLISH if results.get(job, {}).get("result") == "failure"]
+    if outcomes["publish"] != "success":
+        return [
+            f"**The publish job did not succeed ({outcomes['publish']}), so some files may "
+            "already be on PyPI.** "
+            f"Check https://pypi.org/project/pinecone/{plan['version']}/. "
+            "If any file is there, don't dry-run again: re-run this run's failed jobs, "
+            "which upload the same files:",
+            *rerun,
+            "",
+            "If no file is there, fix what failed and dry-run again.",
+        ]
+    unfinished = [
+        f"{job} ({outcomes[job]})"
+        for job in AFTER_PUBLISH
+        if outcomes[job] != "success"
+        and not (job == "publish-docs" and outcomes[job] == "skipped" and plan["docs"] != "prod")
+    ]
     steps = []
     if unfinished:
-        steps.append(
-            f"**{plan['version']} is on PyPI, but {', '.join(unfinished)} failed.** "
-            f"Finish those steps by hand ({RUNBOOK}); PyPI won't take {plan['version']} again."
-        )
+        steps += [
+            f"**{plan['version']} is on PyPI, but these jobs did not finish: "
+            f"{', '.join(unfinished)}.** PyPI won't take {plan['version']} again. "
+            f"Re-run this run's failed jobs, or finish by hand ({RUNBOOK}):",
+            *rerun,
+            "",
+        ]
+    if "github-release" not in passed:
+        return steps
     steps += [
         "1. Publish the draft release with Latest set explicitly, not through the web page:",
         "",

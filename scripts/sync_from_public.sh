@@ -6,11 +6,11 @@
 # the two. Development happens here; public is a mirror. But a few things are
 # still *born* in the public repo and have to come back:
 #
-#   - release commits + tags. The release workflows run in the public repo
-#     (that's where the PyPI Trusted Publisher, the SLSA provenance identity,
-#     the GitHub Release page and the docs deploy key live), and release-prod
-#     creates a "release: X.Y.Z" version-bump commit, tags it, and
-#     fast-forwards public main onto it.
+#   - release tags. The release workflows run in the public repo (that's where
+#     the PyPI Trusted Publisher, the SLSA provenance identity, the GitHub
+#     Release page and the docs deploy key live). release-prod.yaml pushes only
+#     an annotated tag on the released commit: it creates no release commit and
+#     moves no branch.
 #   - PRs merged directly against the public repo (outside contributions).
 #
 # Like its counterpart, this is fast-forward only: it moves origin/<branch> to
@@ -34,8 +34,8 @@
 #
 #   git diff origin/main...public/main
 #
-# Bot-authored release commits touching only the version-stamped files are the
-# routine case. Anything else deserves a real read.
+# A final release adds no commits, only its tag, so every incoming branch commit
+# deserves a real read, including one that looks like a bot's release commit.
 
 set -euo pipefail
 
