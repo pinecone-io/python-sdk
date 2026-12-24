@@ -21,16 +21,17 @@ from tests.unit.architecture._rules import REPO_ROOT, RULES, CheckerError, enfor
 
 RULE = RULES["5"]
 
+_USE_THE_CODEC = (
+    "pass the body as json=, as pinecone/client/collections.py does, or call _encode_json from "
+    "pinecone/_internal/http_client.py, as pinecone/_internal/adapters/indexes_adapter.py does, "
+    "and decode with loads from pinecone._internal.json_codec, as "
+    "pinecone/_internal/adapters/_decode.py does"
+)
+
 BANNED = {
     "requests": ("5", "send the request through self._http, as pinecone/client/backups.py does"),
-    "json": (
-        "5",
-        "use pinecone._internal.json_codec, as pinecone/_internal/adapters/_decode.py does",
-    ),
-    "orjson": (
-        "5",
-        "use pinecone._internal.json_codec, as pinecone/_internal/adapters/_decode.py does",
-    ),
+    "json": ("5", _USE_THE_CODEC),
+    "orjson": ("5", _USE_THE_CODEC),
     "pydantic": (
         "12",
         "define the model as a msgspec.Struct with StructDictMixin, as "
@@ -130,8 +131,8 @@ def test_no_other_library_file_is_exempt_from_the_bans(tmp_path: Path) -> None:
         RULE,
         violations,
         change="remove the ignore from pyproject.toml, because it turns off all four bans. For "
-        "rule 5, use pinecone._internal.json_codec or self._http, the way "
-        "pinecone/client/backups.py does. For rule 12, define the model as a msgspec.Struct with "
+        "rule 5, send the request through self._http, the way pinecone/client/backups.py does. "
+        f"For JSON, {_USE_THE_CODEC}. For rule 12, define the model as a msgspec.Struct with "
         "StructDictMixin, the way pinecone/models/assistant/options.py does",
         exemption="add the file and a reason to EXEMPT_FILES in this file",
         stale=stale,
