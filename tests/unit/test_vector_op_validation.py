@@ -27,28 +27,19 @@ Spec basis (``apis`` @ 5f808858, ``db_data_2026-07.oas.yaml``):
 ``validate_filter`` does not reject an empty one, so ``query`` is deliberately
 absent from the empty-filter rules below.
 
-Backend basis (``pinecone-db`` @ f6fd0a40), authoritative on behavior and wording:
+Backend basis, authoritative on behavior and wording:
 
-- ``pc-validation/src/data_plane/mod.rs:365-416`` — delete: ``delete_all`` rejects
-  ids and filter; with a filter present ``ids`` are never inspected (#149); empty
-  filter rejected
-- ``pc-validation/src/data_plane/mod.rs:259-336`` — query: ``id`` XOR vector on a
-  dense index, ``id`` XOR sparse_vector on a sparse one, so ``id`` plus literal
-  vector data of either form is rejected whichever index type serves it
-- ``pc-validation/src/data_plane/mod.rs:795-812`` — update: filter plus values or
-  sparse_values rejected; empty filter rejected
-- ``pc-validation/src/data_plane/mod.rs:85-104`` (``validate_vector_id``),
-  ``pc-validation/src/lib.rs:68-89`` (``validate_prefix``), ``:162-176``
-  (list limit 1..``max_list_limit``)
-- ``admission-control/src/validation.rs:51-125`` — fetch requires ids; fetch by
-  metadata requires a non-empty filter and a limit in 1..max
-- ``config/default.toml:241,261,267`` — ``max_id_length`` 512, ``max_list_limit``
-  100, ``max_vectors_per_fetch_by_metadata_request`` 10000
-- ``pc-validation/src/data_plane/mod.rs:352-362`` (@ ``cbee5a67fe``) —
-  ``validate_top_k``: 1..``max_top_k_value``, 10_000 at ``config/default.toml:240``
-  and ``pc-settings/src/settings.rs:240``
-- ``pc-validation/src/error.rs`` — the server strings quoted verbatim in the
-  client-side messages
+- delete: ``delete_all`` rejects ids and filter; with a filter present ``ids`` are
+  never inspected (#149); empty filter rejected
+- query: ``id`` XOR vector on a dense index, ``id`` XOR sparse_vector on a sparse
+  one, so ``id`` plus literal vector data of either form is rejected whichever
+  index type serves it
+- update: filter plus values or sparse_values rejected; empty filter rejected
+- fetch requires ids; fetch by metadata requires a non-empty filter and a limit in
+  1..max
+- limits: IDs are at most 512 characters, a list page is 1-100, a fetch by
+  metadata returns at most 10000 vectors, and ``top_k`` is 1-10000
+- the client-side messages quote the server's strings verbatim
 
 Every rule here was probed against the ``minicone`` simulator @ ``b5764e9`` and
 rejected there too, except the per-ID and per-prefix charset rules, which the

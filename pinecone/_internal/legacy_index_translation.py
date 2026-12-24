@@ -4,7 +4,7 @@
 ``spec=``/``dimension=``/``metric=``/``vector_type=`` surface and raises,
 on the grounds that translating ``dimension=1536`` would require inventing
 a schema field name the caller's data-plane code has never heard of.
-pinecone-db#18066 removed that obstacle: a schema whose fields are exactly
+The server removes that obstacle: a schema whose fields are exactly
 ``_values`` (dense) and/or ``_sparse_values`` (sparse) and nothing else
 persists no ``schema_def``, so the stored row is identical to a legacy
 index and the vectors API serves it natively. Those two names are reserved
