@@ -8,8 +8,8 @@ from msgspec import Struct
 
 from pinecone._internal.config import normalize_host
 from pinecone.models._display import HtmlBuilder, abbreviate_dict, safe_display, truncate_text
+from pinecone.models._mixin import StructDictMixin
 from pinecone.models.assistant._legacy_methods import AssistantModelLegacyMethodsMixin
-from pinecone.models.assistant._mixin import StructDictMixin
 
 
 class AssistantModel(

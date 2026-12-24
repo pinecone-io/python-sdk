@@ -45,7 +45,6 @@ if TYPE_CHECKING:
     from pinecone.client.restore_jobs import RestoreJobs
     from pinecone.grpc import GrpcIndex
     from pinecone.index import Index
-    from pinecone.inference.models.index_embed import IndexEmbed
     from pinecone.models.backups.list import BackupList, RestoreJobList
     from pinecone.models.backups.model import (
         BackupModel,
@@ -65,6 +64,7 @@ if TYPE_CHECKING:
         VectorType,
     )
     from pinecone.models.indexes.index import IndexModel
+    from pinecone.models.indexes.index_embed import IndexEmbed
     from pinecone.models.indexes.read_capacity import ReadCapacityParams
     from pinecone.models.indexes.specs import EmbedConfig
 

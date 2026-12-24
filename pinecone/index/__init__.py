@@ -202,7 +202,7 @@ class Index:
         self._namespace_aliases: NamespaceAliases | None = None
         self._namespaces: Namespaces | None = None
 
-        from pinecone._legacy.async_req import (
+        from pinecone._legacy.async_req import (  # sdk-lint: allow import-layer - adds async_req=
             _DEFAULT_POOL_THREADS,
             install_async_req_support,
         )

@@ -21,6 +21,8 @@ not heuristics:
   resource, ``pinecone.admin`` or the HTTP client at runtime.
 * C10 only the root package itself imports from ``pinecone`` directly. The exceptions
   are in ``ROOT_IMPORTS``.
+* C11 only a backwards-compatibility module imports from a path in ``OLD_PATHS``. The
+  root package may do so under ``TYPE_CHECKING``.
 
 An import that must break a contract carries a marker on one of its lines::
 
@@ -59,11 +61,29 @@ from tests.unit.architecture._rules import RULES, Rule, enforce
 
 RULE = RULES["4"]
 LAZY_RULE = RULES["2"]
+OLD_NAMES_RULE = RULES["9"]
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 SYNC = ("pinecone._client", "pinecone.client", "pinecone.index", "pinecone.grpc")
 ASYNC = ("pinecone.async_client",)
+OLD_PATHS = (
+    "pinecone.__interface__",
+    "pinecone._legacy",
+    "pinecone.admin.resources",
+    "pinecone.config",
+    "pinecone.control",
+    "pinecone.core",
+    "pinecone.data",
+    "pinecone.db_control",
+    "pinecone.db_data",
+    "pinecone.exceptions",
+    "pinecone.inference",
+    "pinecone.models.assistant._mixin",
+    "pinecone.pinecone",
+    "pinecone.pinecone_asyncio",
+    "pinecone.utils.response_info",
+)
 
 _VERSION = "the release workflows write the version into pinecone/__init__.py"
 ROOT_IMPORTS = {
@@ -154,6 +174,18 @@ CONTRACTS = (
             and _under(dst, *CLIENT_MODULES, *RESOURCE_PACKAGES, "pinecone._internal.http_client")
         ),
     ),
+    Contract(
+        "C11",
+        "current code never imports from a backwards-compatibility path",
+        "import from the module that defines the name, not from its old path, the way "
+        "pinecone/_client.py imports IndexEmbed from pinecone.models.indexes.index_embed",
+        lambda src, dst, kind: (
+            _under(dst, *OLD_PATHS)
+            and not _under(src, *OLD_PATHS)
+            and not (src == "pinecone" and kind == "typing")
+        ),
+        OLD_NAMES_RULE,
+    ),
 )
 
 
@@ -201,7 +233,9 @@ def check_layers(root: Path) -> tuple[list[Violation], list[str]]:
     return violations, marker_problems
 
 
-@pytest.mark.parametrize("rule", [RULE, LAZY_RULE], ids=lambda rule: f"rule {rule.key}")
+@pytest.mark.parametrize(
+    "rule", [RULE, LAZY_RULE, OLD_NAMES_RULE], ids=lambda rule: f"rule {rule.key}"
+)
 def test_import_layer_contracts_hold(rule: Rule) -> None:
     violations, marker_problems = check_layers(REPO_ROOT)
     broken = [v for v in violations if v.contract.rule is rule]
@@ -212,6 +246,35 @@ def test_import_layer_contracts_hold(rule: Rule) -> None:
         exemption=how_to_mark("import-layer"),
         stale=marker_problems if rule is RULE else (),
     )
+
+
+def unlisted_old_paths(root: Path) -> list[str]:
+    """Modules that call themselves a backwards-compatibility shim but are not in OLD_PATHS."""
+    found = []
+    for path in files_read_for("import-layer", root):
+        doc = ast.get_docstring(ast.parse(path.read_text(encoding="utf-8"))) or ""
+        module = _module_name(path, root)[0]
+        says_so = doc.startswith(
+            ("Backwards-compatibility shim", "Backwards-compatibility re-export")
+        )
+        if says_so and not _under(module, *OLD_PATHS):
+            rel = path.relative_to(root).as_posix()
+            found.append(f"{rel}:1  {module} is not in OLD_PATHS")
+    return found
+
+
+def test_every_backwards_compatibility_module_is_in_old_paths() -> None:
+    enforce(
+        OLD_NAMES_RULE,
+        unlisted_old_paths(REPO_ROOT),
+        change="add the new path to OLD_PATHS in this file, next to pinecone.exceptions; that "
+        "extends the rule and is not an exemption",
+    )
+
+
+def test_every_old_path_exists() -> None:
+    modules = {_module_name(path, REPO_ROOT)[0] for path in files_read_for("import-layer")}
+    assert set(OLD_PATHS) <= modules
 
 
 def root_imports(root: Path) -> list[tuple[str, str]]:
@@ -314,6 +377,15 @@ def _write(root: Path, rel: str, source: str) -> None:
         ("pinecone/models/thing.py", "from pinecone.async_client.batch import x\n", "C9"),
         ("pinecone/models/thing.py", "from pinecone._internal.http_client import x\n", "C9"),
         ("pinecone/schema_builder.py", "from pinecone.client.indexes import Indexes\n", "C9"),
+        ("pinecone/_client.py", "from pinecone.inference.models import IndexEmbed\n", "C11"),
+        (
+            "pinecone/client/indexes.py",
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from pinecone.db_control import X\n",
+            "C11",
+        ),
+        ("pinecone/models/thing.py", "def f():\n    from ..exceptions import X\n", "C11"),
+        ("pinecone/index/__init__.py", "from pinecone._legacy import async_req\n", "C11"),
+        ("pinecone/__init__.py", "from pinecone.exceptions import X\n", "C11"),
         (
             "pinecone/index/__init__.py",
             "try:\n    from pinecone.client import documents\nexcept ImportError:\n    pass\n",
@@ -350,6 +422,13 @@ def test_check_catches_a_deliberate_violation(
         ("pinecone/async_client/indexes.py", "from pinecone.async_client.helpers import x\n"),
         ("pinecone/async_client/indexes.py", "from pinecone._internal.batch import x\n"),
         ("pinecone/models/thing.py", "from pinecone._internal.validation import x\n"),
+        ("pinecone/client/indexes.py", "from pinecone.utils.filter_builder import Field\n"),
+        ("pinecone/client/indexes.py", "from pinecone._internal.config import PineconeConfig\n"),
+        ("pinecone/db_control/models/thing.py", "from pinecone.db_control.enums import X\n"),
+        (
+            "pinecone/__init__.py",
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from pinecone.exceptions import X\n",
+        ),
         (
             "pinecone/models/thing.py",
             "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from pinecone.index import Index\n",
@@ -380,6 +459,16 @@ def test_sibling_client_import_is_not_read_as_its_package(
     _write(tmp_path, "pinecone/async_client/async_index.py", "")
     _write(tmp_path, rel, "from __future__ import annotations\n" + source)
     assert check_layers(tmp_path) == ([], [])
+
+
+def test_check_catches_an_unlisted_compatibility_module(tmp_path: Path) -> None:
+    doc = '"""Backwards-compatibility shim for :mod:`pinecone`."""\n'
+    _write(tmp_path, "pinecone/data/__init__.py", doc)
+    assert unlisted_old_paths(tmp_path) == []
+    _write(tmp_path, "pinecone/old_things.py", doc)
+    assert unlisted_old_paths(tmp_path) == [
+        "pinecone/old_things.py:1  pinecone.old_things is not in OLD_PATHS"
+    ]
 
 
 @pytest.mark.parametrize(

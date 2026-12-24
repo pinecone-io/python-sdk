@@ -714,7 +714,7 @@ class AsyncIndexes:
             region: Cloud region, e.g. ``"us-east-1"``.
             embed: Embedding configuration. A dict (or
                 :class:`~pinecone.models.indexes.specs.EmbedConfig` /
-                :class:`~pinecone.inference.models.index_embed.IndexEmbed`)
+                :class:`~pinecone.models.indexes.index_embed.IndexEmbed`)
                 with required ``model`` and ``field_map`` (e.g.
                 ``{"text": "chunk_text"}``) and optional ``metric``,
                 ``dimension``, ``read_parameters``, ``write_parameters``.

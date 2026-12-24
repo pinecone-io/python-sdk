@@ -545,7 +545,7 @@ Inference models
    :members:
    :show-inheritance:
 
-.. autoclass:: pinecone.inference.models.index_embed.IndexEmbed
+.. autoclass:: pinecone.models.indexes.index_embed.IndexEmbed
    :members:
    :show-inheritance:
 

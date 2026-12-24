@@ -1,4 +1,4 @@
-"""Backwards-compatibility shim for legacy ``PineconeGRPC``.
+"""The legacy ``PineconeGRPC`` client.
 
 Provides a thin subclass of :class:`pinecone.Pinecone` that exposes
 a legacy ``Index(name, host, **kwargs)`` factory returning a

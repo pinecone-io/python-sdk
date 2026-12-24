@@ -153,7 +153,6 @@ if TYPE_CHECKING:
     from pinecone.grpc import GrpcIndex
     from pinecone.grpc.future import PineconeFuture
     from pinecone.index import Index
-    from pinecone.inference.models.index_embed import IndexEmbed
     from pinecone.models.admin.api_key import APIKeyList, APIKeyModel, APIKeyRole, APIKeyWithSecret
     from pinecone.models.admin.invite import InviteList, InviteModel, InviteStatus
     from pinecone.models.admin.organization import OrganizationList, OrganizationModel
@@ -303,6 +302,7 @@ if TYPE_CHECKING:
         PodSpecInfo,
         ServerlessSpecInfo,
     )
+    from pinecone.models.indexes.index_embed import IndexEmbed
     from pinecone.models.indexes.list import IndexList
     from pinecone.models.indexes.read_capacity import (
         ReadCapacityAutoScaling,
@@ -788,7 +788,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "IncompatibleRestoreJob": ("pinecone.models.incompatible", "IncompatibleRestoreJob"),
     "Index": ("pinecone.index", "Index"),
     "IndexDeployment": ("pinecone.models.indexes.deployment", "IndexDeployment"),
-    "IndexEmbed": ("pinecone.inference.models.index_embed", "IndexEmbed"),
+    "IndexEmbed": ("pinecone.models.indexes.index_embed", "IndexEmbed"),
     "IndexInitFailedError": ("pinecone.errors.exceptions", "IndexInitFailedError"),
     "IndexList": ("pinecone.models.indexes.list", "IndexList"),
     "IndexModel": ("pinecone.models.indexes.index", "IndexModel"),
