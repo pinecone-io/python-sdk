@@ -21,6 +21,16 @@ public repository, where the PyPI trusted publisher and the docs deploy key are.
 - The GitHub CLI, `gh`, signed in.
 - To roll back: the Owner or Maintainer role on the `pinecone` project on PyPI.
 
+Nothing in the workflow waits for an approval, and nothing checks the settings
+that hold publishing. Before a real run, confirm on the public repository and
+on PyPI that:
+
+- the `pypi-prod` environment accepts deployments from `main` only, and
+  administrators can't bypass it;
+- every trusted publisher of `pinecone` on PyPI names an environment, so a job
+  without one can't upload;
+- a tag ruleset stops anyone moving or deleting a `v*` tag.
+
 ## Release a version
 
 The examples release 10.3.1 on the 10.x line. Replace the line, version and
