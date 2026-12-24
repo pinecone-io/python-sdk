@@ -475,7 +475,8 @@ class Indexes:
                 ``dimension=`` is given, or mutually exclusive arguments
                 (``schema=`` with a legacy vector kwarg, or ``deployment=``
                 with ``spec=``) are combined, or *timeout* is a negative value
-                other than ``-1``.
+                other than ``-1``. Also raised if the request holds NaN or
+                infinity.
             :exc:`PineconeTypeError`: If an unsupported legacy keyword (e.g.
                 ``pods=``) or ``spec=IntegratedSpec(...)`` is passed, or if
                 *tags* is not a mapping of ``str`` to ``str``.
@@ -869,7 +870,7 @@ class Indexes:
                 *deployment*/*read_capacity* is combined with the deprecated
                 keyword argument it translates to, or a ``semantic_text``
                 entry in *schema* doesn't name a semantic_text field of the
-                index.
+                index. Also raised if the request holds NaN or infinity.
             :exc:`PineconeTypeError`: If *name* is not a ``str``, if *tags*
                 is not a mapping of ``str`` to ``str``, or if
                 ``embed=`` or ``spec=`` is passed (neither has a translation

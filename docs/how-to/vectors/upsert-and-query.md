@@ -98,7 +98,7 @@ behaves](../../guides/bulk-ingest.md).
 
 For DataFrame input, {meth}`~pinecone.index.Index.upsert_from_dataframe` batches the same
 way (see {doc}`/how-to/vectors/upsert-from-dataframe`). For millions of vectors in cloud
-storage, use {meth}`index.imports.start() <pinecone.client.imports.Imports.start>` (see
+storage, use {meth}`index.bulk_imports.start() <pinecone.client.bulk_imports.BulkImports.start>` (see
 {doc}`/how-to/vectors/bulk-import`).
 
 ### Handling partial failures

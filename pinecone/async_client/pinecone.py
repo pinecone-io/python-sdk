@@ -551,7 +551,7 @@ class AsyncPinecone:
             deletion_protection (DeletionProtection | str | None): ``"enabled"`` or
                 ``"disabled"``. Defaults to ``"disabled"`` server-side when omitted.
             tags (Mapping[str, str] | None): Tags for the new index. When omitted, the
-                server copies the backup's own tags.
+                server copies the backup's own tags. Pass ``{}`` for no tags.
             read_capacity (ReadCapacityParams | dict[str, Any] | None): Read capacity for
                 the restored index. On-demand when omitted.
             deployment (dict[str, Any] | None): Where to create the restored index. The
@@ -565,9 +565,11 @@ class AsyncPinecone:
 
         Raises:
             :exc:`PineconeValueError`: If *name* or *backup_id* is empty,
-                *read_capacity* is an empty dict, or *timeout* is negative and not
-                ``-1``.
-            :exc:`PineconeTypeError`: If *name* or *backup_id* is not a ``str``.
+                *read_capacity* is an empty dict, *tags* has too many entries or a
+                key or value the server does not allow, the request holds NaN or
+                infinity, or *timeout* is negative and not ``-1``.
+            :exc:`PineconeTypeError`: If *name* or *backup_id* is not a ``str``, or
+                *tags* is not a mapping of ``str`` to ``str``.
             :exc:`PineconeTimeoutError`: If the index is not ready within the timeout.
 
         Examples:

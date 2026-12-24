@@ -22,7 +22,7 @@ class ImportValidationResult(StructDictMixin, Struct, kw_only=True, rename="came
     Examples:
         .. code-block:: python
 
-            operation = idx.imports.describe(id=import_id)
+            operation = idx.bulk_imports.describe(id=import_id)
             if operation.validation_result is not None:
                 print(operation.validation_result.import_errors)
     """
@@ -32,7 +32,7 @@ class ImportValidationResult(StructDictMixin, Struct, kw_only=True, rename="came
 
 
 class ImportModel(StructDictMixin, Struct, kw_only=True, rename="camel"):
-    """The current state of one bulk import, as ``index.imports.describe`` reports it.
+    """The current state of one bulk import, as ``index.bulk_imports.describe`` reports it.
 
     A bulk import runs server-side after you start it, so this is the model you poll.
     Three fields answer the questions worth asking: ``status`` says whether it is still
@@ -41,8 +41,8 @@ class ImportModel(StructDictMixin, Struct, kw_only=True, rename="camel"):
     ``Failed``, or ``Cancelled`` — and read ``error`` when it is ``Failed``.
 
     Attributes:
-        id: Identifier of the import, the value to pass back to ``index.imports.describe``
-            and ``index.imports.cancel``.
+        id: Identifier of the import, the value to pass back to ``index.bulk_imports.describe``
+            and ``index.bulk_imports.cancel``.
         uri: Where the data is being read from.
         status: ``Pending``, ``InProgress``, ``Failed``, ``Completed`` or ``Cancelled``.
             The first two mean keep polling; the rest are terminal.
@@ -61,7 +61,7 @@ class ImportModel(StructDictMixin, Struct, kw_only=True, rename="camel"):
     Examples:
         .. code-block:: python
 
-            operation = idx.imports.describe(id=import_id)
+            operation = idx.bulk_imports.describe(id=import_id)
             print(operation.status, operation.percent_complete, operation.records_imported)
             if operation.status == "Failed":
                 print(operation.error)
@@ -83,7 +83,7 @@ class ImportModel(StructDictMixin, Struct, kw_only=True, rename="camel"):
 
 
 class StartImportResponse(StructDictMixin, Struct, kw_only=True):
-    """The handle ``index.imports.start`` returns: an ID, and nothing else yet.
+    """The handle ``index.bulk_imports.start`` returns: an ID, and nothing else yet.
 
     Starting an import is asynchronous, so this comes back before any data has been read.
     Keep the ``id`` — it is the only way to check on the import afterwards, or to cancel
@@ -91,8 +91,8 @@ class StartImportResponse(StructDictMixin, Struct, kw_only=True):
 
     Attributes:
         id: Identifier of the import just created. Pass it to
-            ``index.imports.describe`` to poll :class:`ImportModel`, or to
-            ``index.imports.cancel`` to stop it.
+            ``index.bulk_imports.describe`` to poll :class:`ImportModel`, or to
+            ``index.bulk_imports.cancel`` to stop it.
 
     .. seealso::
        `Bulk importing vectors <https://sdk.pinecone.io/python/how-to/vectors/bulk-import.html>`__

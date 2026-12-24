@@ -10,11 +10,10 @@ and that a dict carrying ``queries`` is refused rather than forwarded.
 
 ``IndexDescription``'s fullness fields are respelled ``memoryFullness`` /
 ``storageFullness`` (``db_data_2026-07.oas.yaml:1949,1953``). This corrects the OAS to
-match the wire: they are proto fields 7 and 8, ``memory_fullness`` / ``storage_fullness``
-(pinecone-db ``pc-outer-protos/src/pinecone-specs/vector_service.proto:626-630`` @
-``f6fd0a40``), and JSON transcoding camelCases them. ``TestFullnessCasing`` asserts both
-directions so the ``rename="camel"`` that already made this work cannot be dropped
-silently.
+match the wire: they are proto fields 7 and 8, ``memory_fullness`` /
+``storage_fullness``, and JSON transcoding camelCases them. ``TestFullnessCasing``
+asserts both directions so the ``rename="camel"`` that already made this work cannot be
+dropped silently.
 
 ``Vector.metadata`` becomes a map of ``MetadataValue``: string, number, boolean, or list
 of strings (``db_data_2026-07.oas.yaml:2662-2669``, ``:2714-2724``). The server has always
@@ -211,7 +210,6 @@ class TestMetadataValueTyping:
             VectorFactory.build({"id": "v1", "values": [0.1], "metadata": {"f": value}})
 
     def test_the_message_is_the_servers_message_verbatim(self) -> None:
-        """pinecone-db ``pc-metadata-filtering/src/metadata/compiler.rs:1750`` @ ``f6fd0a40``."""
         with pytest.raises(PineconeTypeError) as excinfo:
             VectorFactory.build(
                 {"id": "v1", "values": [0.1], "metadata": {"price": {"color": "red"}}}
@@ -286,9 +284,8 @@ class TestMetadataValueTyping:
             )
 
     def test_a_none_value_is_accepted_because_the_server_strips_it(self) -> None:
-        """``NullHandling::Strip`` — pinecone-db ``pc-utils/src/prost_util.rs:75-126`` @
-        ``f6fd0a40``. Rejecting it here would break callers whose key is silently dropped
-        today. See the SPEC-vs-BACKEND question filed alongside this change.
+        """Rejecting it here would break callers whose key is silently dropped today.
+        See the SPEC-vs-BACKEND question filed alongside this change.
         """
         result = VectorFactory.build({"id": "v1", "values": [0.1], "metadata": {"tag": None}})
 

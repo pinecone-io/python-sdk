@@ -9,7 +9,7 @@ which is gitignored. Each shared style's README lists its rules.
 
 | Rule | Level | Why | Flags |
 | --- | --- | --- | --- |
-| `PrivateRepo` | warning | Docs readers can't see Pinecone's private repositories, so naming one explains nothing. Off for PR descriptions. | `pinecone-db` |
+| `PrivateRepo` | warning | Docs readers can't see Pinecone's private repositories, so naming one explains nothing. Off for PR descriptions. | The backend repository's name |
 
 To bump the shared styles, change the SHA in every `Packages` line, run
 `vale sync`, and lint the docs and docstrings.

@@ -99,7 +99,7 @@ for match in results.matches:
 ```
 
 `upsert_records`, `search`, `search_records` and the bulk-import methods on
-`index.imports` are also on `GrpcIndex`, but they go over REST because the gRPC API has no equivalent.
+`index.bulk_imports` are also on `GrpcIndex`, but they go over REST because the gRPC API has no equivalent.
 
 Numbers read back by `fetch` and `query` can differ in type and precision from what
 the HTTP `Index` returns for the same record:

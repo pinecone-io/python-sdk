@@ -466,7 +466,7 @@ _MAX_TAG_KEY_LEN = 80
 _MAX_TAG_VAL_LEN = 120
 
 
-def validate_index_tags(tags: Mapping[str, str] | None) -> None:
+def validate_index_tags(tags: Mapping[str, str] | None, *, allow_empty: bool = False) -> None:
     """Validate index tags against the 2026-07 IndexTags contract.
 
     Keys: 1-80 ASCII alphanumerics, ``_`` or ``-``. Values: 0-120 printable
@@ -475,12 +475,15 @@ def validate_index_tags(tags: Mapping[str, str] | None) -> None:
     or a value has the wrong type, and
     :class:`~pinecone.errors.exceptions.PineconeValueError` naming the
     offending key and the limit.
+
+    An empty mapping is refused unless *allow_empty* is true. A restore allows
+    it, because there it means "don't copy the backup's tags".
     """
     if tags is None:
         return
     if not isinstance(tags, Mapping):
         raise PineconeTypeError(f"tags must be a mapping of str to str, got {type(tags).__name__}")
-    if not tags:
+    if not tags and not allow_empty:
         raise PineconeValueError("tags cannot be an empty dict")
     if len(tags) > _MAX_TAGS:
         raise ValidationError(f"tags exceeded the maximum of {_MAX_TAGS}. Got {len(tags)} tags.")

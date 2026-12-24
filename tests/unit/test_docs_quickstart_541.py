@@ -2,7 +2,7 @@
 
 ``docs/getting-started/quickstart.md`` used to create an index with a schema
 naming a custom dense-vector field and then drive it with ``index.upsert()`` /
-``index.query()``. pinecone-db refuses that pairing: any user-supplied schema
+``index.query()``. The server refuses that pairing: any user-supplied schema
 containing a vector field makes the index documents-only, because the legacy
 vector fields are named ``_values``/``_sparse_values`` and a leading underscore
 is rejected at create time, so no schema a user can write keeps the vectors API.

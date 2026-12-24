@@ -400,7 +400,8 @@ class AsyncBackups:
             deletion_protection (DeletionProtection | str | None): ``"enabled"`` or
                 ``"disabled"``. Defaults to ``"disabled"`` server-side when omitted.
             tags (Mapping[str, str] | None): Optional key-value tags for the new index.
-                When omitted, the server copies the backup's own tags.
+                When omitted, the server copies the backup's own tags. Pass
+                ``{}`` to restore without any tags.
             read_capacity (ReadCapacityParams | dict[str, Any] | None): Optional
                 read capacity for the restored index — ``{"mode": "OnDemand"}`` or
                 ``{"mode": "Dedicated", "dedicated": {"node_type": ..., "shards": ...,
@@ -437,9 +438,12 @@ class AsyncBackups:
 
         Raises:
             :exc:`PineconeValueError`: If *name* or *backup_id* is empty,
-                *read_capacity* is an empty dict, or *timeout* is negative and not
-                ``-1``. Raised before any request is sent.
-            :exc:`PineconeTypeError`: If *name* or *backup_id* is not a ``str``.
+                *read_capacity* is an empty dict, *tags* has too many entries or a
+                key or value the server does not allow, the request holds NaN or
+                infinity, or *timeout* is negative and not ``-1``. Raised before any
+                request is sent.
+            :exc:`PineconeTypeError`: If *name* or *backup_id* is not a ``str``, or
+                *tags* is not a mapping of ``str`` to ``str``.
             :exc:`PineconeTimeoutError`: If the index is not ready within the timeout.
             :exc:`IndexInitFailedError`: If the index enters ``InitializationFailed`` state.
             :exc:`IndexTerminatedError`: If the index enters ``Failed``,

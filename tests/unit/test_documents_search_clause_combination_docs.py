@@ -1,14 +1,13 @@
 """Search docs state how fields and clauses combine, and the examples run.
 
-The rules come from pinecone-db: ``pc-tantivy-utils`` ``MergedTantivyQueryBuilder``
-joins every ``text`` and ``query_string`` clause into one Tantivy query with ``" OR "``
-(one ``field:(terms)`` clause per field a ``text`` clause names), and the query router
-adds one such clause per entry in ``fields``. Scores summing across matched clauses,
-identical clauses collapsing to one, and ``^N`` multiplying were observed against
-production on 2026-10-09 (``pinecone==10.1.0rc1``, API 2026-07), not read in source.
-A ``text`` and a ``query_string`` clause for the same words are two clauses, so their
-scores add up; under rank fusion every clause, a repeated one included, is its own ranked
-list. Both were observed against a local pinecone-db server.
+The rules come from the server, which joins every ``text`` and ``query_string`` clause
+into one Tantivy query with ``" OR "`` (one ``field:(terms)`` clause per field a
+``text`` clause names), and adds one such clause per entry in ``fields``. Scores summing
+across matched clauses, identical clauses collapsing to one, and ``^N`` multiplying were
+observed against production on 2026-10-09 (``pinecone==10.1.0rc1``, API 2026-07), not
+read in source. A ``text`` and a ``query_string`` clause for the same words are two
+clauses, so their scores add up; under rank fusion every clause, a repeated one
+included, is its own ranked list. Both were observed against a local server.
 """
 
 from __future__ import annotations

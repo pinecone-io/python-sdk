@@ -24,7 +24,7 @@ def _numbers_as_floats(value: Any) -> Any:
     """Normalize numbers to floats, as protobuf ``Struct`` does before the server renders them.
 
     ``Struct``'s only numeric kind is ``double``, so an integer reaches the server's error
-    message as ``10.0``, not ``10`` (pinecone-db ``pc-utils/src/prost_util.rs:89-94``).
+    message as ``10.0``, not ``10``.
     Reproducing that is what makes the SDK's message byte-identical to the server's rather than
     merely similar.
     """
@@ -53,9 +53,7 @@ def _render_metadata_value(value: Any) -> str:
     """Render *value* the way the server renders it when it rejects it.
 
     Compact JSON, truncated to :data:`_METADATA_DISPLAY_LENGTH` UTF-8 *bytes* — the server
-    counts bytes — with a ``...`` suffix. pinecone-db
-    ``pc-metadata-filtering/src/metadata/compiler.rs:246-254`` over
-    ``pc-utils/src/string_util.rs:68``.
+    counts bytes — with a ``...`` suffix.
     """
     # A value that is not JSON-encodable (JSON has no spelling for NaN or infinity) never
     # reaches the server, so it has no server rendering to match. It still has to appear in
@@ -81,10 +79,9 @@ def _reject_metadata_value(field: str, value: Any) -> None:
 def _validate_metadata(metadata: dict[str, Any]) -> None:
     """Reject metadata values the server would reject, before the request is sent.
 
-    The server's rule (pinecone-db ``pc-metadata-filtering/src/metadata/compiler.rs:218-281``):
-    every value is a string, a number, a boolean, or a list whose every element is a string. A
-    nested object, or a list with a non-string in it, is a 400 — and on a batch upsert it is a
-    400 for the whole batch, which is what makes the scan worth its cost.
+    The server's rule: every value is a string, a number, a boolean, or a list whose every
+    element is a string. A nested object, or a list with a non-string in it, is a 400 — and on a
+    batch upsert it is a 400 for the whole batch, which is what makes the scan worth its cost.
 
     A ``None`` the caller writes as a metadata value passes this check and is sent as a null,
     on REST and gRPC alike, and the server rejects it with a 400. The SDK never adds one itself:
