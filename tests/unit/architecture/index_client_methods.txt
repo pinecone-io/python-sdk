@@ -9,19 +9,19 @@
 # Write each entry as "name - reason".
 # A bare name is allowed on Index, AsyncIndex and GrpcIndex.
 # "Class: name" is allowed on that class only.
-cancel_import - bulk import, not yet on a resource
+cancel_import - older name for index.bulk_imports.cancel
 close - client lifecycle
 create_namespace - older name for index.namespaces.create
 delete - vector operation
 delete_namespace - older name for index.namespaces.delete
-describe_import - bulk import, not yet on a resource
+describe_import - older name for index.bulk_imports.describe
 describe_index_stats - vector operation
 describe_namespace - older name for index.namespaces.describe
 fetch - vector operation
 fetch_by_metadata - vector operation
 list - vector operation
-list_imports - bulk import, not yet on a resource
-list_imports_paginated - bulk import, not yet on a resource
+list_imports - older name for index.bulk_imports.list
+list_imports_paginated - older name for index.bulk_imports.list_paginated
 list_namespaces - older name for index.namespaces.list
 list_namespaces_paginated - older name for index.namespaces.list_paginated
 list_paginated - vector operation
@@ -29,7 +29,7 @@ query - vector operation
 query_namespaces - vector operation
 search - legacy Records API
 search_records - older name for index.search
-start_import - bulk import, not yet on a resource
+start_import - older name for index.bulk_imports.start
 update - vector operation
 upsert - vector operation
 upsert_from_dataframe - vector operation

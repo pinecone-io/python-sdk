@@ -55,7 +55,6 @@ VECTOR_METHODS = frozenset(
 
 _ASSISTANT = "an alias that wraps pc.assistants in a new proxy on each access"
 _RESTORE = "restore from a backup, not yet on a resource"
-_IMPORT = "bulk import, not yet on a resource"
 EXEMPT = {
     "Pinecone.assistant": _ASSISTANT,
     "Pinecone.create_index_from_backup": _RESTORE,
@@ -63,21 +62,6 @@ EXEMPT = {
     "AsyncPinecone.create_index_from_backup": _RESTORE,
     "PineconeGRPC.assistant": _ASSISTANT,
     "PineconeGRPC.create_index_from_backup": _RESTORE,
-    "Index.cancel_import": _IMPORT,
-    "Index.describe_import": _IMPORT,
-    "Index.list_imports": _IMPORT,
-    "Index.list_imports_paginated": _IMPORT,
-    "Index.start_import": _IMPORT,
-    "AsyncIndex.cancel_import": _IMPORT,
-    "AsyncIndex.describe_import": _IMPORT,
-    "AsyncIndex.list_imports": _IMPORT,
-    "AsyncIndex.list_imports_paginated": _IMPORT,
-    "AsyncIndex.start_import": _IMPORT,
-    "GrpcIndex.cancel_import": _IMPORT,
-    "GrpcIndex.describe_import": _IMPORT,
-    "GrpcIndex.list_imports": _IMPORT,
-    "GrpcIndex.list_imports_paginated": _IMPORT,
-    "GrpcIndex.start_import": _IMPORT,
 }
 
 

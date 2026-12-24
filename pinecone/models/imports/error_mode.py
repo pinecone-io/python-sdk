@@ -8,7 +8,7 @@ from enum import Enum
 class ImportErrorMode(str, Enum):
     """What a bulk import does when one record fails: skip it, or stop.
 
-    Pass this as ``error_mode`` on ``start_import``. The choice is about how you would
+    Pass this as ``error_mode`` on ``index.bulk_imports.start``. The choice is about how you would
     rather find out about bad data:
 
     - ``ABORT`` surfaces the first bad record immediately and imports nothing, which
@@ -26,7 +26,7 @@ class ImportErrorMode(str, Enum):
 
             from pinecone import ImportErrorMode
 
-            operation = idx.start_import(
+            operation = idx.bulk_imports.start(
                 uri="s3://acme-exports/articles/", error_mode=ImportErrorMode.CONTINUE
             )
 

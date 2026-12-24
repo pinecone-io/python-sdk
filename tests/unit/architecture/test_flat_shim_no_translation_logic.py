@@ -39,7 +39,6 @@ CLASSES = {
 }
 
 _RESTORE = "restore from a backup, not yet on a resource"
-_IMPORT = "bulk import, not yet on a resource"
 _CLIENT = "builds a client, so there is no replacement to call"
 EXEMPT = {
     "Pinecone.index": _CLIENT,
@@ -48,21 +47,6 @@ EXEMPT = {
     "AsyncPinecone.index": _CLIENT,
     "AsyncPinecone.IndexAsyncio": _CLIENT,
     "AsyncPinecone.create_index_from_backup": _RESTORE,
-    "Index.cancel_import": _IMPORT,
-    "Index.describe_import": _IMPORT,
-    "Index.list_imports": _IMPORT,
-    "Index.list_imports_paginated": _IMPORT,
-    "Index.start_import": _IMPORT,
-    "AsyncIndex.cancel_import": _IMPORT,
-    "AsyncIndex.describe_import": _IMPORT,
-    "AsyncIndex.list_imports": _IMPORT,
-    "AsyncIndex.list_imports_paginated": _IMPORT,
-    "AsyncIndex.start_import": _IMPORT,
-    "GrpcIndex.cancel_import": _IMPORT,
-    "GrpcIndex.describe_import": _IMPORT,
-    "GrpcIndex.list_imports": _IMPORT,
-    "GrpcIndex.list_imports_paginated": _IMPORT,
-    "GrpcIndex.start_import": _IMPORT,
 }
 
 LOGIC: dict[type[ast.AST], str] = {

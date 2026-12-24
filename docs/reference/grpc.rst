@@ -46,11 +46,11 @@ directly.
 - **Namespace aliases**: :attr:`~pinecone.grpc.GrpcIndex.namespace_aliases`, a
   :class:`~pinecone.grpc.namespace_aliases.GrpcNamespaceAliases` resource (``create``, ``describe``, ``update``,
   ``delete``, ``list``, ``list_paginated``). See `GrpcNamespaceAliases`_ below.
-- **Bulk import**: :meth:`~pinecone.grpc.GrpcIndex.start_import`,
-  :meth:`~pinecone.grpc.GrpcIndex.describe_import`,
-  :meth:`~pinecone.grpc.GrpcIndex.cancel_import`,
-  :meth:`~pinecone.grpc.GrpcIndex.list_imports`,
-  :meth:`~pinecone.grpc.GrpcIndex.list_imports_paginated`
+- **Bulk import**: :attr:`~pinecone.grpc.GrpcIndex.bulk_imports`, a
+  :class:`~pinecone.client.bulk_imports.BulkImports` resource (``start``, ``describe``, ``cancel``, ``list``,
+  ``list_paginated``), which sends these requests over REST. The flat methods it replaces
+  (``start_import``, ``describe_import``, ``cancel_import``, ``list_imports``,
+  ``list_imports_paginated``) still work and are deprecated.
 - **Async variants**: :meth:`~pinecone.grpc.GrpcIndex.upsert_async`,
   :meth:`~pinecone.grpc.GrpcIndex.query_async`,
   :meth:`~pinecone.grpc.GrpcIndex.query_namespaces_async`,

@@ -98,9 +98,8 @@ for match in results.matches:
     print(match.id, match.score)
 ```
 
-`upsert_records`, `search`, `search_records` and the bulk-import methods (`start_import`,
-`describe_import`, `cancel_import`, `list_imports`, `list_imports_paginated`) are also on
-`GrpcIndex`, but they go over REST because the gRPC API has no equivalent.
+`upsert_records`, `search`, `search_records` and the bulk-import methods on
+`index.bulk_imports` are also on `GrpcIndex`, but they go over REST because the gRPC API has no equivalent.
 
 Numbers read back by `fetch` and `query` can differ in type and precision from what
 the HTTP `Index` returns for the same record:
