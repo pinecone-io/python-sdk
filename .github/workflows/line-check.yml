@@ -119,7 +119,7 @@ jobs:
               jq -r '
                 (.since // "the first commit") as $since
                 | if (.changed | length) == 0 then
-                    "No file changed since \($since), so the public-content scan has nothing to read."
+                    "Every file at this commit is as it was at \($since), so the public-content scan has nothing to read."
                   else
                     "The public-content scan reads the \(.changed | length) files changed since \($since)."
                   end

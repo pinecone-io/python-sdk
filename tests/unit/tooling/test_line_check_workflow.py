@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -259,7 +260,61 @@ def test_summary_says_when_there_is_nothing_to_scan(tmp_path: Path) -> None:
     assert summary.startswith("## Line 10.x at the tip of its branch\n")
     assert "- Refused: the version files disagree\n" in summary
     assert summary.endswith(
-        "No file changed since v10.3.0, so the public-content scan has nothing to read.\n"
+        "Every file at this commit is as it was at v10.3.0, "
+        "so the public-content scan has nothing to read.\n"
+    )
+
+
+@needs_shell
+def test_summary_of_a_commit_that_only_deletes_files_says_nothing_is_new(tmp_path: Path) -> None:
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    env = {
+        **os.environ,
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@example.com",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@example.com",
+    }
+
+    def git(*args: str) -> str:
+        return subprocess.run(  # noqa: S603
+            ["git", "-C", str(origin), *args],  # noqa: S607
+            env=env,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    git("init", "-q")
+    (origin / "kept.txt").write_text("kept\n")
+    (origin / "gone.txt").write_text("gone\n")
+    git("add", ".")
+    git("commit", "-q", "-m", "start")
+    git("tag", "v1.0.0")
+    git("rm", "-q", "gone.txt")
+    git("commit", "-q", "-m", "delete")
+    sha = git("rev-parse", "HEAD")
+    real_lines_py = (
+        f'script=$1; shift; exec "{sys.executable}" "{REPO_ROOT}/$script" "$@" --repo "{origin}"'
+    )
+
+    scope = step_named("plan", "Find the files changed since the line started")
+    result = run_step(
+        scope, tmp_path, real_lines_py, SHA=sha, SINCE="v1.0.0", GIT_CONFIG_NOSYSTEM="1"
+    )
+    assert result.returncode == 0, result.stderr
+    assert outputs(tmp_path) == {"changed": "0", "exclude": "kept.txt"}
+
+    (tmp_path / "plan.json").write_text(json.dumps({**PLAN, "sha": sha, "warnings": []}))
+    result = run_step(step_named("plan", "Summarize"), tmp_path, LINE="10.x", REF="")
+    assert result.returncode == 0, result.stderr
+    summary = (tmp_path / "summary").read_text()
+    assert summary.endswith(
+        "Every file at this commit is as it was at v1.0.0, "
+        "so the public-content scan has nothing to read.\n"
     )
 
 
