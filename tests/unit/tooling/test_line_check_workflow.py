@@ -267,6 +267,7 @@ def test_summary_says_when_there_is_nothing_to_scan(tmp_path: Path) -> None:
 
 @needs_shell
 def test_summary_of_a_commit_that_only_deletes_files_says_nothing_is_new(tmp_path: Path) -> None:
+    pytest.importorskip("tomllib", reason="lines.py needs Python 3.11 or newer")
     origin = tmp_path / "origin"
     origin.mkdir()
     env = {
