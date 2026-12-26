@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from pinecone._internal.config import normalize_host
+from pinecone._internal.validation import RESERVED_DEFAULT_NAMESPACE
 from pinecone.errors.exceptions import PineconeTypeError, PineconeValueError, ValidationError
 from pinecone.models.vectors.search import SearchQuery
 from pinecone.models.vectors.vector import Vector
@@ -88,6 +89,15 @@ def _validate_host(host: str) -> str:
             f"host {host!r} does not appear to be a valid URL (must contain a dot or 'localhost')"
         )
     return normalized
+
+
+def _deduplicate_query_namespaces(namespaces: Sequence[str]) -> list[str]:
+    """Keep the first spelling of each vector namespace for requests and ns_usage."""
+    unique: dict[str, str] = {}
+    for name in namespaces:
+        key = RESERVED_DEFAULT_NAMESPACE if name == "" else name
+        unique.setdefault(key, name)
+    return list(unique.values())
 
 
 _ALLOWED_SEARCH_VECTOR_KEYS: frozenset[str] = frozenset(

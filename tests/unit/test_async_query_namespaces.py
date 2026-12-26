@@ -144,6 +144,19 @@ class TestAsyncQueryNamespacesDedup:
             called_namespaces = sorted(c.kwargs["namespace"] for c in mock_query.call_args_list)
             assert called_namespaces == ["a", "b"]
 
+    @pytest.mark.asyncio
+    async def test_default_namespace_uses_first_spelling(self) -> None:
+        idx = _make_index()
+        response = _make_query_response([_scored("guide", 0.9)])
+
+        with patch.object(idx, "query", return_value=response) as mock_query:
+            result = await idx.query_namespaces(
+                vector=[0.1], namespaces=["__default__", ""], metric="cosine"
+            )
+
+        mock_query.assert_awaited_once()
+        assert list(result.ns_usage) == ["__default__"]
+
 
 class TestAsyncQueryNamespacesDefaultTopK:
     @pytest.mark.asyncio

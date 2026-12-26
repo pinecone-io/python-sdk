@@ -104,6 +104,16 @@ def test_query_namespaces_deduplicates_namespaces() -> None:
     assert mock_channel.query.call_count == 1
 
 
+def test_query_namespaces_uses_default_once() -> None:
+    idx, mock_channel = _make_grpc_index()
+    mock_channel.query.return_value = {"matches": [], "namespace": "__default__"}
+
+    idx.query_namespaces(vector=[0.1], namespaces=["", "__default__"], metric="cosine")
+
+    mock_channel.query.assert_called_once()
+    assert mock_channel.query.call_args.kwargs["namespace"] is None
+
+
 def test_query_namespaces_async_returns_future() -> None:
     """query_namespaces_async returns a PineconeFuture wrapping QueryNamespacesResults."""
     idx, mock_channel = _make_grpc_index()
