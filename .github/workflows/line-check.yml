@@ -17,7 +17,7 @@ run-name: Line check ${{ inputs.line || github.base_ref }} at ${{ inputs.ref || 
 
 on:
   pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review]
+    types: [opened, reopened, synchronize]
     branches: ['release-*']
   workflow_dispatch:
     inputs:

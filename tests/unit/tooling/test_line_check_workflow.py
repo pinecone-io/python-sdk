@@ -148,7 +148,7 @@ def pull_request(head: str | None, *, base: str, private: bool) -> dict[str, Any
 def test_pull_requests_to_a_line_branch_and_dispatches_run_it() -> None:
     assert set(WORKFLOW[True]) == {"pull_request_target", "workflow_dispatch"}
     assert WORKFLOW[True]["pull_request_target"] == {
-        "types": ["opened", "reopened", "synchronize", "ready_for_review"],
+        "types": ["opened", "reopened", "synchronize"],
         "branches": ["release-*"],
     }
     inputs = WORKFLOW[True]["workflow_dispatch"]["inputs"]
