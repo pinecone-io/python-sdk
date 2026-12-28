@@ -15,7 +15,13 @@ A body made only of ``str``, ``int``, ``float``, ``bool``, ``None``, ``dict``,
 ``list`` and ``tuple`` within those limits goes straight to msgspec after a scan that
 compares types in C. Anything else is first rebuilt from builtins by a slower walk.
 That walk writes a dict key whose type subclasses ``str``, such as a ``str`` enum
-member, as its string, as :func:`json.dumps` does.
+member, as its string, as :func:`json.dumps` does, and a dataclass as the public
+attributes the instance holds.
+
+Another thread may change a body while it is encoded. The walk copies each dict and
+list in one call into C, which no other thread can interrupt, before it reads the
+items. Such a change may or may not reach the request, but the walk does not raise
+because of it.
 """
 
 from __future__ import annotations
@@ -26,6 +32,7 @@ import json
 import uuid
 from enum import Enum
 from itertools import chain, compress
+from types import MemberDescriptorType
 from typing import Any
 
 import msgspec
@@ -49,6 +56,8 @@ _is_dict = frozenset({dict}).__contains__
 _is_sequence = frozenset({list, tuple}).__contains__
 _is_int = frozenset({int}).__contains__
 _is_str = frozenset({str}).__contains__
+
+_UNSET: Any = object()
 
 # A sequence longer than this is scanned on its own; shorter ones are scanned
 # together with their siblings so a body of many small dicts and lists is not
@@ -97,7 +106,11 @@ def loads(data: bytes | bytearray | memoryview | str) -> Any:
 
 
 def _scan(values: Any, children: list[Any]) -> bool:
-    """Return whether the items of *values* pass :func:`_scan_body`, collecting containers."""
+    """Return whether the items of *values* pass :func:`_scan_body`, collecting containers.
+
+    Also ``False`` when another thread changes *values* between two steps of the scan and
+    its integers can no longer be compared.
+    """
     types = set(map(type, values))
     if not types <= _PLAIN_TYPES:
         return False
@@ -106,7 +119,10 @@ def _scan(values: Any, children: list[Any]) -> bool:
             ints = values
         else:
             ints = list(compress(values, map(_is_int, map(type, values))))
-        if min(ints) < _INT_MIN or max(ints) > _INT_MAX:
+        try:
+            if min(ints) < _INT_MIN or max(ints) > _INT_MAX:
+                return False
+        except (TypeError, ValueError):
             return False
     if not types.isdisjoint(_CONTAINER_TYPES):
         children.extend(compress(values, map(_is_container, map(type, values))))
@@ -185,30 +201,55 @@ def _to_plain(value: Any, depth: int) -> Any:
         return _checked_int(int.__int__(value))
     if isinstance(value, dict):
         _enter(depth)
-        result: dict[str, Any] = {}
-        for key, item in value.items():
-            if type(key) is not str:
-                if not isinstance(key, str):
-                    raise JSONEncodeError("Dict key must be str")
-                key = str.__str__(key)
-            _checked_str(key)
-            result[key] = _to_plain(item, depth + 1)
-        return result
+        return _plain_object(list(dict.items(value)), depth)
     if isinstance(value, list) or kind is tuple:
         _enter(depth)
+        if kind is not tuple:
+            value = list.copy(value)
         children: list[Any] = []
         if _scan(value, children) and not children:
             _checked_str("".join(compress(value, map(_is_str, map(type, value)))))
-            return value if kind is list or kind is tuple else list(value)
+            return value
         return [_to_plain(item, depth + 1) for item in value]
-    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+    if "__dataclass_fields__" in kind.__dict__:
         _enter(depth)
-        return {
-            field.name: _to_plain(getattr(value, field.name), depth + 1)
-            for field in dataclasses.fields(value)
-            if not field.name.startswith("_")
-        }
+        return _plain_object(_public_attributes(value), depth)
     raise JSONEncodeError(f"Type is not JSON serializable: {_type_name(kind)}")
+
+
+def _plain_object(items: list[tuple[Any, Any]], depth: int) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, item in items:
+        if type(key) is not str:
+            if not isinstance(key, str):
+                raise JSONEncodeError("Dict key must be str")
+            key = str.__str__(key)
+        _checked_str(key)
+        result[key] = _to_plain(item, depth + 1)
+    return result
+
+
+def _public_attributes(value: Any) -> list[tuple[Any, Any]]:
+    """Return the public attributes the dataclass instance *value* holds.
+
+    A field that was never set is left out. A class that declares ``__slots__`` is
+    read by its fields alone, even if its instances also have a ``__dict__``.
+    """
+    kind = type(value)
+    instance_dict: Any = getattr(value, "__dict__", None)
+    fields_only = instance_dict is None or "__slots__" in kind.__dict__
+    held = [
+        (field.name, getattr(value, field.name, _UNSET))
+        for field in dataclasses.fields(value)
+        if fields_only or type(getattr(kind, field.name, None)) is MemberDescriptorType
+    ]
+    if not fields_only:
+        held += list(dict.items(instance_dict))
+    return [
+        (name, item)
+        for name, item in held
+        if item is not _UNSET and not (isinstance(name, str) and name.startswith("_"))
+    ]
 
 
 def _enter(depth: int) -> None:

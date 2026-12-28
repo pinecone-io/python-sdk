@@ -25,6 +25,7 @@ import json
 import math
 import sys
 from collections.abc import Callable, Iterator
+from functools import cached_property
 from typing import Any
 from unittest import mock
 
@@ -87,6 +88,11 @@ ENCODE_ALLOWLIST: dict[str, tuple[str, Callable[[bytes], bytes]]] = {
         "orjson rounds a UTC offset of 23:59:30 or more to 23:60 without carrying the "
         "minute. The SDK writes 24:00. No timezone in use has such an offset.",
         _carry_offset_minutes,
+    ),
+    "orjson-inherited-slots": (
+        "orjson leaves out the fields a dataclass inherits from a slots=True parent when "
+        "the subclass itself has no slots. The SDK sends them.",
+        _same_bytes,
     ),
 }
 
@@ -307,6 +313,131 @@ def test_str_subclass_keys_are_sent_as_json_dumps_writes_them(value: Any) -> Non
     assert _assert_same_encoding(body) == "sent, identical bytes"
     expected = json.dumps(body, separators=(",", ":"), ensure_ascii=False, default=vars)
     assert _encode_json(body) == expected.replace(',"_hidden":null', "").encode()
+
+
+@dataclasses.dataclass
+class _Source:
+    title: str
+
+    @cached_property
+    def slug(self) -> str:
+        return self.title.lower()
+
+
+@dataclasses.dataclass
+class _LateFields:
+    title: str
+    version: int = dataclasses.field(default=2, init=False)
+    summary: str = dataclasses.field(init=False)
+
+
+@dataclasses.dataclass(frozen=True)
+class _Frozen:
+    title: str
+    _private: int = 1
+
+
+@dataclasses.dataclass(slots=True)
+class _Slotted:
+    title: str
+    _private: int = 1
+
+
+@dataclasses.dataclass(slots=True)
+class _SlottedOverDict(_Source):
+    year: int = 80
+
+
+@dataclasses.dataclass
+class _DictOverSlotted(_Slotted):
+    year: int = 80
+
+
+class _Undecorated(_Source):
+    pass
+
+
+def _holding(value: Any, **attributes: Any) -> Any:
+    for name, item in attributes.items():
+        setattr(value, name, item)
+    return value
+
+
+def _having_read_slug() -> _Source:
+    source = _Source("Rome")
+    assert source.slug == "rome"
+    return source
+
+
+def _without_title() -> _Source:
+    source = _Source("Rome")
+    del source.title
+    return source
+
+
+def _with_int_attribute_name() -> _Source:
+    source = _Source("Rome")
+    vars(source)[1] = "one"  # type: ignore[index]
+    return source
+
+
+@pytest.mark.parametrize(
+    ("value", "outcome"),
+    [
+        (_Source("Rome"), "sent, identical bytes"),
+        (_having_read_slug(), "sent, identical bytes"),
+        (_holding(_Source("Rome"), url="/rome", _seen=1), "sent, identical bytes"),
+        (_without_title(), "sent, identical bytes"),
+        (_LateFields("Rome"), "sent, identical bytes"),
+        (_holding(_LateFields("Rome"), summary="s", version=3), "sent, identical bytes"),
+        (_Frozen("Rome"), "sent, identical bytes"),
+        (_Slotted("Rome"), "sent, identical bytes"),
+        (_holding(_SlottedOverDict("Rome"), url="/rome"), "sent, identical bytes"),
+        (_Source([_having_read_slug()]), "sent, identical bytes"),  # type: ignore[arg-type]
+        (_Undecorated("Rome"), "PineconeTypeError"),
+        (_Source, "PineconeTypeError"),
+        (_with_int_attribute_name(), "PineconeTypeError"),
+    ],
+    ids=[
+        "plain",
+        "read-cached-property",
+        "attributes-added-later",
+        "deleted-field",
+        "fields-never-set",
+        "fields-set-later",
+        "frozen",
+        "slots",
+        "slots-over-a-dict-parent",
+        "nested",
+        "undecorated-subclass",
+        "the-class-itself",
+        "attribute-name-not-a-str",
+    ],
+)
+def test_dataclass_attributes_match_orjson(value: Any, outcome: str) -> None:
+    assert _assert_same_encoding({"documents": [{"source": value}]}) == outcome
+
+
+class _ShoutingDict(dict):  # type: ignore[type-arg]
+    def items(self) -> Any:
+        return [(key.upper(), item) for key, item in super().items()]
+
+
+class _DoublingList(list):  # type: ignore[type-arg]
+    def __iter__(self) -> Iterator[Any]:
+        return iter([item * 2 for item in super().__iter__()])
+
+
+@pytest.mark.parametrize("value", [_ShoutingDict(a=1), _DoublingList([1, 2])], ids=["dict", "list"])
+def test_a_container_subclass_is_read_from_its_own_storage(value: Any) -> None:
+    assert _assert_same_encoding({"documents": [{"v": value}]}) == "sent, identical bytes"
+
+
+def test_fields_inherited_from_a_slots_parent_are_the_allowlisted_encode_difference() -> None:
+    assert "orjson-inherited-slots" in ENCODE_ALLOWLIST
+    value = _DictOverSlotted("Rome")
+    assert orjson.dumps(value) == b'{"year":80}'
+    assert _encode_json(value) == b'{"title":"Rome","year":80}'
 
 
 @pytest.mark.parametrize("depth", range(250, 259))

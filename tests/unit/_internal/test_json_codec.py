@@ -13,12 +13,16 @@ import dataclasses
 import datetime
 import decimal
 import enum
+import functools
 import json
 import math
 import pickle
 import re
+import sys
 import uuid
 import zoneinfo
+from collections.abc import Callable
+from types import FrameType
 from typing import Any
 from unittest import mock
 
@@ -366,6 +370,119 @@ class _Ordered(dict):  # type: ignore[type-arg]
 def test_accepted_values(value: Any, expected: bytes) -> None:
     assert dumps(value) == expected
     assert dumps({"k": [value]}) == b'{"k":[' + expected + b"]}"
+
+
+@dataclasses.dataclass(slots=True)
+class _Slotted:
+    x: int
+    late: int = dataclasses.field(init=False)
+
+
+def test_a_slot_never_set_is_left_out() -> None:
+    value = _Slotted(1)
+    assert dumps(value) == b'{"x":1}'
+    value.late = 2
+    assert dumps(value) == b'{"x":1,"late":2}'
+
+
+class _ZoneThatChangesTheBody(datetime.tzinfo):
+    def __init__(self, change: Callable[[], object]) -> None:
+        self._change = change
+
+    def utcoffset(self, dt: datetime.datetime | None) -> datetime.timedelta:
+        self._change()
+        return datetime.timedelta(0)
+
+    def dst(self, dt: datetime.datetime | None) -> None:
+        return None
+
+    def tzname(self, dt: datetime.datetime | None) -> str:
+        return "UTC"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda body: body["meta"].update(new=1),
+        lambda body: body["meta"].pop("last"),
+        lambda body: body["meta"]["list"].pop(0),
+        lambda body: body["tags"].append(decimal.Decimal(1)),
+    ],
+    ids=["add-key", "remove-key", "remove-item", "append-to-a-list-already-read"],
+)
+def test_a_body_changed_while_it_is_encoded_is_sent_as_it_was(
+    change: Callable[[dict[str, Any]], object],
+) -> None:
+    when = datetime.datetime(2026, 1, 2, tzinfo=_ZoneThatChangesTheBody(lambda: change(body)))
+    body: dict[str, Any] = {"tags": ["a"], "meta": {"list": [when, "b", "c"], "last": 1}}
+    assert loads(dumps(body)) == {
+        "tags": ["a"],
+        "meta": {"list": ["2026-01-02T00:00:00+00:00", "b", "c"], "last": 1},
+    }
+
+
+@dataclasses.dataclass
+class _Shared:
+    x: int
+    y: int
+
+
+def _dumps_changing_the_body_at(step: int, body: Any, change: Callable[[], object]) -> bytes | None:
+    """Encode *body*, calling *change* at the given step of the codec's own code.
+
+    A step is any call or return the interpreter reports there, which is where another
+    thread could take over. Returns ``None`` once *step* is past the last one.
+    """
+    seen = 0
+
+    def hook(frame: FrameType, event: str, arg: object) -> None:
+        nonlocal seen
+        if frame.f_code.co_filename != json_codec.__file__:
+            return
+        if seen == step:
+            sys.setprofile(None)
+            change()
+        seen += 1
+
+    saved = sys.getprofile()
+    sys.setprofile(hook)
+    try:
+        encoded = dumps(body)
+    finally:
+        sys.setprofile(saved)
+    return encoded if seen > step else None
+
+
+@pytest.mark.parametrize("extra", [None, datetime.date(2026, 1, 2)], ids=["plain", "with-a-date"])
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda meta, numbers, row: meta.update(new=1),
+        lambda meta, numbers, row: meta.pop("a"),
+        lambda meta, numbers, row: numbers.append("text"),
+        lambda meta, numbers, row: numbers.clear(),
+        lambda meta, numbers, row: setattr(row, "z", 1),
+        lambda meta, numbers, row: delattr(row, "y"),
+    ],
+    ids=["add-key", "remove-key", "append", "clear", "add-attribute", "remove-attribute"],
+)
+def test_a_body_changed_at_any_step_of_the_encode_is_still_sent(
+    change: Callable[[dict[str, Any], list[Any], _Shared], object], extra: Any
+) -> None:
+    step = 0
+    while True:
+        meta = {"a": 1, "b": extra, "c": [1, "x"]}
+        numbers: list[Any] = list(range(100))
+        row = _Shared(1, 2)
+        body = {"documents": [{"meta": meta, "numbers": numbers, "row": row if extra else None}]}
+        encoded = _dumps_changing_the_body_at(
+            step, body, functools.partial(change, meta, numbers, row)
+        )
+        if encoded is None:
+            break
+        assert loads(encoded)["documents"][0].keys() == {"meta", "numbers", "row"}
+        step += 1
+    assert step > 20
 
 
 def test_out_of_range_int_subclass_is_refused() -> None:
