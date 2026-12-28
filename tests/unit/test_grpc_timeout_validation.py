@@ -2,7 +2,7 @@
 
 These tests exercise the Rust-backed GrpcChannel directly to verify that
 secs_to_duration guards against negative, NaN, and infinite values before
-entering allow_threads, where a panic would be unrecoverable.
+detaching from the interpreter (`Python::detach`), where a panic would be unrecoverable.
 """
 
 from __future__ import annotations
