@@ -15,6 +15,11 @@ holds everything that differs between lines, and lives on main only.
         commit, released or not: it skips or downgrades to warnings the guards
         that only matter to a release.
 
+    lines.py scan-scope --ref REF [--since TAG]
+        List the files at a commit that changed since a tag, and git pathspecs
+        that exclude every other file from the public-content scan. Without
+        ``--since`` every file is in scope.
+
     lines.py set-version --line 10.x 10.3.1 --tree PATH
         Write a version into a checkout of the line and refresh its locks.
 
@@ -59,6 +64,7 @@ BACKENDS = ("maturin", "pyproject")
 LINE_NAME = re.compile(r"[0-9]+\.x")
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
 FINAL_VERSION = re.compile(r"v?([0-9]+)\.([0-9]+)\.([0-9]+)")
+PATHSPEC_WILDCARD = re.compile(r"([*?\[\\])")
 PYTHON_CLASSIFIER = re.compile(r"Programming Language :: Python :: (3\.[0-9]+)")
 
 TOML_VERSION = re.compile(
@@ -571,7 +577,8 @@ def check_on_branch(repo: Path, remote: str, branch: str, sha: str, findings: Fi
         return
     result = run_tool("git", "-C", str(repo), "merge-base", "--is-ancestor", sha, tip)
     if result.returncode != 0:
-        findings.refuse_release(f"{sha} is not on {branch}")
+        yet = " yet" if findings.check_only else ""
+        findings.refuse_release(f"{sha} is not on {branch}{yet}")
 
 
 def previous_final_tag(repo: Path, sha: str) -> str | None:
@@ -579,6 +586,61 @@ def previous_final_tag(repo: Path, sha: str) -> str | None:
     merged = {tag: final_version(tag) for tag in git(repo, "tag", "--merged", sha).splitlines()}
     finals = {tag: version for tag, version in merged.items() if version}
     return max(finals, key=lambda tag: finals[tag], default=None)
+
+
+def line_start_tag(repo: Path, remote: str, registry: Table, name: str, sha: str) -> str | None:
+    """The line's highest final tag where ``sha`` meets the current line's branch.
+
+    A line branch starts at a release of the current line's history, so that is
+    where the line's own changes begin. ``None`` when there is no such tag.
+    """
+    (current,) = [line for line in registry["lines"].values() if line["status"] == "current"]
+    tip = _commit_named(repo, f"refs/remotes/{remote}/{current['branch']}")
+    if tip is None:
+        return None
+    base = run_tool("git", "-C", str(repo), "merge-base", sha, tip)
+    if base.returncode != 0:
+        return None
+    merged = git(repo, "tag", "--merged", base.stdout.strip()).splitlines()
+    in_line = {
+        tag: version
+        for tag in merged
+        if (version := final_version(tag)) and version[0] == major_of(name)
+    }
+    return max(in_line, key=lambda tag: in_line[tag], default=None)
+
+
+def _git_paths(repo: Path, *args: str) -> list[str]:
+    result = run_tool("git", "-C", str(repo), *args)
+    if result.returncode != 0:
+        raise LinesError(f"git {args[0]} failed: {_one_line(result.stderr)}")
+    return [path for path in result.stdout.split("\0") if path]
+
+
+def scan_scope(repo: Path, ref: str, since: str | None) -> Table:
+    """The files at ``ref`` that changed since ``since``, and pathspecs excluding the rest.
+
+    A path that a pathspec list can't spell exactly, one with a line break or
+    surrounding blanks, is never excluded, so it is scanned rather than missed.
+    """
+    sha = resolve_ref(repo, "origin", ref)
+    files = _git_paths(repo, "ls-tree", "-r", "-z", "--name-only", sha)
+    if since is None:
+        changed = set(files)
+    else:
+        start = resolve_ref(repo, "origin", since)
+        changed = set(_git_paths(repo, "diff", "--name-only", "-z", start, sha))
+    exclude = [
+        PATHSPEC_WILDCARD.sub(r"\\\1", path)
+        for path in files
+        if path not in changed and "\n" not in path and path == path.strip(" \t")
+    ]
+    return {
+        "sha": sha,
+        "since": since,
+        "changed": [path for path in files if path in changed],
+        "exclude": exclude,
+    }
 
 
 def check_against_tags(
@@ -687,6 +749,7 @@ def make_plan(
     findings = Findings(check_only)
     sha = release_commit(repo, remote, line, ref, publish, findings)
     previous = previous_final_tag(repo, sha)
+    start = line_start_tag(repo, remote, registry, name, sha)
 
     check_on_branch(repo, remote, line["branch"], sha, findings)
     with exported_tree(repo, sha) as tree:
@@ -705,6 +768,7 @@ def make_plan(
         "sha": sha,
         "version": version,
         "previous_tag": previous,
+        "start_tag": start,
         "required_runs": runs,
         "refusals": findings.refusals,
         "warnings": findings.warnings,
@@ -768,6 +832,11 @@ def _parser() -> argparse.ArgumentParser:
         "--check-only", action="store_true", help="read a commit without releasing it"
     )
 
+    scope = commands.add_parser("scan-scope", help="list the files changed since a tag")
+    scope.add_argument("--ref", required=True)
+    scope.add_argument("--since", help="tag the line starts at; default: scan every file")
+    scope.add_argument("--repo", type=Path, default=REPO_ROOT)
+
     set_version_command = commands.add_parser("set-version", help="write a version and re-lock")
     set_version_command.add_argument("--line", required=True)
     set_version_command.add_argument("version")
@@ -795,6 +864,8 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(json.dumps(plan))
             problems, warnings = plan["refusals"], plan["warnings"]
+        elif args.command == "scan-scope":
+            print(json.dumps(scan_scope(args.repo, args.ref, args.since or None)))
         else:
             set_version(args.registry, args.line, args.version, args.tree)
     except LinesError as exc:
