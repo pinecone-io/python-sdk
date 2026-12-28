@@ -25,6 +25,7 @@ from pinecone._internal.constants import (
 from pinecone._internal.indexes_helpers import poll_sleep_seconds, validate_wait_timeout
 from pinecone._internal.json_codec import loads
 from pinecone._internal.keyword_only import keyword_only_methods
+from pinecone._internal.sse_lines import aiter_sse_lines
 from pinecone._internal.validation import (
     RequestTimeout,
     require_non_empty,
@@ -1806,7 +1807,7 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
             headers={"Content-Type": "application/json"},
             timeout=_stream_timeout(self._config.timeout, timeout),
         ) as response:
-            async for line in response.aiter_lines():
+            async for line in aiter_sse_lines(response.aiter_bytes()):
                 if not line:
                     continue
                 if not line.startswith("data:"):
@@ -1999,7 +2000,7 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
             headers={"Content-Type": "application/json"},
             timeout=_stream_timeout(self._config.timeout, timeout),
         ) as response:
-            async for line in response.aiter_lines():
+            async for line in aiter_sse_lines(response.aiter_bytes()):
                 if not line:
                     continue
                 if not line.startswith("data:"):

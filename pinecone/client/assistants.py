@@ -22,6 +22,7 @@ from pinecone._internal.constants import (
 from pinecone._internal.indexes_helpers import poll_sleep_seconds, validate_wait_timeout
 from pinecone._internal.json_codec import loads
 from pinecone._internal.keyword_only import keyword_only_methods
+from pinecone._internal.sse_lines import iter_sse_lines
 from pinecone._internal.validation import (
     RequestTimeout,
     require_non_empty,
@@ -1904,7 +1905,7 @@ class Assistants(AssistantsLegacyNamespaceMixin):
             headers={"Content-Type": "application/json"},
             timeout=_stream_timeout(self._config.timeout, timeout),
         ) as response:
-            for line in response.iter_lines():
+            for line in iter_sse_lines(response.iter_bytes()):
                 if not line:
                     continue
                 if not line.startswith("data:"):
@@ -1962,7 +1963,7 @@ class Assistants(AssistantsLegacyNamespaceMixin):
             headers={"Content-Type": "application/json"},
             timeout=_stream_timeout(self._config.timeout, timeout),
         ) as response:
-            for line in response.iter_lines():
+            for line in iter_sse_lines(response.iter_bytes()):
                 if not line:
                     continue
                 if not line.startswith("data:"):
