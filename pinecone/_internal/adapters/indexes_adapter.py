@@ -6,10 +6,10 @@ import logging
 from typing import Any
 
 import msgspec
-import orjson
 
 from pinecone._internal.adapters._decode import convert_response, decode_response
 from pinecone._internal.indexes_helpers import lowercase_schema_metrics
+from pinecone._internal.json_codec import JSONDecodeError, dumps, loads
 from pinecone.errors.exceptions import ResponseParsingError
 from pinecone.models.indexes.index import IndexModel
 from pinecone.models.indexes.list import IndexList
@@ -69,7 +69,7 @@ def _encode_index_request(
     schema_body = body.get("schema")
     if isinstance(schema_body, dict):
         lowercase_schema_metrics(schema_body.get("fields"))
-    return orjson.dumps(_drop_none(body))
+    return dumps(_drop_none(body))
 
 
 class IndexesAdapter:
@@ -92,8 +92,8 @@ class IndexesAdapter:
             return decode_response(data, IndexModel)
         except ResponseParsingError as first_error:
             try:
-                obj = orjson.loads(data)
-            except orjson.JSONDecodeError:
+                obj = loads(data)
+            except JSONDecodeError:
                 raise _enrich_parse_error(first_error) from first_error
             try:
                 return convert_response(_tag_untyped_schema_fields(obj), IndexModel)

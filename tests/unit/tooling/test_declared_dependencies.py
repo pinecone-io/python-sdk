@@ -186,7 +186,7 @@ def test_scanner_sees_the_real_imports() -> None:
     we know are there.
     """
     by_root = _scan_package()
-    assert {"httpx", "msgspec", "orjson"} <= set(by_root)
+    assert {"httpx", "msgspec"} <= set(by_root)
     assert len(list(PACKAGE_DIR.rglob("*.py"))) > 100
 
 
@@ -234,7 +234,7 @@ def test_distribution_lookup_resolves_the_declared_dependencies() -> None:
     """
     mapping = module_to_distributions()
     declared = declared_runtime_dependencies()
-    for module in ("httpx", "msgspec", "orjson", "anyio"):
+    for module in ("httpx", "msgspec", "anyio"):
         assert mapping.get(module), module
         assert mapping[module] & declared, (module, mapping[module], declared)
 

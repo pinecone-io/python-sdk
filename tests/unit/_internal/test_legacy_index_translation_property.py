@@ -10,7 +10,7 @@ string:
 * An enum member and its ``.value`` string produce identical output, down to
   the error raised when the call is invalid.
 * The object form of a spec and its dict equivalent translate identically.
-* Every output survives the orjson encoder the HTTP layer uses, unchanged,
+* Every output survives an orjson encode and decode unchanged,
   and carries no ``str``-subclass enum member that would go on the wire
   mangled elsewhere.
 * ``deployment`` never carries read capacity or ``pods``: read capacity is

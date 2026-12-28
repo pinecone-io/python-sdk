@@ -11,7 +11,6 @@ from urllib.parse import quote
 
 import msgspec
 import msgspec.structs
-import orjson
 
 from pinecone._internal.adapters.assistants_adapter import AssistantsAdapter
 from pinecone._internal.constants import (
@@ -19,6 +18,7 @@ from pinecone._internal.constants import (
     ASSISTANT_EVALUATION_BASE_URL,
     DEFAULT_BASE_URL,
 )
+from pinecone._internal.json_codec import loads
 from pinecone._internal.validation import require_str
 from pinecone.client._assistants_legacy import AssistantsLegacyNamespaceMixin
 from pinecone.errors.exceptions import (
@@ -1893,10 +1893,10 @@ class Assistants(AssistantsLegacyNamespaceMixin):
                     continue
                 # Unreachable against the 2026-07 backend, which ends the stream
                 # by closing it. Kept because an intermediary that terminates the
-                # SSE conventionally would otherwise reach orjson.loads and raise.
+                # SSE conventionally would otherwise reach the JSON decoder and raise.
                 if line == "[DONE]":
                     break
-                chunk_data: dict[str, Any] = orjson.loads(line)
+                chunk_data: dict[str, Any] = loads(line)
                 try:
                     yield msgspec.convert(chunk_data, ChatStreamChunk)
                 except msgspec.ValidationError:
@@ -1951,10 +1951,10 @@ class Assistants(AssistantsLegacyNamespaceMixin):
                     continue
                 # Unreachable against the 2026-07 backend, which ends the stream
                 # by closing it. Kept because an intermediary that terminates the
-                # SSE conventionally would otherwise reach orjson.loads and raise.
+                # SSE conventionally would otherwise reach the JSON decoder and raise.
                 if line == "[DONE]":
                     break
-                chunk_data: dict[str, Any] = orjson.loads(line)
+                chunk_data: dict[str, Any] = loads(line)
                 try:
                     yield msgspec.convert(chunk_data, ChatCompletionStreamChunk)
                 except msgspec.ValidationError:

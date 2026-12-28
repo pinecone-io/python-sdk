@@ -6,7 +6,7 @@ path. Three invariants, checked over the input space:
 
 *Every encodable record list still produces the same bytes.* The typed-error
 wrapper must be invisible on the success path — one line per record, in order,
-byte-identical to a plain per-record ``orjson.dumps``.
+byte-identical to a plain per-record ``json_codec.dumps``.
 
 *Every unencodable value is reported as a Pinecone error.* Out-of-range
 integers, non-string keys, and types JSON has no representation for, at any
@@ -101,6 +101,11 @@ def _resolve(records: list[dict[str, Any]], path: str) -> Any:
     return node
 
 
+def _unsign_exponents(encoded: bytes) -> bytes:
+    """Drop the ``+`` orjson writes in a positive exponent (``1e+16``) and msgspec omits."""
+    return encoded.replace(b"e+", b"e")
+
+
 # Deliberately left on the global 5s default, unlike the eight other tests #345
 # looked at. Those were slow because each Hypothesis example rebuilt an
 # HTTPClient and reparsed the CA bundle, which is setup and was hoisted out of
@@ -114,7 +119,8 @@ def _resolve(records: list[dict[str, Any]], path: str) -> Any:
 @given(_RECORDS)
 @settings(max_examples=200, deadline=None)
 def test_encodable_records_are_one_line_each(records: list[dict[str, Any]]) -> None:
-    assert _encode_ndjson(records) == b"".join(orjson.dumps(r) + b"\n" for r in records)
+    expected = b"".join(orjson.dumps(r) + b"\n" for r in records)
+    assert _unsign_exponents(_encode_ndjson(records)) == _unsign_exponents(expected)
 
 
 @given(_RECORDS)

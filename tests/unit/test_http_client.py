@@ -358,7 +358,7 @@ class TestEncodeJson:
 
 
 class TestEncodeJsonErrors:
-    """Issue #187: an unencodable body must name the field, not leak orjson."""
+    """Issue #187: an unencodable body must name the field, not leak the encoder's error."""
 
     def test_out_of_range_int_raises_pinecone_error_naming_the_path(self) -> None:
         body = {"documents": [{"text": "hi", "count": 2**64}]}
@@ -502,14 +502,14 @@ class TestPrepareJsonKwargs:
 
 
 # ---------------------------------------------------------------------------
-# Sync orjson serialization — verify request body is orjson-encoded
+# Sync JSON serialization — verify request body matches orjson's bytes
 # ---------------------------------------------------------------------------
 
 
 class TestHTTPClientOrjsonPost:
     @respx.mock
     def test_post_sends_orjson_encoded_body(self) -> None:
-        """POST with json= should send orjson-serialized bytes, not stdlib json."""
+        """POST with json= should send the compact bytes orjson writes, not stdlib json's."""
         route = respx.post(f"{BASE_URL}/vectors/upsert").mock(
             return_value=httpx.Response(200, json={"upsertedCount": 1})
         )
@@ -551,7 +551,7 @@ class TestHTTPClientOrjsonPatch:
 
 
 # ---------------------------------------------------------------------------
-# Async orjson serialization — verify request body is orjson-encoded
+# Async JSON serialization — verify request body matches orjson's bytes
 # ---------------------------------------------------------------------------
 
 
