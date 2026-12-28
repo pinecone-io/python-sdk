@@ -437,7 +437,15 @@ def test_stale_lock(release: Release, line: str, lock: str, tool: str) -> None:
 
     checked = release.plan(line, check_only=True)
     assert checked["refusals"] == []
-    assert checked["warnings"] == [message]
+    assert checked["warnings"] == ([message] if tool == "cargo" else [])
+
+
+def test_check_only_never_starts_uv_which_can_run_the_commits_code(
+    release: Release, tmp_path: Path
+) -> None:
+    release.plan("10.x", check_only=True)
+    (cargo,) = (tmp_path / "calls").read_text().splitlines()
+    assert cargo.startswith("cargo metadata ")
 
 
 def test_locks_are_checked_with_the_strict_commands(release: Release, tmp_path: Path) -> None:

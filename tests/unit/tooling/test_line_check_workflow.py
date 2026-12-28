@@ -1,4 +1,4 @@
-"""Tests for line-check.yml, the dispatchable check of one commit of a release line.
+"""Tests for line-check.yml, the check of one commit of a release line.
 
 GitHub is the only thing that can run the whole workflow, so these check what
 it may hold, which commit each job reads, and what its shell steps hand on,
@@ -26,6 +26,10 @@ WORKFLOW: dict[Any, Any] = yaml.safe_load(TEXT)
 JOBS: dict[str, Any] = WORKFLOW["jobs"]
 STEPS = [(job, step) for job, body in JOBS.items() for step in body.get("steps", [])]
 PUBLIC_CONTENT: dict[str, Any] = yaml.safe_load((WORKFLOWS / "public-content.yml").read_text())
+CALLED = {
+    name: yaml.safe_load((WORKFLOWS / name).read_text())
+    for name in ("_line-test.yml", "_line-build.yml")
+}
 
 needs_shell = pytest.mark.skipif(
     shutil.which("bash") is None or shutil.which("jq") is None or shutil.which("openssl") is None,
@@ -111,12 +115,114 @@ def outputs(tmp_path: Path) -> dict[str, str]:
     return found
 
 
-def test_only_a_dispatch_runs_it() -> None:
-    assert list(WORKFLOW[True]) == ["workflow_dispatch"]
+def holds(condition: str, context: dict[str, Any]) -> bool:
+    """Evaluate a job's ``if`` over ``context``, for the operators this workflow uses."""
+
+    def value(match: re.Match[str]) -> str:
+        found: Any = context
+        for key in match[0].split("."):
+            found = found.get(key) if isinstance(found, dict) else None
+        return repr(found)
+
+    text = condition.removeprefix("${{").removesuffix("}}")
+    text = re.sub(r"\b(?:github|needs)(?:\.\w+)+", value, text)
+    text = text.replace("!cancelled()", "True").replace("always()", "True")
+    text = text.replace("&&", " and ").replace("||", " or ")
+    return bool(eval(" ".join(text.split()), {"__builtins__": {}}))  # noqa: S307
+
+
+def pull_request(head: str | None, *, base: str, private: bool) -> dict[str, Any]:
+    return {
+        "github": {
+            "event_name": "pull_request_target",
+            "repository": base,
+            "event": {
+                "repository": {"private": private},
+                "pull_request": {"head": {"repo": {"full_name": head} if head else None}},
+            },
+        },
+        "needs": {"plan": {"outputs": {"changed": "3"}}},
+    }
+
+
+def test_pull_requests_to_a_line_branch_and_dispatches_run_it() -> None:
+    assert set(WORKFLOW[True]) == {"pull_request_target", "workflow_dispatch"}
+    assert WORKFLOW[True]["pull_request_target"] == {
+        "types": ["opened", "reopened", "synchronize"],
+        "branches": ["release-*"],
+    }
     inputs = WORKFLOW[True]["workflow_dispatch"]["inputs"]
     assert set(inputs) == {"line", "ref"}
     assert inputs["line"]["type"] == "choice"
     assert inputs["ref"]["required"] is False
+
+
+@pytest.mark.parametrize("job", [job for job in JOBS if job != "result"])
+def test_only_a_private_repositorys_own_branches_run_a_job(job: str) -> None:
+    condition = JOBS[job]["if"]
+    assert holds(condition, pull_request("org/sdk", base="org/sdk", private=True))
+    for refused in [
+        pull_request("someone/sdk", base="org/sdk", private=True),
+        pull_request("someone/sdk", base="org/sdk", private=False),
+        pull_request("org/sdk", base="org/sdk", private=False),
+        pull_request(None, base="org/sdk", private=True),
+    ]:
+        assert not holds(condition, refused)
+
+
+@pytest.mark.parametrize("head", ["org/sdk", "someone/sdk", None], ids=["own", "fork", "deleted"])
+def test_the_result_reports_on_every_pull_request_of_a_private_repository(
+    head: str | None,
+) -> None:
+    condition = JOBS["result"]["if"]
+    assert holds(condition, pull_request(head, base="org/sdk", private=True))
+    assert not holds(condition, pull_request(head, base="org/sdk", private=False))
+
+
+@pytest.mark.parametrize("job", JOBS)
+def test_a_dispatch_runs_every_job(job: str) -> None:
+    dispatch = {
+        "github": {"event_name": "workflow_dispatch", "event": {"repository": {"private": True}}},
+        "needs": {"plan": {"outputs": {"changed": "3"}}},
+    }
+    assert holds(JOBS[job]["if"], dispatch)
+
+
+def test_only_a_newer_run_for_the_same_pull_request_cancels_one() -> None:
+    assert WORKFLOW["concurrency"] == {
+        "group": (
+            "line-check-${{ github.event_name }}-"
+            "${{ github.event.pull_request.number || github.run_id }}"
+        ),
+        "cancel-in-progress": True,
+    }
+
+
+def test_no_job_can_reach_a_cache() -> None:
+    assert WORKFLOW["cache-mode"] == "none"
+    for workflow in (WORKFLOW, *CALLED.values()):
+        for name, job in workflow["jobs"].items():
+            assert "cache-mode" not in job, name
+            for step in job.get("steps", []):
+                uses, options = step.get("uses", ""), step.get("with", {})
+                assert "cache" not in uses, name
+                assert not options.get("cache"), name
+                assert not options.get("sccache"), name
+                if "setup-uv@" in uses:
+                    assert options["enable-cache"] is False, name
+
+
+def test_plan_and_scan_run_nothing_from_the_commit() -> None:
+    plan = JOBS["plan"]["steps"]
+    assert "ref" not in plan[0]["with"]
+    assert [step["uses"].split("@")[0] for step in plan if "uses" in step] == [
+        "actions/checkout",
+        "actions/setup-python",
+    ]
+    assert [step["uses"].split("@")[0] for step in JOBS["scan"]["steps"]] == [
+        "actions/checkout",
+        "pinecone-io/sdk-styleguide/actions/public-scan",
+    ]
 
 
 def test_it_can_read_and_nothing_more() -> None:
@@ -180,9 +286,82 @@ def test_the_scan_is_the_one_main_runs_scoped_to_the_changed_files() -> None:
 
 
 def test_the_scan_runs_after_a_refused_plan_but_not_with_nothing_to_read() -> None:
-    assert JOBS["scan"]["if"] == (
-        "${{ !cancelled() && needs.plan.outputs.changed != '' && needs.plan.outputs.changed != '0' }}"
-    )
+    condition = JOBS["scan"]["if"]
+    assert condition.startswith("!cancelled() && ")
+    context = pull_request("org/sdk", base="org/sdk", private=True)
+    for changed, runs in [("3", True), ("0", False), ("", False)]:
+        context["needs"]["plan"]["outputs"]["changed"] = changed
+        assert holds(condition, context) is runs
+
+
+def test_every_step_reads_the_same_line_and_the_pull_requests_exact_head() -> None:
+    for name in ("Plan the check", "Summarize"):
+        assert step_named("plan", name)["env"] == {
+            "LINE": "${{ steps.line.outputs.line }}",
+            "REF": "${{ inputs.ref || github.event.pull_request.head.sha }}",
+        }
+
+
+@needs_shell
+@pytest.mark.parametrize(
+    ("chosen", "base", "line"),
+    [("", "release-10.x", "10.x"), ("", "release-9.x", "9.x"), ("11.x", "", "11.x")],
+    ids=["pull-request", "unregistered", "dispatch"],
+)
+def test_the_line_comes_from_the_base_branch_or_the_input(
+    tmp_path: Path, chosen: str, base: str, line: str
+) -> None:
+    step = step_named("plan", "Work out the line")
+    assert step["env"] == {"INPUT": "${{ inputs.line }}", "BASE": "${{ github.base_ref }}"}
+    assert run_step(step, tmp_path, INPUT=chosen, BASE=base).returncode == 0
+    assert outputs(tmp_path) == {"line": line}
+
+
+@needs_shell
+def test_an_unregistered_line_fails_and_is_named(tmp_path: Path) -> None:
+    pytest.importorskip("tomllib", reason="lines.py needs Python 3.11 or newer")
+    real_lines_py = f'script=$1; shift; exec "{sys.executable}" "{REPO_ROOT}/$script" "$@"'
+    step = step_named("plan", "Plan the check")
+    result = run_step(step, tmp_path, real_lines_py, LINE="6.x", REF=SHA)
+    assert result.returncode == 1
+    assert "::error::no line '6.x' in the registry" in result.stderr
+    assert outputs(tmp_path) == {}
+
+
+PASSED = {"PLAN": "success", "SCAN": "success", "TEST": "success", "BUILD": "success"}
+
+
+def test_the_result_waits_for_every_job_even_after_a_cancel() -> None:
+    job = JOBS["result"]
+    assert job["name"] == "Line check"
+    assert set(job["needs"]) == set(JOBS) - {"result"}
+    assert job["if"].startswith("always() && ")
+    assert job["steps"][0]["env"] == {
+        **{name.upper(): f"${{{{ needs.{name}.result }}}}" for name in job["needs"]},
+        "CHANGED": "${{ needs.plan.outputs.changed }}",
+    }
+
+
+@needs_shell
+@pytest.mark.parametrize(
+    ("env", "code"),
+    [
+        ({"CHANGED": "3"}, 0),
+        ({"CHANGED": "0", "SCAN": "skipped"}, 0),
+        ({"CHANGED": "", "SCAN": "skipped"}, 1),
+        ({"CHANGED": "3", "SCAN": "failure"}, 1),
+        ({"CHANGED": "3", "TEST": "failure"}, 1),
+        ({"CHANGED": "3", "BUILD": "cancelled"}, 1),
+        ({"CHANGED": "3", "PLAN": "failure", "TEST": "skipped", "BUILD": "skipped"}, 1),
+        ({"CHANGED": "", **dict.fromkeys(["PLAN", "SCAN", "TEST", "BUILD"], "skipped")}, 1),
+    ],
+    ids=["all", "nothing-to-scan", "no-scope", "scan", "test", "cancelled", "refused", "fork"],
+)
+def test_the_result_passes_only_when_every_job_did(
+    tmp_path: Path, env: dict[str, str], code: int
+) -> None:
+    step = step_named("result", "Require every job to pass")
+    assert run_step(step, tmp_path, **{**PASSED, **env}).returncode == code
 
 
 @needs_shell

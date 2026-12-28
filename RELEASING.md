@@ -52,15 +52,23 @@ the line's branch.
 ### 2. Check the pull request's head
 
 A pull request to a line branch runs that branch's own CI, which doesn't test
-what the release tests. Before you merge, and before you mirror anything, run
-`line-check.yml` from `main` in the internal repository on the pull request's
-head commit:
+what the release tests. In the internal repository it also runs `main`'s
+`line-check.yml`: the line's tests and build, and the public-content scan.
+
+Each push to the pull request starts a new run and cancels the last one. Merge
+only when the `Line check` check passes on the head commit.
+
+The check fails on a line that isn't in the registry, and names the line. It
+also fails on a pull request from a fork, whose code it never runs; push the
+branch to the internal repository instead. It doesn't start when you change a
+pull request's base to a line branch; push a commit, or close and reopen the
+pull request.
+
+To check any other commit, run the workflow yourself:
 
 ```sh
-gh workflow run line-check.yml --ref main -f line=10.x -f ref=<head SHA>
+gh workflow run line-check.yml --ref main -f line=10.x -f ref=<branch, tag or SHA>
 ```
-
-It runs the line's tests and the public-content scan. Merge only when both pass.
 
 ### 3. Merge, then mirror
 

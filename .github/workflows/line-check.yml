@@ -1,16 +1,24 @@
 name: Line check
 
-# Runs one commit of a release line, such as the head of a pull request to a
-# line branch, through the release gate's tests and build and the
-# public-content scan. A pull request to a line branch runs that branch's own
-# CI instead, which neither matches the release gate nor scans for private
-# content. Dispatch this before the pull request merges and before the line
-# is mirrored. It holds the API key the integration tests need and nothing
-# that can push, publish or deploy.
+# Runs one commit of a release line through the release gate's tests and build
+# and the public-content scan. A line branch's own CI neither matches the
+# release gate nor scans for private content. It runs on every pull request to
+# a line branch; dispatch it for any other commit.
+#
+# pull_request_target takes this file, the workflows it calls and lines.py from
+# the default branch, so a line branch needs no copy of them. It also hands the
+# pull request's code the API key the integration tests need. Every job but the
+# last therefore repeats a condition that admits only a private repository's own
+# branches: this file is mirrored to a public repository, where anyone can open
+# a pull request. Plan and Public content read the commit and must never run
+# anything from it.
 
-run-name: Line check ${{ inputs.line }} at ${{ inputs.ref || 'the branch tip' }}
+run-name: Line check ${{ inputs.line || github.base_ref }} at ${{ inputs.ref || github.event.pull_request.head.sha || 'the branch tip' }}
 
 on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+    branches: ['release-*']
   workflow_dispatch:
     inputs:
       line:
@@ -28,9 +36,21 @@ on:
 permissions:
   contents: read
 
+# These runs share the default branch's cache scope, so a cache written here could
+# be restored by a run on main.
+cache-mode: none
+
+concurrency:
+  group: line-check-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   plan:
     name: Plan
+    if: >-
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.repository.private &&
+      github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -50,18 +70,20 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b  # v8.1.0
-        with:
-          enable-cache: false
+      - name: Work out the line
+        id: line
+        env:
+          INPUT: ${{ inputs.line }}
+          BASE: ${{ github.base_ref }}
+        run: echo "line=${INPUT:-${BASE#release-}}" >> "$GITHUB_OUTPUT"
 
       # Writes its outputs before it fails on a refusal, so that the scan
       # still runs on a commit the release gate would refuse.
       - name: Plan the check
         id: plan
         env:
-          LINE: ${{ inputs.line }}
-          REF: ${{ inputs.ref }}
+          LINE: ${{ steps.line.outputs.line }}
+          REF: ${{ inputs.ref || github.event.pull_request.head.sha }}
         run: |
           plan="${RUNNER_TEMP}/plan.json"
           status=0
@@ -96,8 +118,8 @@ jobs:
       - name: Summarize
         if: ${{ !cancelled() }}
         env:
-          LINE: ${{ inputs.line }}
-          REF: ${{ inputs.ref }}
+          LINE: ${{ steps.line.outputs.line }}
+          REF: ${{ inputs.ref || github.event.pull_request.head.sha }}
         run: |
           plan="${RUNNER_TEMP}/plan.json"
           scope="${RUNNER_TEMP}/scope.json"
@@ -130,7 +152,11 @@ jobs:
   scan:
     name: Public content
     needs: plan
-    if: ${{ !cancelled() && needs.plan.outputs.changed != '' && needs.plan.outputs.changed != '0' }}
+    if: >-
+      !cancelled() && needs.plan.outputs.changed != '' && needs.plan.outputs.changed != '0' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.repository.private &&
+      github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -152,6 +178,10 @@ jobs:
   test:
     name: Test
     needs: plan
+    if: >-
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.repository.private &&
+      github.event.pull_request.head.repo.full_name == github.repository))
     uses: ./.github/workflows/_line-test.yml
     with:
       sha: ${{ needs.plan.outputs.sha }}
@@ -162,8 +192,42 @@ jobs:
   build:
     name: Build
     needs: plan
+    if: >-
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.repository.private &&
+      github.event.pull_request.head.repo.full_name == github.repository))
     uses: ./.github/workflows/_line-build.yml
     with:
       sha: ${{ needs.plan.outputs.sha }}
       version: ${{ needs.plan.outputs.version }}
       plan: ${{ needs.plan.outputs.plan }}
+
+  # The one check to require: the other jobs' names change with the line, and
+  # GitHub counts a skipped job as passed. So this runs even after a cancel, and
+  # for a fork's pull request, where the skipped jobs make it fail.
+  result:
+    name: Line check
+    needs: [plan, scan, test, build]
+    if: >-
+      always() &&
+      (github.event_name == 'workflow_dispatch' || github.event.repository.private)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to pass
+        env:
+          PLAN: ${{ needs.plan.result }}
+          SCAN: ${{ needs.scan.result }}
+          TEST: ${{ needs.test.result }}
+          BUILD: ${{ needs.build.result }}
+          CHANGED: ${{ needs.plan.outputs.changed }}
+        run: |
+          if [ "$SCAN" = "skipped" ] && [ "$CHANGED" = "0" ]; then SCAN=success; fi
+          failed=0
+          for job in PLAN SCAN TEST BUILD; do
+            if [ "${!job}" != "success" ]; then
+              echo "::error::${job} ended as ${!job}"
+              failed=1
+            fi
+          done
+          exit "$failed"
