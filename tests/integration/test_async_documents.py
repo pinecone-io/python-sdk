@@ -144,9 +144,12 @@ async def _fetch_by_filter_until(
 ) -> FetchDocumentsResponse:
     """Run a filtered fetch until it returns exactly the ``expected`` ids, and return that response.
 
-    A filtered fetch reads only flushed data, about 7 s after a write. A
-    filtered delete or update sent before the flush applies but reports
-    ``matched_records=0``, so tests gate filter writes on this wait too.
+    Fetch by id and search see a write within about a second, but a filtered
+    fetch sees it only once the backend has persisted it. In December 2026 a
+    backend change stretched that lag from a few seconds to about a minute, and
+    a 60 s wait began timing out, so the wait allows 180 s. A filtered delete
+    or update sent before then still applies but reports ``matched_records=0``,
+    so tests gate filter writes on this wait too.
     """
     return cast(
         FetchDocumentsResponse,
@@ -155,7 +158,7 @@ async def _fetch_by_filter_until(
                 namespace=namespace, filter=filter, include_fields=["category"]
             ),
             check_fn=lambda r: set(r.documents) == expected,
-            timeout=60,
+            timeout=180,
             interval=1,
             description=f"fetch by filter {filter} returns {expected} in {namespace!r}",
         ),
@@ -202,7 +205,7 @@ async def test_search_documents_dense(index: AsyncIndex, namespace: str) -> None
 async def test_include_fields_semantics_differ_between_search_and_fetch(
     index: AsyncIndex, namespace: str
 ) -> None:
-    """Pins the search/fetch asymmetry that pinecone-io/python-sdk-internal#544 hit.
+    """Pins the search/fetch asymmetry that issue #544 hit.
 
     The server resolves an empty field list per-operation rather than globally
     (``EmptySemantics`` in ``query-router``): search drops every field, fetch
