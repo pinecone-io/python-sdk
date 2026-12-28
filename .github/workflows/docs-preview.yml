@@ -4,9 +4,9 @@ name: Docs preview
 # URL as a sticky PR comment, and removes the folder when the PR closes.
 #
 # The HTML comes from CI's "Sphinx docs build" job (on-push.yml) rather than a
-# second build. That job can't deploy itself: release-rc.yaml and
-# release-prod.yaml reuse on-push.yml with `contents: read`, and a reused
-# workflow may not request more than its caller grants.
+# second build. That job can't deploy itself: release-rc.yaml reuses on-push.yml
+# with `contents: read`, and a reused workflow may not request more than its
+# caller grants.
 #
 # Previews live only on gh-pages, which the public-repo sync never pushes, and
 # the Pages site is private, so unreleased docs stay inside the org.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when a public release commit was squashed or rebased into main.
+"""Fail when a public commit was squashed or rebased into main.
 
 ``scripts/sync_to_public.sh`` only fast-forwards, so the next public sync is
 refused once public main is no longer an ancestor of main.

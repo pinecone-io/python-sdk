@@ -2,7 +2,8 @@ name: Release Readiness
 
 # Heavy, optional checks that signal "are we in a state where a real release
 # would be safe?". Decoupled from dev-publish so flakes here never block a
-# publish, and from release-prod so heavy checks never run mid-release.
+# publish. release-prod.yaml doesn't read these results: it runs the released
+# line's own integration tests on the commit it releases.
 #
 # A green run within the last 7 days is the manual go/no-go signal for a
 # real release.
