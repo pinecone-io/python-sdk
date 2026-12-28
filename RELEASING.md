@@ -59,8 +59,10 @@ Each push to the pull request starts a new run and cancels the last one. Merge
 only when the `Line check` check passes on the head commit.
 
 The check fails on a line that isn't in the registry, and names the line. It
-doesn't start when you change a pull request's base to a line branch; push a
-commit, or close and reopen the pull request.
+also fails on a pull request from a fork, whose code it never runs; push the
+branch to the internal repository instead. It doesn't start when you change a
+pull request's base to a line branch; push a commit, or close and reopen the
+pull request.
 
 To check any other commit, run the workflow yourself:
 
