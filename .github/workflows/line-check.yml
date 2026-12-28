@@ -7,8 +7,8 @@ name: Line check
 #
 # pull_request_target takes this file, the workflows it calls and lines.py from
 # the default branch, so a line branch needs no copy of them. It also hands the
-# pull request's code the API key the integration tests need. Every job
-# therefore repeats a condition that admits only a private repository's own
+# pull request's code the API key the integration tests need. Every job but the
+# last therefore repeats a condition that admits only a private repository's own
 # branches: this file is mirrored to a public repository, where anyone can open
 # a pull request. Plan and Public content read the commit and must never run
 # anything from it.
@@ -203,15 +203,14 @@ jobs:
       plan: ${{ needs.plan.outputs.plan }}
 
   # The one check to require: the other jobs' names change with the line, and
-  # GitHub counts a skipped job as passed, so this runs even after a cancel.
+  # GitHub counts a skipped job as passed. So this runs even after a cancel, and
+  # for a fork's pull request, where the skipped jobs make it fail.
   result:
     name: Line check
     needs: [plan, scan, test, build]
     if: >-
       always() &&
-      (github.event_name == 'workflow_dispatch' ||
-      (github.event.repository.private &&
-      github.event.pull_request.head.repo.full_name == github.repository))
+      (github.event_name == 'workflow_dispatch' || github.event.repository.private)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

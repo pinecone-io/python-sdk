@@ -157,7 +157,7 @@ def test_pull_requests_to_a_line_branch_and_dispatches_run_it() -> None:
     assert inputs["ref"]["required"] is False
 
 
-@pytest.mark.parametrize("job", JOBS)
+@pytest.mark.parametrize("job", [job for job in JOBS if job != "result"])
 def test_only_a_private_repositorys_own_branches_run_a_job(job: str) -> None:
     condition = JOBS[job]["if"]
     assert holds(condition, pull_request("org/sdk", base="org/sdk", private=True))
@@ -168,6 +168,15 @@ def test_only_a_private_repositorys_own_branches_run_a_job(job: str) -> None:
         pull_request(None, base="org/sdk", private=True),
     ]:
         assert not holds(condition, refused)
+
+
+@pytest.mark.parametrize("head", ["org/sdk", "someone/sdk", None], ids=["own", "fork", "deleted"])
+def test_the_result_reports_on_every_pull_request_of_a_private_repository(
+    head: str | None,
+) -> None:
+    condition = JOBS["result"]["if"]
+    assert holds(condition, pull_request(head, base="org/sdk", private=True))
+    assert not holds(condition, pull_request(head, base="org/sdk", private=False))
 
 
 @pytest.mark.parametrize("job", JOBS)
@@ -344,8 +353,9 @@ def test_the_result_waits_for_every_job_even_after_a_cancel() -> None:
         ({"CHANGED": "3", "TEST": "failure"}, 1),
         ({"CHANGED": "3", "BUILD": "cancelled"}, 1),
         ({"CHANGED": "3", "PLAN": "failure", "TEST": "skipped", "BUILD": "skipped"}, 1),
+        ({"CHANGED": "", **dict.fromkeys(["PLAN", "SCAN", "TEST", "BUILD"], "skipped")}, 1),
     ],
-    ids=["all", "nothing-to-scan", "no-scope", "scan", "test", "cancelled", "refused"],
+    ids=["all", "nothing-to-scan", "no-scope", "scan", "test", "cancelled", "refused", "fork"],
 )
 def test_the_result_passes_only_when_every_job_did(
     tmp_path: Path, env: dict[str, str], code: int
