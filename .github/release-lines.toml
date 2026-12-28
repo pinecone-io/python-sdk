@@ -126,27 +126,25 @@ assert len(pinecone._LAZY_IMPORTS) > 100
 [getattr(pinecone, name) for name in pinecone._LAZY_IMPORTS]
 """
 
-# --frozen, not --locked: v9.1.0's uv.lock names an older version of the project.
-# The release plan still refuses a stale lock.
 [[lines."9.x".suites]]
 name = "unit"
-setup = "uv sync --frozen --group dev"
+setup = "uv sync --locked --group dev"
 run = "uv run --no-sync pytest tests/unit -x -v"
 
 # The JSON codec on the oldest msgspec the line allows, and on the newest release.
 # `uv run --with msgspec` would keep the locked version, so setup installs over it.
 [[lines."9.x".suites]]
 name = "codec-msgspec-floor"
-setup = "uv sync --frozen --group dev && uv pip install msgspec==0.19.0"
+setup = "uv sync --locked --group dev && uv pip install msgspec==0.19.0"
 run = "uv run --no-sync pytest tests/unit/_internal/test_json_codec.py tests/unit/_internal/test_json_codec_vs_orjson.py tests/unit/test_assistant_chat_stream_json.py -v"
 
 [[lines."9.x".suites]]
 name = "codec-msgspec-newest"
-setup = "uv sync --frozen --group dev && uv pip install --upgrade msgspec"
+setup = "uv sync --locked --group dev && uv pip install --upgrade msgspec"
 run = "uv run --no-sync pytest tests/unit/_internal/test_json_codec.py tests/unit/_internal/test_json_codec_vs_orjson.py tests/unit/test_assistant_chat_stream_json.py -v"
 
 [lines."9.x".checks]
-setup = "uv sync --frozen --group dev"
+setup = "uv sync --locked --group dev"
 run = [
   "uv run --no-sync ruff check",
   "uv run --no-sync ruff format --check",
@@ -160,6 +158,6 @@ rust = [
 ]
 
 [lines."9.x".integration]
-setup = "uv sync --frozen --group dev"
+setup = "uv sync --locked --group dev"
 run = "uv run --no-sync pytest tests/integration -m 'not preview_integration' -n 6 --dist=loadfile -v"
 secrets = ["PINECONE_API_KEY"]
