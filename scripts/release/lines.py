@@ -13,7 +13,8 @@ holds everything that differs between lines, and lives on main only.
         and exits 1 if there is one. ``--publish`` is for a run that uploads,
         and requires the commit to be named in full. ``--check-only`` reads any
         commit, released or not: it skips or downgrades to warnings the guards
-        that only matter to a release.
+        that only matter to a release. It runs nothing from the commit, so it
+        leaves ``uv.lock`` to the line's own ``uv sync --locked``.
 
     lines.py scan-scope --ref REF [--since TAG]
         List the files at a commit that changed since a tag, and git pathspecs
@@ -551,7 +552,14 @@ def check_pythons(line: Table, tree: Path, findings: Findings) -> None:
 
 
 def check_locks(backend: str, tree: Path, findings: Findings) -> None:
-    checks = {"uv.lock": ["uv", "lock", "--check", "--directory", str(tree)]}
+    """Refuse a lock that doesn't match the project.
+
+    ``uv lock`` can run the tree's build backend, ``.venv`` or ``.python-version``,
+    so a check of a commit nobody may have reviewed leaves ``uv.lock`` alone.
+    """
+    checks = {}
+    if not findings.check_only:
+        checks["uv.lock"] = ["uv", "lock", "--check", "--directory", str(tree)]
     if backend == "maturin":
         manifest = str(tree / "rust" / "Cargo.toml")
         checks["Cargo.lock"] = [
