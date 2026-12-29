@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+from contextlib import AbstractContextManager, nullcontext
+from datetime import datetime, timezone
+from decimal import Decimal
 
 import httpx
 import pytest
@@ -61,6 +64,35 @@ class TestAsyncUpsertRecords:
         assert len(lines) == 2
         assert json.loads(lines[0]) == {"_id": "r1", "text": "hello"}
         assert json.loads(lines[1]) == {"_id": "r2", "text": "world"}
+
+    @pytest.mark.respx(assert_all_called=False)
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        ("value", "expectation", "sent"),
+        [
+            (
+                datetime(2024, 1, 15, 9, 30, tzinfo=timezone.utc),
+                nullcontext(),
+                [{"_id": "r1", "at": "2024-01-15T09:30:00+00:00"}],
+            ),
+            (Decimal("1.5"), pytest.raises(TypeError), []),
+        ],
+        ids=["datetime", "decimal"],
+    )
+    async def test_async_upsert_records_value_encoding(
+        self,
+        respx_mock: respx.MockRouter,
+        value: object,
+        expectation: AbstractContextManager[object],
+        sent: list[dict[str, str]],
+    ) -> None:
+        route = respx_mock.post(UPSERT_URL).mock(return_value=httpx.Response(201))
+        idx = _make_async_index()
+
+        with expectation:
+            await idx.upsert_records(namespace="test-ns", records=[{"_id": "r1", "at": value}])
+
+        assert [json.loads(call.request.content) for call in route.calls] == sent
 
     @respx.mock
     @pytest.mark.anyio

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from contextlib import AbstractContextManager, nullcontext
+from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -1021,6 +1024,35 @@ class TestGrpcIndexUpsertRecords:
         assert len(lines) == 2
         assert json.loads(lines[0])["_id"] == "r1"
         assert json.loads(lines[1])["_id"] == "r2"
+
+    @pytest.mark.respx(assert_all_called=False)
+    @pytest.mark.parametrize(
+        ("value", "expectation", "sent"),
+        [
+            (
+                datetime(2024, 1, 15, 9, 30, tzinfo=timezone.utc),
+                nullcontext(),
+                [{"_id": "r1", "at": "2024-01-15T09:30:00+00:00"}],
+            ),
+            (Decimal("1.5"), pytest.raises(TypeError), []),
+        ],
+        ids=["datetime", "decimal"],
+    )
+    def test_upsert_records_value_encoding(
+        self,
+        respx_mock: respx.MockRouter,
+        mock_channel: MagicMock,
+        value: object,
+        expectation: AbstractContextManager[object],
+        sent: list[dict[str, str]],
+    ) -> None:
+        route = respx_mock.post(_UPSERT_RECORDS_URL).mock(return_value=httpx.Response(201))
+        idx = _make_grpc_index(mock_channel, host=_INDEX_HOST)
+
+        with expectation:
+            idx.upsert_records(namespace="test-ns", records=[{"_id": "r1", "at": value}])
+
+        assert [json.loads(call.request.content) for call in route.calls] == sent
 
     @respx.mock
     def test_upsert_records_id_alias_normalized(self, mock_channel: MagicMock) -> None:

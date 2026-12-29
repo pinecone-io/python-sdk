@@ -55,8 +55,9 @@ with pc.index(host=desc.host) as index:
 
 Response models are `msgspec.Struct` instances. `msgspec` uses zero-copy deserialization
 and avoids Python object allocation overhead that Pydantic-based models incur. Request
-bodies are serialized with `msgspec.json`, which is faster than the standard library
-`json` module.
+bodies are serialized with `msgspec.json`. For vector data, this is faster than the
+standard library `json` module. It isn't faster for small records or for bodies with
+many datetimes.
 
 This is always active — no configuration is needed.
 
@@ -305,7 +306,7 @@ with pc.index(name="product-search", grpc=True) as index:
 | HTTP keepalive (REST) / HTTP/2 (gRPC) | Reused TCP connections, lower per-call setup cost |
 | Reuse `Index` instance | Eliminate per-call TLS/connection overhead |
 | msgspec structs | Response deserialization — faster than Pydantic |
-| `msgspec.json` | Request serialization — faster than stdlib `json` |
+| `msgspec.json` | Request serialization — faster than stdlib `json` for vector data |
 | Lazy imports | Reduce cold-start time |
 | `Index.upsert(batch_size=…, max_concurrency=…)` | Bulk upsert — typical 10–25× over a sequential loop |
 | `AsyncIndex` + `asyncio.gather()` | Mixed concurrent read/write workloads |
