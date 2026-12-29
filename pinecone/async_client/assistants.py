@@ -22,6 +22,7 @@ from pinecone._internal.constants import (
     DEFAULT_BASE_URL,
 )
 from pinecone._internal.json_codec import dumps, loads
+from pinecone._internal.path_params import encode_path_param
 from pinecone.async_client._assistants_legacy import AsyncAssistantsLegacyNamespaceMixin
 from pinecone.errors.exceptions import (
     NotFoundError,
@@ -322,7 +323,7 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
             )
 
         logger.info("Describing assistant %r", name)
-        response = await self._http.get(f"/assistants/{name}")
+        response = await self._http.get(f"/assistants/{encode_path_param(name)}")
         model = self._attach_ref(self._adapter.to_assistant(response.content))
         logger.debug("Described assistant %r (status=%s)", name, model.status)
         return model
@@ -509,7 +510,7 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
             body["metadata"] = metadata
 
         logger.info("Updating assistant %r", name)
-        response = await self._http.patch(f"/assistants/{name}", json=body)
+        response = await self._http.patch(f"/assistants/{encode_path_param(name)}", json=body)
         model = self._attach_ref(self._adapter.to_assistant(response.content))
         logger.debug("Updated assistant %r", name)
         return model
@@ -581,7 +582,7 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
             )
 
         logger.info("Deleting assistant %r", name)
-        await self._http.delete(f"/assistants/{name}")
+        await self._http.delete(f"/assistants/{encode_path_param(name)}")
         logger.debug("Deleted assistant %r", name)
 
         if timeout == -1:
@@ -636,7 +637,10 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
         if include_url:
             params["include_url"] = "true"
         logger.info("Describing file %r in assistant %r", file_id, assistant_name)
-        response = await data_http.get(f"/files/{assistant_name}/{file_id}", params=params)
+        response = await data_http.get(
+            f"/files/{encode_path_param(assistant_name)}/{encode_path_param(file_id)}",
+            params=params,
+        )
         return self._adapter.to_file(response.content)
 
     async def list_files_page(
@@ -711,7 +715,7 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
             params["filter"] = _json.dumps(filter)
 
         logger.info("Listing files page for assistant %r", assistant_name)
-        response = await list_http.get(f"/files/{assistant_name}", params=params)
+        response = await list_http.get(f"/files/{encode_path_param(assistant_name)}", params=params)
         result = self._adapter.to_file_list(response.content)
         logger.debug(
             "Listed %d files for assistant %r (has_next=%s)",
@@ -778,7 +782,9 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
         """Poll ``GET /files/{assistant_name}/{file_id}`` until processing completes."""
         start = time.monotonic()
         while True:
-            response = await data_http.get(f"/files/{assistant_name}/{file_id}")
+            response = await data_http.get(
+                f"/files/{encode_path_param(assistant_name)}/{encode_path_param(file_id)}"
+            )
             file_model = self._adapter.to_file(response.content)
 
             if file_model.status != "Processing":
@@ -851,7 +857,9 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
         """Poll ``GET /operations/{assistant_name}/{operation_id}`` until done."""
         start = time.monotonic()
         while True:
-            response = await upsert_http.get(f"/operations/{assistant_name}/{operation_id}")
+            response = await upsert_http.get(
+                f"/operations/{encode_path_param(assistant_name)}/{encode_path_param(operation_id)}"
+            )
             op_model = self._adapter.to_operation(response.content)
 
             if op_model.status != "Processing":
@@ -978,7 +986,7 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
             if multimodal is not None:
                 upsert_query["multimodal"] = str(multimodal).lower()
             upsert_response = await upsert_http.put(
-                f"/files/{assistant_name}/{file_id}",
+                f"/files/{encode_path_param(assistant_name)}/{encode_path_param(file_id)}",
                 files=upsert_files,
                 params=upsert_query,
             )
@@ -993,7 +1001,7 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
 
         logger.info("Uploading file %r to assistant %r", upload_name, assistant_name)
         response = await data_http.post(
-            f"/files/{assistant_name}",
+            f"/files/{encode_path_param(assistant_name)}",
             files={"file": (upload_name, handle)},
             params=params,
         )
@@ -1053,7 +1061,9 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
         """
         data_http = await self._data_plane_http(assistant_name)
         logger.info("Deleting file %r from assistant %r", file_id, assistant_name)
-        await data_http.delete(f"/files/{assistant_name}/{file_id}")
+        await data_http.delete(
+            f"/files/{encode_path_param(assistant_name)}/{encode_path_param(file_id)}"
+        )
         logger.debug("Deleted file %r from assistant %r", file_id, assistant_name)
 
         if timeout == -1:
@@ -1170,7 +1180,7 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
             body["include_binary_content"] = include_binary_content
 
         http = await self._data_plane_http(assistant_name)
-        response = await http.post(f"/chat/{assistant_name}/context", json=body)
+        response = await http.post(f"/chat/{encode_path_param(assistant_name)}/context", json=body)
         return self._adapter.to_context_response(response.content)
 
     async def chat(
@@ -1289,10 +1299,12 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
 
         if stream:
             return AsyncChatStream(
-                self._chat_streaming(data_http=data_http, url=f"/chat/{assistant_name}", body=body)
+                self._chat_streaming(
+                    data_http=data_http, url=f"/chat/{encode_path_param(assistant_name)}", body=body
+                )
             )
 
-        response = await data_http.post(f"/chat/{assistant_name}", json=body)
+        response = await data_http.post(f"/chat/{encode_path_param(assistant_name)}", json=body)
         return self._adapter.to_chat_response(response.content)
 
     async def _chat_streaming(
@@ -1441,12 +1453,14 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
             return AsyncChatCompletionStream(
                 self._chat_completions_streaming(
                     data_http=data_http,
-                    url=f"/chat/{assistant_name}/chat/completions",
+                    url=f"/chat/{encode_path_param(assistant_name)}/chat/completions",
                     body=body,
                 )
             )
 
-        response = await data_http.post(f"/chat/{assistant_name}/chat/completions", json=body)
+        response = await data_http.post(
+            f"/chat/{encode_path_param(assistant_name)}/chat/completions", json=body
+        )
         return self._adapter.to_chat_completion_response(response.content)
 
     async def _chat_completions_streaming(
@@ -1541,7 +1555,7 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
         """Poll ``GET /assistants/{name}`` until status is ``"Ready"`` or timeout."""
         start = time.monotonic()
         while True:
-            response = await self._http.get(f"/assistants/{name}")
+            response = await self._http.get(f"/assistants/{encode_path_param(name)}")
             model = self._attach_ref(self._adapter.to_assistant(response.content))
             if model.status == "Ready":
                 return model

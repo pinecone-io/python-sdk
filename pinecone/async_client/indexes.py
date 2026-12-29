@@ -21,6 +21,7 @@ from pinecone._internal.indexes_helpers import (
     validate_integrated_inputs,
     validate_read_capacity,
 )
+from pinecone._internal.path_params import encode_path_param
 from pinecone._internal.validation import require_non_empty
 from pinecone.errors.exceptions import (
     NotFoundError,
@@ -125,7 +126,7 @@ class AsyncIndexes:
         """
         require_non_empty("name", name)
         logger.info("Describing index %r", name)
-        response = await self._http.get(f"/indexes/{name}")
+        response = await self._http.get(f"/indexes/{encode_path_param(name)}")
         model = self._adapter.to_index_model(response.content)
         if model.host is not None:
             self._host_cache[name] = model.host
@@ -196,7 +197,7 @@ class AsyncIndexes:
         """
         require_non_empty("name", name)
         logger.info("Deleting index %r", name)
-        await self._http.delete(f"/indexes/{name}")
+        await self._http.delete(f"/indexes/{encode_path_param(name)}")
         self._host_cache.pop(name, None)
         logger.debug("Deleted index %r", name)
 
@@ -314,7 +315,7 @@ class AsyncIndexes:
         if embed is not None:
             body["embed"] = embed
 
-        await self._http.patch(f"/indexes/{name}", json=body)
+        await self._http.patch(f"/indexes/{encode_path_param(name)}", json=body)
         logger.debug("Configured index %r", name)
 
     async def create(

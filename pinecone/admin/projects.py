@@ -7,6 +7,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from pinecone._internal.adapters.admin_adapter import AdminAdapter
+from pinecone._internal.path_params import encode_path_param
 from pinecone._internal.validation import require_non_empty
 from pinecone.errors.exceptions import (
     NotFoundError,
@@ -138,7 +139,7 @@ class Projects:
         """
         require_non_empty("project_id", project_id)
         logger.info("Describing project %r", project_id)
-        response = self._http.get(f"/admin/projects/{project_id}")
+        response = self._http.get(f"/admin/projects/{encode_path_param(project_id)}")
         result = self._adapter.to_project(response.content)
         logger.debug("Described project %r", project_id)
         return result
@@ -274,7 +275,7 @@ class Projects:
             body["force_encryption_with_cmek"] = force_encryption_with_cmek
         logger.info("Updating project %r", project_id)
         response = self._http.patch(
-            f"/admin/projects/{project_id}",
+            f"/admin/projects/{encode_path_param(project_id)}",
             json=body,
         )
         result = self._adapter.to_project(response.content)
@@ -428,5 +429,5 @@ class Projects:
         """
         require_non_empty("project_id", project_id)
         logger.info("Deleting project %r", project_id)
-        self._http.delete(f"/admin/projects/{project_id}")
+        self._http.delete(f"/admin/projects/{encode_path_param(project_id)}")
         logger.debug("Deleted project %r", project_id)

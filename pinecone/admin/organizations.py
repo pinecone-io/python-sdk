@@ -6,6 +6,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from pinecone._internal.adapters.admin_adapter import AdminAdapter
+from pinecone._internal.path_params import encode_path_param
 from pinecone._internal.validation import require_non_empty
 from pinecone.models.admin.organization import OrganizationList, OrganizationModel
 
@@ -79,7 +80,7 @@ class Organizations:
         """
         require_non_empty("organization_id", organization_id)
         logger.info("Describing organization %r", organization_id)
-        response = self._http.get(f"/admin/organizations/{organization_id}")
+        response = self._http.get(f"/admin/organizations/{encode_path_param(organization_id)}")
         result = self._adapter.to_organization(response.content)
         logger.debug("Described organization %r", organization_id)
         return result
@@ -110,7 +111,7 @@ class Organizations:
         require_non_empty("name", name)
         logger.info("Updating organization %r", organization_id)
         response = self._http.patch(
-            f"/admin/organizations/{organization_id}",
+            f"/admin/organizations/{encode_path_param(organization_id)}",
             json={"name": name},
         )
         result = self._adapter.to_organization(response.content)
@@ -132,5 +133,5 @@ class Organizations:
         """
         require_non_empty("organization_id", organization_id)
         logger.info("Deleting organization %r", organization_id)
-        self._http.delete(f"/admin/organizations/{organization_id}")
+        self._http.delete(f"/admin/organizations/{encode_path_param(organization_id)}")
         logger.debug("Deleted organization %r", organization_id)

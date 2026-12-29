@@ -6,6 +6,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from pinecone._internal.adapters.backups_adapter import BackupsAdapter
+from pinecone._internal.path_params import encode_path_param
 from pinecone._internal.validation import require_non_empty
 from pinecone.models.backups.list import BackupList
 from pinecone.models.backups.model import BackupModel
@@ -84,7 +85,7 @@ class Backups:
         if description is not None:
             body["description"] = description
         logger.info("Creating backup for index %r", index_name)
-        response = self._http.post(f"/indexes/{index_name}/backups", json=body)
+        response = self._http.post(f"/indexes/{encode_path_param(index_name)}/backups", json=body)
         result = self._adapter.to_backup(response.content)
         logger.debug("Created backup %r", result.backup_id)
         return result
@@ -129,7 +130,7 @@ class Backups:
             params["paginationToken"] = pagination_token
 
         if index_name is not None:
-            path = f"/indexes/{index_name}/backups"
+            path = f"/indexes/{encode_path_param(index_name)}/backups"
         else:
             path = "/backups"
 
@@ -162,7 +163,7 @@ class Backups:
         """
         require_non_empty("backup_id", backup_id)
         logger.info("Describing backup %r", backup_id)
-        response = self._http.get(f"/backups/{backup_id}")
+        response = self._http.get(f"/backups/{encode_path_param(backup_id)}")
         result = self._adapter.to_backup(response.content)
         logger.debug("Described backup %r", backup_id)
         return result
@@ -208,5 +209,5 @@ class Backups:
         """
         require_non_empty("backup_id", backup_id)
         logger.info("Deleting backup %r", backup_id)
-        self._http.delete(f"/backups/{backup_id}")
+        self._http.delete(f"/backups/{encode_path_param(backup_id)}")
         logger.debug("Deleted backup %r", backup_id)

@@ -6,6 +6,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from pinecone._internal.adapters.collections_adapter import CollectionsAdapter
+from pinecone._internal.path_params import encode_path_param
 from pinecone._internal.validation import require_non_empty, require_valid_resource_name
 from pinecone.models.collections.list import CollectionList
 from pinecone.models.collections.model import CollectionModel
@@ -124,7 +125,7 @@ class AsyncCollections:
         """
         require_non_empty("name", name)
         logger.info("Describing collection %r", name)
-        response = await self._http.get(f"/collections/{name}")
+        response = await self._http.get(f"/collections/{encode_path_param(name)}")
         result = self._adapter.to_collection(response.content)
         logger.debug("Described collection %r", name)
         return result
@@ -147,5 +148,5 @@ class AsyncCollections:
         """
         require_non_empty("name", name)
         logger.info("Deleting collection %r", name)
-        await self._http.delete(f"/collections/{name}")
+        await self._http.delete(f"/collections/{encode_path_param(name)}")
         logger.debug("Deleted collection %r", name)

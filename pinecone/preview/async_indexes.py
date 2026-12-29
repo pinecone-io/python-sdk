@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 import msgspec
 
 from pinecone._internal.constants import DEFAULT_BASE_URL
+from pinecone._internal.path_params import encode_path_param
 from pinecone._internal.validation import require_non_empty, require_positive
 from pinecone.errors.exceptions import NotFoundError, PineconeTimeoutError, PineconeValueError
 from pinecone.models.pagination import AsyncPaginator, Page
@@ -354,7 +355,7 @@ class AsyncPreviewIndexes:
         logger.info("Configuring preview index name=%r params=%r", name, provided)
 
         response = await self._http.patch(
-            f"/indexes/{name}",
+            f"/indexes/{encode_path_param(name)}",
             content=PreviewConfigureIndexAdapter.to_request(req),
             headers={"Content-Type": "application/json"},
         )
@@ -392,7 +393,7 @@ class AsyncPreviewIndexes:
         """
         require_non_empty("name", name)
         logger.info("Describing preview index name=%r", name)
-        response = await self._http.get(f"/indexes/{name}")
+        response = await self._http.get(f"/indexes/{encode_path_param(name)}")
         return PreviewDescribeIndexAdapter.from_response(response.content)
 
     def list(
@@ -542,7 +543,7 @@ class AsyncPreviewIndexes:
         """
         require_non_empty("name", name)
         logger.info("Deleting preview index name=%r", name)
-        await self._http.delete(f"/indexes/{name}")
+        await self._http.delete(f"/indexes/{encode_path_param(name)}")
 
         if timeout == -1:
             return
@@ -620,7 +621,7 @@ class AsyncPreviewIndexes:
 
         logger.info("Creating backup for preview index index_name=%r", index_name)
         response = await self._http.post(
-            f"/indexes/{index_name}/backups",
+            f"/indexes/{encode_path_param(index_name)}/backups",
             content=content,
             headers={"Content-Type": "application/json"},
         )
@@ -685,7 +686,9 @@ class AsyncPreviewIndexes:
                 params["paginationToken"] = token
             if limit is not None:
                 params["limit"] = limit
-            response = await self._http.get(f"/indexes/{index_name}/backups", params=params)
+            response = await self._http.get(
+                f"/indexes/{encode_path_param(index_name)}/backups", params=params
+            )
             items, next_token = PreviewListBackupsAdapter.from_response(response.content)
             return Page(items=items, pagination_token=next_token)
 
@@ -727,5 +730,5 @@ class AsyncPreviewIndexes:
         """
         require_non_empty("backup_id", backup_id)
         logger.info("Describing backup backup_id=%r", backup_id)
-        response = await self._http.get(f"/backups/{backup_id}")
+        response = await self._http.get(f"/backups/{encode_path_param(backup_id)}")
         return PreviewDescribeBackupAdapter.from_response(response.content)

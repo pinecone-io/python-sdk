@@ -10,6 +10,7 @@ from pinecone._internal.adaptive import _AdaptiveLimiterRegistry
 from pinecone._internal.config import PineconeConfig, RetryConfig
 from pinecone._internal.constants import CONTROL_PLANE_API_VERSION, DEFAULT_BASE_URL
 from pinecone._internal.indexes_helpers import IndexKwargs, async_poll_index_until_ready
+from pinecone._internal.path_params import encode_path_param
 from pinecone._internal.validation import require_non_empty
 from pinecone.errors.exceptions import ValidationError
 
@@ -428,7 +429,9 @@ class AsyncPinecone:
 
         from pinecone._internal.adapters.backups_adapter import BackupsAdapter
 
-        response = await self._http.post(f"/backups/{backup_id}/create-index", json=body)
+        response = await self._http.post(
+            f"/backups/{encode_path_param(backup_id)}/create-index", json=body
+        )
         create_response = BackupsAdapter.to_create_index_from_backup_response(response.content)
 
         if timeout == -1:

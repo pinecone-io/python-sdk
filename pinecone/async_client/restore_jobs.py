@@ -6,6 +6,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from pinecone._internal.adapters.restore_jobs_adapter import RestoreJobsAdapter
+from pinecone._internal.path_params import encode_path_param
 from pinecone._internal.validation import require_non_empty
 from pinecone.models.backups.list import RestoreJobList
 from pinecone.models.backups.model import RestoreJobModel
@@ -119,7 +120,7 @@ class AsyncRestoreJobs:
         """
         require_non_empty("job_id", job_id)
         logger.info("Describing restore job %r", job_id)
-        response = await self._http.get(f"/restore-jobs/{job_id}")
+        response = await self._http.get(f"/restore-jobs/{encode_path_param(job_id)}")
         result = self._adapter.to_restore_job(response.content)
         logger.debug("Described restore job %r", job_id)
         return result

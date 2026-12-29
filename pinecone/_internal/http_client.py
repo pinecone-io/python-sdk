@@ -79,6 +79,23 @@ def _prepare_json_kwargs(kwargs: dict[str, Any]) -> dict[str, Any]:
     return kwargs
 
 
+_DOT_SEGMENT_WIRE_FORMS = {".": "%2E", "..": "%2E%2E"}
+
+
+def _prepare_path(path: str) -> str:
+    """Percent-encode each segment of *path* that is exactly ``.`` or ``..``.
+
+    ``quote`` leaves ``.`` alone and httpx removes dot segments when it builds a
+    URL, so the value would not reach the server. httpx keeps ``%2E`` as it is.
+    The query and fragment are returned unchanged.
+    """
+    if "." not in path:
+        return path
+    end = min((i for i in (path.find("?"), path.find("#")) if i != -1), default=len(path))
+    segments = path[:end].split("/")
+    return "/".join(_DOT_SEGMENT_WIRE_FORMS.get(s, s) for s in segments) + path[end:]
+
+
 def _build_headers(config: PineconeConfig, api_version: str) -> dict[str, str]:
     headers: dict[str, str] = {
         API_VERSION_HEADER: api_version,
@@ -509,6 +526,7 @@ class HTTPClient:
     def get(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
+        path = _prepare_path(path)
         _log_curl("GET", self._build_url(path), dict(self._headers))
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
@@ -524,6 +542,7 @@ class HTTPClient:
     def post(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
+        path = _prepare_path(path)
         # Fast path: callers only pass json= (and rarely timeout=). When
         # nothing else is in kwargs we can construct the httpx.Request
         # directly and skip Client.build_request's _merge_url/_merge_headers/
@@ -610,6 +629,7 @@ class HTTPClient:
     def put(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
+        path = _prepare_path(path)
         kwargs = _prepare_json_kwargs(kwargs)
         body = kwargs.get("content") if isinstance(kwargs.get("content"), bytes) else None
         merged_headers = {**self._headers, **kwargs.get("headers", {})}
@@ -628,6 +648,7 @@ class HTTPClient:
     def patch(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
+        path = _prepare_path(path)
         kwargs = _prepare_json_kwargs(kwargs)
         body = kwargs.get("content") if isinstance(kwargs.get("content"), bytes) else None
         merged_headers = {**self._headers, **kwargs.get("headers", {})}
@@ -646,6 +667,7 @@ class HTTPClient:
     def delete(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
+        path = _prepare_path(path)
         _log_curl("DELETE", self._build_url(path), dict(self._headers))
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
@@ -677,6 +699,7 @@ class HTTPClient:
         connection time or during response iteration are caught and re-raised as
         :exc:`PineconeTimeoutError` or :exc:`PineconeConnectionError`.
         """
+        path = _prepare_path(path)
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
             with self._client.stream(
@@ -753,6 +776,7 @@ class AsyncHTTPClient:
     async def get(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
+        path = _prepare_path(path)
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
             response = await self._ensure_client().get(path, timeout=effective_timeout, **kwargs)
@@ -767,6 +791,7 @@ class AsyncHTTPClient:
     async def post(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
+        path = _prepare_path(path)
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
             response = await self._ensure_client().post(
@@ -783,6 +808,7 @@ class AsyncHTTPClient:
     async def put(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
+        path = _prepare_path(path)
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
             response = await self._ensure_client().put(
@@ -799,6 +825,7 @@ class AsyncHTTPClient:
     async def patch(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
+        path = _prepare_path(path)
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
             response = await self._ensure_client().patch(
@@ -815,6 +842,7 @@ class AsyncHTTPClient:
     async def delete(
         self, path: str, timeout: float | httpx.Timeout | None = None, **kwargs: Any
     ) -> httpx.Response:
+        path = _prepare_path(path)
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
             response = await self._ensure_client().delete(path, timeout=effective_timeout, **kwargs)
@@ -845,6 +873,7 @@ class AsyncHTTPClient:
         connection time or during response iteration are caught and re-raised as
         :exc:`PineconeTimeoutError` or :exc:`PineconeConnectionError`.
         """
+        path = _prepare_path(path)
         effective_timeout = timeout if timeout is not None else self._config.timeout
         try:
             async with self._ensure_client().stream(

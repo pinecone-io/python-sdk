@@ -20,6 +20,7 @@ from pinecone._internal.config import PineconeConfig
 from pinecone._internal.constants import DATA_PLANE_API_VERSION
 from pinecone._internal.data_plane_helpers import _build_search_records_body, _validate_host
 from pinecone._internal.json_codec import dumps
+from pinecone._internal.path_params import encode_path_param
 from pinecone._internal.validation import require_in_range, require_positive
 from pinecone._internal.vector_factory import VectorFactory
 from pinecone.errors.exceptions import (
@@ -1385,7 +1386,7 @@ class GrpcIndex:
             "Upserting %d records into namespace %r (NDJSON via REST)", len(records), namespace
         )
         response = self._http.post(
-            f"/records/namespaces/{namespace}/upsert",
+            f"/records/namespaces/{encode_path_param(namespace)}/upsert",
             timeout=timeout,
             content=ndjson_body.encode("utf-8"),
             headers={"Content-Type": "application/x-ndjson"},
@@ -1509,7 +1510,7 @@ class GrpcIndex:
             body["query"]["top_k"],
         )
         response = self._http.post(
-            f"/records/namespaces/{namespace}/search", timeout=timeout, json=body
+            f"/records/namespaces/{encode_path_param(namespace)}/search", timeout=timeout, json=body
         )
         result = self._adapter.to_search_response(response.content)
         result.response_info = extract_response_info(response)
@@ -1868,7 +1869,7 @@ class GrpcIndex:
         """
         str_id = self._validate_import_id(id)
         logger.info("Describing import %s", str_id)
-        response = self._http.get(f"/bulk/imports/{str_id}")
+        response = self._http.get(f"/bulk/imports/{encode_path_param(str_id)}")
         return self._imports_adapter.to_import_model(response.content)
 
     def cancel_import(self, id: str | int) -> None:
@@ -1894,7 +1895,7 @@ class GrpcIndex:
         """
         str_id = self._validate_import_id(id)
         logger.info("Cancelling import %s", str_id)
-        self._http.delete(f"/bulk/imports/{str_id}")
+        self._http.delete(f"/bulk/imports/{encode_path_param(str_id)}")
 
     def list_imports(
         self,

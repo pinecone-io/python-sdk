@@ -8,6 +8,7 @@ import msgspec
 
 from pinecone._internal.adapters.vectors_adapter import extract_response_info
 from pinecone._internal.batch import async_batch_execute
+from pinecone._internal.path_params import encode_path_param
 from pinecone._internal.validation import require_in_range, require_non_empty, require_positive
 from pinecone.errors.exceptions import PineconeValueError
 from pinecone.models.batch import (
@@ -218,7 +219,7 @@ class AsyncPreviewDocuments:
 
         http = await self._ensure_http()
         response = await http.post(
-            f"/namespaces/{namespace}/documents/upsert",
+            f"/namespaces/{encode_path_param(namespace)}/documents/upsert",
             json={"documents": documents},
         )
         result = _UPSERT_DECODER.decode(response.content)
@@ -399,7 +400,7 @@ class AsyncPreviewDocuments:
 
         http = await self._ensure_http()
         response = await http.post(
-            f"/namespaces/{namespace}/documents/search",
+            f"/namespaces/{encode_path_param(namespace)}/documents/search",
             json=body,
         )
         return PreviewDocumentsAdapter.to_search_response(response)
@@ -463,7 +464,7 @@ class AsyncPreviewDocuments:
 
         http = await self._ensure_http()
         response = await http.post(
-            f"/namespaces/{namespace}/documents/fetch",
+            f"/namespaces/{encode_path_param(namespace)}/documents/fetch",
             json=body,
         )
         return PreviewDocumentsAdapter.to_fetch_response(response)
@@ -534,7 +535,7 @@ class AsyncPreviewDocuments:
 
         http = await self._ensure_http()
         await http.post(
-            f"/namespaces/{namespace}/documents/delete",
+            f"/namespaces/{encode_path_param(namespace)}/documents/delete",
             json=body,
         )
 

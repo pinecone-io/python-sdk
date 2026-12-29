@@ -13,6 +13,7 @@ from pinecone._internal.adapters.inference_adapter import (
     normalize_rerank_documents,
 )
 from pinecone._internal.constants import INFERENCE_API_VERSION
+from pinecone._internal.path_params import encode_path_param
 from pinecone._internal.validation import require_non_empty, require_one_of
 from pinecone.errors.exceptions import ValidationError
 from pinecone.models import enums as _enums
@@ -406,7 +407,7 @@ class Inference:
         effective: str = model or model_name or ""
         require_non_empty("model", effective)
         logger.info("Describing model %r", effective)
-        response = self._http.get(f"/models/{effective}")
+        response = self._http.get(f"/models/{encode_path_param(effective)}")
         result = self._adapter.to_model_info(response.content)
         logger.debug("Described model %r", effective)
         return result
