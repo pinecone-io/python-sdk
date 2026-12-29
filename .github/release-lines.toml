@@ -194,9 +194,10 @@ run = "uv run --no-sync pytest tests/unit_grpc --timeout=120 --retries 2 --retry
 setup = "uv sync --locked --extra dev --extra types --extra asyncio --extra grpc"
 run = ["uv run --no-sync ruff check", "uv run --no-sync mypy pinecone"]
 
-# The tests create the indexes they need when no INDEX_HOST_* is set. The admin tests
-# need a service account, so they don't run. An unset USE_GRPC would skip the search tests.
+# The tests create the indexes they need when no INDEX_HOST_* is set. An unset USE_GRPC
+# would skip the search tests. Left out: the admin tests, which need a service account,
+# and the pod tests, which need more pods than the shared test project has free.
 [lines."8.x".integration]
 setup = "uv sync --locked --extra dev --extra asyncio --extra grpc"
-run = "USE_GRPC=false uv run --no-sync pytest tests/integration --ignore=tests/integration/rest_sync/admin --retries 2 --retry-delay 35 --durations=40"
+run = "USE_GRPC=false uv run --no-sync pytest tests/integration --ignore=tests/integration/rest_sync/admin --deselect tests/integration/rest_sync/db/control/resources/index/test_create.py::TestCreatePodIndexHappyPath --retries 2 --retry-delay 35"
 secrets = ["PINECONE_API_KEY"]
