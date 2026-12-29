@@ -197,6 +197,6 @@ run = ["uv run --no-sync ruff check", "uv run --no-sync mypy pinecone"]
 # The tests create the indexes they need when no INDEX_HOST_* is set. The admin tests
 # need a service account, so they don't run. An unset USE_GRPC would skip the search tests.
 [lines."8.x".integration]
-setup = "uv sync --locked --extra dev --extra asyncio --extra grpc && uv pip install pytest-xdist==3.9.0"
-run = "USE_GRPC=false uv run --no-sync pytest tests/integration --ignore=tests/integration/rest_sync/admin -n 6 --dist=loadfile --retries 2 --retry-delay 35"
+setup = "uv sync --locked --extra dev --extra asyncio --extra grpc"
+run = "USE_GRPC=false uv run --no-sync pytest tests/integration --ignore=tests/integration/rest_sync/admin --retries 2 --retry-delay 35 --durations=40"
 secrets = ["PINECONE_API_KEY"]
