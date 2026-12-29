@@ -31,6 +31,12 @@ classifiers = [
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
 dependencies = [
+    # anyio and typing-extensions are imported at module scope. httpx happens to
+    # bring in anyio, and anyio brings in typing-extensions on some Python versions
+    # only, so both are declared here.
+    # tests/unit/tooling/test_declared_dependencies.py enforces that.
+    "anyio>=4.0",
+    "typing-extensions>=4.6",
     # Upper-bound httpx to exclude the 1.0 pre-release line (1.0.devN), which
     # drops symbols (e.g. httpx.BaseTransport) the SDK relies on. Without this
     # cap, `pip install --pre pinecone` resolves httpx to a broken pre-release.
