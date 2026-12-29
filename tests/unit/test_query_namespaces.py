@@ -206,6 +206,25 @@ class TestQueryNamespacesDedup:
             called_namespaces = sorted(c.kwargs["namespace"] for c in mock_query.call_args_list)
             assert called_namespaces == ["a", "b"]
 
+    @pytest.mark.parametrize(("first", "second"), [("", "__default__"), ("__default__", "")])
+    def test_default_namespace_alias_does_not_duplicate_hits(self, first: str, second: str) -> None:
+        idx = _make_index()
+
+        def query(**kwargs: object) -> QueryResponse:
+            if kwargs["namespace"] == "news":
+                return _make_query_response([_scored("article", 0.8)])
+            return _make_query_response([_scored("guide", 0.9)])
+
+        with patch.object(idx, "query", side_effect=query) as mock_query:
+            result = idx.query_namespaces(
+                vector=[0.1], namespaces=[first, "news", second], metric="cosine", top_k=2
+            )
+
+        assert [match.id for match in result.matches] == ["guide", "article"]
+        assert mock_query.call_count == 2
+        assert list(result.ns_usage) == [first, "news"]
+        assert result.usage.read_units == 10
+
 
 class TestQueryNamespacesDefaultTopK:
     def test_query_namespaces_default_top_k(self) -> None:

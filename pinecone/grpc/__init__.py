@@ -34,6 +34,7 @@ from pinecone._internal.config import (
 from pinecone._internal.constants import DATA_PLANE_API_VERSION, DEFAULT_MAX_CONCURRENCY
 from pinecone._internal.data_plane_helpers import (
     _build_search_records_body,
+    _deduplicate_query_namespaces,
     _is_plaintext_safe_host,
     _validate_host,
 )
@@ -1097,7 +1098,8 @@ class GrpcIndex:
                 index and pass *sparse_vector* instead.
             namespaces (list[str]): Namespaces to query, e.g.
                 ``["articles-en", "articles-fr"]``. Must be non-empty; duplicates
-                are removed while preserving order.
+                are removed while preserving order. Both ``""`` and ``"__default__"``
+                name the default namespace. The first spelling sets the key in ``ns_usage``.
             metric (str): Metric the index was created with: ``"cosine"``,
                 ``"euclidean"``, or ``"dotproduct"``. A wrong metric is not
                 rejected; the merged ranking just comes out in the wrong order.
@@ -1174,7 +1176,7 @@ class GrpcIndex:
                 f"Invalid metric {metric!r}. Must be one of: {', '.join(sorted(valid_metrics))}"
             )
 
-        namespaces = list(dict.fromkeys(namespaces))
+        namespaces = _deduplicate_query_namespaces(namespaces)
         effective_top_k = top_k if top_k is not None else 10
         aggregator = QueryResultsAggregator(metric=metric, top_k=effective_top_k)
 
