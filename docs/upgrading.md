@@ -39,7 +39,7 @@ the latest updates.
 
 - Comprehensive type hints with Python 3.10+ syntax throughout the SDK
 - Updated docstrings with RST formatting and code examples
-- Updated protobuf to 5.29.5 for security
+- Raised the minimum protobuf version for the `grpc` extra for security (see `pyproject.toml` for the current range)
 - Migrated from poetry to uv for faster dependency management
 
 ### Dedicated Read Capacity for Serverless Indexes
