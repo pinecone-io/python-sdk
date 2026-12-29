@@ -3,7 +3,7 @@
 ### Why is my import slow?
 
 Cold imports of large packages can take tens of milliseconds. The SDK uses lazy imports
-so the heavy modules (`httpx`, `msgspec`, `orjson`) load only when you first use them.
+so the heavy modules (`httpx`, `msgspec`) load only when you first use them.
 The fastest way to initialize is to import just what you need:
 
 ```python

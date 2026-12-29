@@ -13,7 +13,6 @@ from typing import IO, TYPE_CHECKING, Any
 import anyio
 import msgspec
 import msgspec.structs
-import orjson
 
 from pinecone._internal.adapters.assistants_adapter import AssistantsAdapter
 from pinecone._internal.constants import (
@@ -22,6 +21,7 @@ from pinecone._internal.constants import (
     ASSISTANT_EVALUATION_BASE_URL,
     DEFAULT_BASE_URL,
 )
+from pinecone._internal.json_codec import dumps, loads
 from pinecone.async_client._assistants_legacy import AsyncAssistantsLegacyNamespaceMixin
 from pinecone.errors.exceptions import (
     NotFoundError,
@@ -1323,7 +1323,7 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
         async with data_http.stream(
             "POST",
             url,
-            content=orjson.dumps(body),
+            content=dumps(body),
             headers={"Content-Type": "application/json"},
         ) as response:
             async for line in response.aiter_lines():
@@ -1336,10 +1336,11 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
                     continue
                 if line == "[DONE]":
                     break
-                chunk_data: dict[str, Any] = orjson.loads(line)
+                chunk_data: dict[str, Any] = loads(line)
                 try:
                     yield msgspec.convert(chunk_data, ChatStreamChunk)
-                except msgspec.ValidationError:
+                # msgspec before 0.22 raises SystemError for an int too large for a float field.
+                except (msgspec.ValidationError, SystemError):
                     logger.debug("Skipping unknown chunk type: %s", chunk_data.get("type"))
 
     async def chat_completions(
@@ -1474,7 +1475,7 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
         async with data_http.stream(
             "POST",
             url,
-            content=orjson.dumps(body),
+            content=dumps(body),
             headers={"Content-Type": "application/json"},
         ) as response:
             async for line in response.aiter_lines():
@@ -1487,7 +1488,7 @@ class AsyncAssistants(AsyncAssistantsLegacyNamespaceMixin):
                     continue
                 if line == "[DONE]":
                     break
-                yield msgspec.convert(orjson.loads(line), ChatCompletionStreamChunk)
+                yield msgspec.convert(loads(line), ChatCompletionStreamChunk)
 
     async def evaluate_alignment(
         self,

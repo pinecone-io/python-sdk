@@ -6,10 +6,10 @@ import logging
 from typing import Any
 
 import msgspec
-import orjson
 from msgspec import Struct
 
 from pinecone._internal.adapters._decode import decode_response
+from pinecone._internal.json_codec import dumps
 from pinecone.errors.exceptions import ResponseParsingError
 from pinecone.preview.models.indexes import PreviewIndexModel
 from pinecone.preview.models.requests import PreviewConfigureIndexRequest, PreviewCreateIndexRequest
@@ -73,7 +73,7 @@ class PreviewCreateIndexAdapter:
         body = _filter_none(msgspec.to_builtins(request))
         if isinstance(body.get("schema"), dict):
             body["schema"] = _normalize_schema(body["schema"])
-        return orjson.dumps(body)
+        return dumps(body)
 
     @staticmethod
     def from_response(data: bytes) -> PreviewIndexModel:
@@ -88,7 +88,7 @@ class PreviewConfigureIndexAdapter:
         body = _filter_none(msgspec.to_builtins(request))
         if isinstance(body.get("schema"), dict):
             body["schema"] = _normalize_schema(body["schema"])
-        return orjson.dumps(body)
+        return dumps(body)
 
     @staticmethod
     def from_response(data: bytes) -> PreviewIndexModel:

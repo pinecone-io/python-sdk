@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-import orjson
 from msgspec import Struct
 
+from pinecone._internal.json_codec import dumps
 from pinecone.models._display import render_table
 from pinecone.models.response_info import ResponseInfo
 
@@ -182,7 +182,7 @@ class PreviewDocument:
     def to_json(self) -> str:
         """Return the document as a JSON string.
 
-        Serializes the document using orjson. The result is a decoded UTF-8
+        Serializes the document as compact JSON. The result is a decoded UTF-8
         string suitable for writing to a file or logging.
 
         .. admonition:: Preview
@@ -204,7 +204,7 @@ class PreviewDocument:
             >>> import json; json.loads(json_str)["_id"]
             'article-42'
         """
-        return orjson.dumps(self._data).decode()
+        return dumps(self._data).decode()
 
     def __getattr__(self, name: str) -> Any:
         # __slots__ attributes are resolved before __getattr__, so _data is safe.

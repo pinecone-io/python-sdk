@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import orjson
-
 from pinecone._internal.adapters._decode import decode_response
+from pinecone._internal.json_codec import loads
 from pinecone.errors.exceptions import ResponseParsingError
 from pinecone.models.assistant.chat import ChatCompletionResponse, ChatResponse, ChatUsage
 from pinecone.models.assistant.context import ContextResponse
@@ -66,7 +65,7 @@ class AssistantsAdapter:
         into the SDK model shape (``scores``, ``facts``, ``usage``).
         """
         try:
-            raw: dict[str, object] = orjson.loads(data)
+            raw: dict[str, object] = loads(data)
             metrics = raw["metrics"]
             if not isinstance(metrics, dict):
                 raise TypeError(f"Expected dict for 'metrics', got {type(metrics).__name__}")
@@ -100,7 +99,7 @@ class AssistantsAdapter:
                 total_tokens=int(u["total_tokens"]),
             )
             return AlignmentResult(scores=scores, facts=facts, usage=usage)
-        except (KeyError, TypeError, ValueError, AssertionError) as exc:
+        except (KeyError, TypeError, ValueError, AssertionError, OverflowError) as exc:
             raise ResponseParsingError(
                 f"Failed to parse API response as AlignmentResult: {exc}",
                 cause=exc,

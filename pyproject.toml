@@ -35,8 +35,7 @@ dependencies = [
     # drops symbols (e.g. httpx.BaseTransport) the SDK relies on. Without this
     # cap, `pip install --pre pinecone` resolves httpx to a broken pre-release.
     "httpx[http2]>=0.27,<1.0",
-    "msgspec",
-    "orjson",
+    "msgspec>=0.19",
 ]
 
 [project.optional-dependencies]
@@ -151,4 +150,8 @@ dev = [
     "mypy>=1.20.0",
     "ruff>=0.15.9",
     "hypothesis>=6.0",
+    # Test-only oracle: tests/unit/_internal/test_json_codec_vs_orjson.py checks
+    # the SDK's msgspec codec against it. Never a runtime dependency or extra:
+    # orjson has advisories with no fixed release (PYSEC-2026-4403..4406).
+    "orjson>=3.11,<4",
 ]

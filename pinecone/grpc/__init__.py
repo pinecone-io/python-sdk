@@ -19,6 +19,7 @@ from pinecone._internal.batching import chunked, validate_batch_size, with_progr
 from pinecone._internal.config import PineconeConfig
 from pinecone._internal.constants import DATA_PLANE_API_VERSION
 from pinecone._internal.data_plane_helpers import _build_search_records_body, _validate_host
+from pinecone._internal.json_codec import dumps
 from pinecone._internal.validation import require_in_range, require_positive
 from pinecone._internal.vector_factory import VectorFactory
 from pinecone.errors.exceptions import (
@@ -1370,8 +1371,6 @@ class GrpcIndex:
             if "_id" not in record and "id" not in record:
                 raise ValidationError(f"Record at index {i} must contain an '_id' or 'id' field")
 
-        import orjson
-
         normalized: builtins.list[dict[str, Any]] = []
         for record in records:
             r = dict(record)
@@ -1379,7 +1378,7 @@ class GrpcIndex:
                 r["_id"] = r.pop("id")
             normalized.append(r)
 
-        ndjson_lines = [orjson.dumps(r).decode("utf-8") for r in normalized]
+        ndjson_lines = [dumps(r).decode("utf-8") for r in normalized]
         ndjson_body = "\n".join(ndjson_lines) + "\n"
 
         logger.info(

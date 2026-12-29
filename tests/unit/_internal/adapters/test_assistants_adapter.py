@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import orjson
 import pytest
 
@@ -78,3 +80,11 @@ class TestToAlignmentResultNegative:
         with pytest.raises(ResponseParsingError, match="Failed to parse") as exc_info:
             AssistantsAdapter.to_alignment_result(data)
         assert isinstance(exc_info.value.cause, ValueError)
+
+    @pytest.mark.parametrize("score", ["correctness", "completeness", "alignment"])
+    def test_score_too_large_for_a_float_raises_response_parsing_error(self, score: str) -> None:
+        metrics = {**dict.fromkeys(("correctness", "completeness", "alignment"), 1), score: 10**400}
+        data = json.dumps({**_VALID_PAYLOAD, "metrics": metrics}).encode()
+        with pytest.raises(ResponseParsingError, match="Failed to parse") as exc_info:
+            AssistantsAdapter.to_alignment_result(data)
+        assert isinstance(exc_info.value.cause, OverflowError)

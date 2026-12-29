@@ -22,6 +22,7 @@ from pinecone._internal.data_plane_helpers import (
     _validate_host,
     _vector_to_dict,
 )
+from pinecone._internal.json_codec import dumps
 from pinecone._internal.validation import require_in_range, require_positive
 from pinecone._internal.vector_factory import VectorFactory
 from pinecone.errors.exceptions import PineconeValueError, ValidationError
@@ -528,8 +529,6 @@ class Index:
             if "_id" not in record and "id" not in record:
                 raise ValidationError(f"Record at index {i} must contain an '_id' or 'id' field")
 
-        import orjson
-
         normalized: list[dict[str, Any]] = []
         for i, record in enumerate(records):
             r = dict(record)  # shallow copy
@@ -543,7 +542,7 @@ class Index:
                 raise ValidationError(f"Record at index {i}: '_id' must be a string, got {got!r}")
             normalized.append(r)
 
-        ndjson_lines = [orjson.dumps(r).decode("utf-8") for r in normalized]
+        ndjson_lines = [dumps(r).decode("utf-8") for r in normalized]
         ndjson_body = "\n".join(ndjson_lines) + "\n"
 
         logger.info("Upserting %d records into namespace %r (NDJSON)", len(records), namespace)

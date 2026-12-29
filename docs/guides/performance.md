@@ -51,14 +51,14 @@ with pc.index(host=desc.host) as index:
     index.upsert(vectors=large_batch)
 ```
 
-## Fast Serialization with msgspec and orjson
+## Fast Serialization with msgspec
 
 Response models are `msgspec.Struct` instances. `msgspec` uses zero-copy deserialization
 and avoids Python object allocation overhead that Pydantic-based models incur. Request
-bodies are serialized with `orjson`, which is typically 5–10× faster than the standard
-library `json` module.
+bodies are serialized with `msgspec.json`, which is faster than the standard library
+`json` module.
 
-These libraries are always active — no configuration is needed.
+This is always active — no configuration is needed.
 
 ## Cold Import Cost
 
@@ -166,9 +166,9 @@ over batched upsert — it avoids per-batch HTTP overhead entirely.
 Queries don't benefit from parallel batching the way bulk upserts do — each
 query is a single round trip — but the v9 client decodes responses
 substantially faster than v8 on REST for any query that returns more than a
-trivial payload. The wins come from `msgspec.Struct` response models and
-`orjson` for JSON decoding (see [Fast Serialization](#fast-serialization-with-msgspec-and-orjson)),
-neither of which the v8 client uses.
+trivial payload. The wins come from decoding JSON straight
+into `msgspec.Struct` response models (see [Fast Serialization](#fast-serialization-with-msgspec)),
+which the v8 client does not do.
 
 Measured on the same 1536-d serverless index ([Methodology](#methodology)),
 median latency:
@@ -188,10 +188,10 @@ Two patterns stand out:
   near-parity (~1.05×); `top_k=100` with values + metadata is ~2.8× sync /
   ~2.7× async; `top_k=1000` with values is ~3.2× sync / ~3.3× async. The
   bottleneck on v8 REST queries was decoding large JSON payloads — exactly
-  the failure mode `msgspec` + `orjson` were chosen to fix.
+  the failure mode `msgspec` was chosen to fix.
 - **gRPC is at parity throughout** (~1.05–1.13× across scenarios). gRPC
   responses are protobuf, so they bypass the JSON decoding path entirely;
-  there's no msgspec/orjson dividend to collect. If you're already on gRPC
+  there's no msgspec dividend to collect. If you're already on gRPC
   for queries, upgrading doesn't change much on the query side. If you're on
   REST and run heavy queries, the upgrade is a substantial win.
 
@@ -305,7 +305,7 @@ with pc.index(name="product-search", grpc=True) as index:
 | HTTP keepalive (REST) / HTTP/2 (gRPC) | Reused TCP connections, lower per-call setup cost |
 | Reuse `Index` instance | Eliminate per-call TLS/connection overhead |
 | msgspec structs | Response deserialization — faster than Pydantic |
-| orjson | Request serialization — faster than stdlib `json` |
+| `msgspec.json` | Request serialization — faster than stdlib `json` |
 | Lazy imports | Reduce cold-start time |
 | `Index.upsert(batch_size=…, max_concurrency=…)` | Bulk upsert — typical 10–25× over a sequential loop |
 | `AsyncIndex` + `asyncio.gather()` | Mixed concurrent read/write workloads |

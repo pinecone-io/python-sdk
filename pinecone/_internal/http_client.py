@@ -15,11 +15,11 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
-import orjson
 
 from pinecone import __version__
 from pinecone._internal.config import PineconeConfig, RetryConfig
 from pinecone._internal.constants import API_VERSION_HEADER, DEFAULT_BASE_URL
+from pinecone._internal.json_codec import dumps
 from pinecone._internal.user_agent import build_user_agent
 from pinecone.errors.exceptions import (
     ApiError,
@@ -61,14 +61,14 @@ def _default_pool_size() -> int:
 
 
 def _encode_json(body: Any) -> bytes:
-    """Serialize *body* to JSON bytes using orjson (2-3x faster than stdlib json)."""
-    return orjson.dumps(body)
+    """Serialize *body* to JSON bytes with :func:`pinecone._internal.json_codec.dumps`."""
+    return dumps(body)
 
 
 def _prepare_json_kwargs(kwargs: dict[str, Any]) -> dict[str, Any]:
     """If *kwargs* contains ``json=``, replace it with ``content=`` + Content-Type header.
 
-    This bypasses httpx's default stdlib ``json.dumps`` in favour of orjson.
+    This bypasses httpx's default stdlib ``json.dumps`` in favour of :func:`_encode_json`.
     """
     if "json" in kwargs:
         data = kwargs.pop("json")

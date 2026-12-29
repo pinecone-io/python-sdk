@@ -2,7 +2,7 @@
 
 These models are the typed boundary for ``PreviewIndexes.create()`` and
 ``PreviewIndexes.configure()``.  User code passes keyword arguments; the SDK
-validates against these models and serialises with msgspec/orjson.
+validates against these models and serialises with msgspec.
 """
 
 from __future__ import annotations

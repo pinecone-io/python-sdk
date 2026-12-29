@@ -1225,12 +1225,11 @@ wheels = [
 
 [[package]]
 name = "pinecone"
-version = "9.0.1"
+version = "9.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx", extra = ["http2"] },
     { name = "msgspec" },
-    { name = "orjson" },
 ]
 
 [package.optional-dependencies]
@@ -1259,6 +1258,7 @@ dev = [
     { name = "hypothesis" },
     { name = "ipykernel" },
     { name = "mypy" },
+    { name = "orjson" },
     { name = "pytest" },
     { name = "pytest-anyio" },
     { name = "pytest-asyncio" },
@@ -1273,10 +1273,9 @@ dev = [
 requires-dist = [
     { name = "furo", marker = "extra == 'docs'" },
     { name = "httpx", extras = ["http2"], specifier = ">=0.27,<1.0" },
-    { name = "msgspec" },
+    { name = "msgspec", specifier = ">=0.19" },
     { name = "mypy", marker = "extra == 'dev'" },
     { name = "myst-parser", marker = "extra == 'docs'", specifier = ">=4.0" },
-    { name = "orjson" },
     { name = "pytest", marker = "extra == 'dev'" },
     { name = "pytest-asyncio", marker = "extra == 'dev'" },
     { name = "pytest-timeout", marker = "extra == 'dev'" },
@@ -1294,6 +1293,7 @@ dev = [
     { name = "hypothesis", specifier = ">=6.0" },
     { name = "ipykernel", specifier = ">=7.2.0" },
     { name = "mypy", specifier = ">=1.20.0" },
+    { name = "orjson", specifier = ">=3.11,<4" },
     { name = "pytest", specifier = ">=9.0.3" },
     { name = "pytest-anyio", specifier = ">=0.0.0" },
     { name = "pytest-asyncio", specifier = ">=0.23" },

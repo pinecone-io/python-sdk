@@ -6,12 +6,12 @@ import os
 from typing import TYPE_CHECKING, Any
 
 import httpx
-import orjson
 
 from pinecone import __version__
 from pinecone._internal.config import PineconeConfig
 from pinecone._internal.constants import ADMIN_API_VERSION, API_VERSION_HEADER, DEFAULT_BASE_URL
 from pinecone._internal.http_client import HTTPClient, _build_socket_options, _RetryTransport
+from pinecone._internal.json_codec import dumps
 from pinecone._internal.user_agent import build_user_agent
 from pinecone.errors.exceptions import (
     ApiError,
@@ -173,7 +173,7 @@ class Admin:
         Raises:
             ApiError: If the token request fails.
         """
-        body = orjson.dumps(
+        body = dumps(
             {
                 "client_id": client_id,
                 "client_secret": client_secret,
