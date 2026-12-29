@@ -1225,7 +1225,7 @@ wheels = [
 
 [[package]]
 name = "pinecone"
-version = "9.1.0"
+version = "9.1.1"
 source = { editable = "." }
 dependencies = [
     { name = "anyio" },

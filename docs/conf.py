@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.abspath(".."))
 
 project = "Pinecone"
 author = "Pinecone"
-release = "9.1.0"
+release = "9.1.1"
 
 extensions = [
     "sphinx.ext.autodoc",
