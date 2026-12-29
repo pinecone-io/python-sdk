@@ -24,7 +24,8 @@ on:
         default: 'false'
         type: boolean
 
-permissions: {}
+permissions:
+  contents: read
 
 concurrency:
   group: 'ci-${{ github.workflow }}-${{ github.ref }}'

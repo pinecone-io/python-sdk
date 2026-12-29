@@ -10,7 +10,8 @@ on:
         type: string
         description: 'The project id'
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   cleanup-project:

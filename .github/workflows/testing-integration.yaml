@@ -17,7 +17,8 @@ on:
         type: string
         description: 'The host of the sparse index for db data tests'
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   rest_sync:

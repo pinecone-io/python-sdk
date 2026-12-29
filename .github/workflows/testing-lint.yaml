@@ -2,7 +2,8 @@ name: "Lint"
 on:
   workflow_call: {}
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   lint:

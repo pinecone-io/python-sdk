@@ -4,10 +4,10 @@ from pinecone.utils.tqdm import tqdm
 import logging
 from typing import Any, Literal
 
-import orjson
 from multiprocessing.pool import ApplyResult
 from concurrent.futures import as_completed
 
+from pinecone import _json_codec
 from pinecone.core.openapi.db_data.api.vector_operations_api import VectorOperationsApi
 from pinecone.core.openapi.db_data.models import (
     QueryResponse as OpenAPIQueryResponse,
@@ -625,7 +625,7 @@ class VectorResource(PluginAware):
         futures: list[Future[Any]] = cast(list[Future[Any]], async_futures)
         for result in as_completed(futures):
             raw_result = result.result()
-            response = orjson.loads(raw_result.data)
+            response = _json_codec.loads(raw_result.data)
             aggregator.add_results(response)
 
         final_results = aggregator.get_results()

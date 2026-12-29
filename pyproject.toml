@@ -30,7 +30,6 @@ classifiers = [
 dependencies = [
     "typing-extensions>=3.7.4",
     "certifi>=2019.11.17",
-    "orjson>=3.11.6",
     "pinecone-plugin-interface>=0.0.7,<0.1.0",
     "python-dateutil>=2.5.3",
     "pinecone-plugin-assistant>=3.0.1,<4.0.0",
@@ -83,6 +82,12 @@ dev = [
     "sphinx>=7.4.7,<8.0.0; python_version<'3.11'",
     "sphinx>=8.2.3,<9.0.0; python_version>='3.11'",
     "myst-parser>=4.0.1,<5.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.100.0,<7.0.0",
+    "orjson>=3.11.6",
 ]
 
 [project.scripts]

@@ -5,8 +5,7 @@ import logging
 import asyncio
 from typing import List, Any, Literal, AsyncIterator
 
-import orjson
-
+from pinecone import _json_codec
 from pinecone.core.openapi.db_data.api.vector_operations_api import AsyncioVectorOperationsApi
 from pinecone.core.openapi.db_data.models import (
     QueryResponse as OpenAPIQueryResponse,
@@ -571,7 +570,7 @@ class VectorResourceAsyncio(PluginAware):
             from pinecone.openapi_support.rest_utils import RESTResponse
 
             if isinstance(raw_result, RESTResponse):
-                response = orjson.loads(raw_result.data)
+                response = _json_codec.loads(raw_result.data)
                 aggregator.add_results(response)
             else:
                 # Fallback: if somehow we got an OpenAPIQueryResponse, use dict directly

@@ -219,6 +219,37 @@ def poll_until_lsn_reconciled(
             time.sleep(delta_t)
 
 
+def poll_until_ids_deleted(
+    fetch: Callable[[], Any], ids: list[str], timeout: float = 60.0, interval: float = 0.2
+) -> Any:
+    deadline = time.monotonic() + timeout
+    while True:
+        response = fetch()
+        remaining = [id for id in ids if id in response.vectors]
+        if not remaining:
+            return response
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"Deleted ids {remaining} were still returned after {timeout}s")
+        time.sleep(interval)
+
+
+async def asyncio_poll_until_ids_deleted(
+    fetch: Callable[[], Awaitable[Any]],
+    ids: list[str],
+    timeout: float = 60.0,
+    interval: float = 0.2,
+) -> Any:
+    deadline = time.monotonic() + timeout
+    while True:
+        response = await fetch()
+        remaining = [id for id in ids if id in response.vectors]
+        if not remaining:
+            return response
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"Deleted ids {remaining} were still returned after {timeout}s")
+        await asyncio.sleep(interval)
+
+
 def fake_api_key():
     return "-".join([random_string(x) for x in [8, 4, 4, 4, 12]])
 

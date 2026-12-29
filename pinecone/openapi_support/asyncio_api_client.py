@@ -2,10 +2,9 @@ import io
 import logging
 from urllib3.fields import RequestField
 
-import orjson
 from typing import Any
 
-
+from .. import _json_codec
 from .rest_aiohttp import AiohttpRestClient
 from ..config.openapi_configuration import Configuration
 from .exceptions import PineconeApiValueError, PineconeApiException
@@ -200,8 +199,7 @@ class AsyncioApiClient(object):
             if isinstance(
                 v, collection_types
             ):  # v is instance of collection_type, formatting as application/json
-                # orjson.dumps() returns bytes, no need to encode
-                v = orjson.dumps(v)
+                v = _json_codec.dumps(v)
                 field = RequestField(k, v)
                 field.make_multipart(content_type="application/json; charset=utf-8")
                 new_params.append(field)

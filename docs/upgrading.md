@@ -33,8 +33,7 @@ the latest updates.
 
 **Performance Improvements:**
 
-- **orjson adoption**: 10-23x faster JSON serialization/deserialization (see [PR #556](https://github.com/pinecone-io/pinecone-python-client/pull/556))
-- **gRPC response parsing optimization**: ~2x faster response parsing (see [PR #553](https://github.com/pinecone-io/pinecone-python-client/pull/553))
+- **gRPC response parsing optimization**: ~2x faster response parsing
 
 **Other Improvements:**
 
@@ -565,4 +564,4 @@ For this upgrade you are unlikely to be impacted by breaking changes unless you 
 
 ## Upgrading to `3.x`
 
-Many things were changed in the v3 SDK to pave the way for Pinecone's new Serverless index offering as well as put in place a more object-oriented foundation for developing the SDK. These changes are covered in detail in the [**v3 Migration Guide**](https://canyon-quilt-082.notion.site/Pinecone-Python-SDK-v3-0-0-Migration-Guide-056d3897d7634bf7be399676a4757c7b#a21aff70b403416ba352fd30e300bce3). Serverless indexes are only available in `3.x` release versions or greater.
+Many things were changed in the v3 SDK to pave the way for Pinecone's new Serverless index offering as well as put in place a more object-oriented foundation for developing the SDK. These changes are covered in detail in the [v3.0.0 release notes](https://github.com/pinecone-io/python-sdk/releases/tag/v3.0.0), which link the migration guide. Serverless indexes are only available in `3.x` release versions or greater.

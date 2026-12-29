@@ -1,8 +1,7 @@
 import re
 from typing import TypeVar, Type, Any
 
-import orjson
-
+from .. import _json_codec
 from .model_utils import deserialize_file, file_type, validate_and_convert_types
 
 T = TypeVar("T")
@@ -57,7 +56,7 @@ class Deserializer:
             return None
 
         try:
-            received_data = orjson.loads(response.data)
+            received_data = _json_codec.loads(response.data)
         except ValueError:
             received_data = response.data
 

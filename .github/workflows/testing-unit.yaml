@@ -6,7 +6,8 @@ name: "Unit Tests"
         required: true
         type: string
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   type-checking:

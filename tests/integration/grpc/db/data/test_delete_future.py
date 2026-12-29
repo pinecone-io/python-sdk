@@ -1,5 +1,9 @@
 from pinecone import Vector
-from tests.integration.helpers import poll_until_lsn_reconciled, random_string
+from tests.integration.helpers import (
+    poll_until_ids_deleted,
+    poll_until_lsn_reconciled,
+    random_string,
+)
 import logging
 
 logger = logging.getLogger(__name__)
@@ -33,16 +37,12 @@ class TestDeleteFuture:
             resp = future.result()
             assert resp["_response_info"] is not None
 
-        # Verify that the vectors are deleted
-        from concurrent.futures import wait, ALL_COMPLETED
+        def fetch_all():
+            future = idx.fetch(ids=["id1", "id2", "id3"], namespace=namespace, async_req=True)
+            return future.result(timeout=10)
 
-        fetch_results = idx.fetch(ids=["id1", "id2"], namespace=namespace, async_req=True)
-        done, not_done = wait([fetch_results], timeout=10, return_when=ALL_COMPLETED)
-
-        assert len(done) == 1
-        assert len(not_done) == 0
-        results = fetch_results.result()
-        assert len(results.vectors) == 0
+        results = poll_until_ids_deleted(fetch_all, ["id1", "id2"])
+        assert set(results.vectors) == {"id3"}
 
     def test_delete_future_by_namespace(self, idx):
         namespace = random_string(10)

@@ -1,6 +1,10 @@
 import pytest
 from .conftest import build_asyncioindex_client, poll_until_lsn_reconciled_async
-from tests.integration.helpers import random_string, embedding_values
+from tests.integration.helpers import (
+    asyncio_poll_until_ids_deleted,
+    embedding_values,
+    random_string,
+)
 
 
 @pytest.mark.asyncio
@@ -20,7 +24,9 @@ async def test_delete_by_ids(index_host, dimension, target_namespace):
         assert delete_resp is None or isinstance(delete_resp, dict)
 
         # Remaining vector should still be fetchable
-        fetched = await asyncio_idx.fetch(ids=ids, namespace=target_namespace)
+        fetched = await asyncio_poll_until_ids_deleted(
+            lambda: asyncio_idx.fetch(ids=ids, namespace=target_namespace), ids[:2]
+        )
         assert ids[2] in fetched.vectors
         assert ids[0] not in fetched.vectors
         assert ids[1] not in fetched.vectors

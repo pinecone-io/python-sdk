@@ -18,7 +18,8 @@ on:
         description: 'The host of the sparse index'
         value: ${{ jobs.create-project-job.outputs.index_host_sparse }}
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   create-project-job:
