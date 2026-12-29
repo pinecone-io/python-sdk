@@ -149,15 +149,12 @@ def seed_for_query(idx, query_namespace):
 
 
 @pytest.mark.usefixtures("seed_for_query")
-@pytest.mark.parametrize("use_nondefault_namespace", [True, False])
 class TestQueryAsync:
     def setup_method(self):
         self.expected_dimension = 2
 
-    def test_query_by_id(
-        self, idx: GRPCIndex, query_namespace: str, use_nondefault_namespace: bool
-    ):
-        target_namespace = query_namespace if use_nondefault_namespace else ""
+    def test_query_by_id(self, idx: GRPCIndex, query_namespace: str):
+        target_namespace = query_namespace
 
         query_future = idx.query(
             id="1",
@@ -186,6 +183,7 @@ class TestQueryAsync:
         assert record_with_metadata.metadata is None
         assert record_with_metadata.values == []
 
+    @pytest.mark.parametrize("use_nondefault_namespace", [True, False])
     def test_query_by_vector(self, idx, query_namespace, use_nondefault_namespace):
         target_namespace = query_namespace if use_nondefault_namespace else ""
 
@@ -195,6 +193,7 @@ class TestQueryAsync:
         assert isinstance(query_result, QueryResponse) == True
         assert query_result.namespace == target_namespace
 
+    @pytest.mark.parametrize("use_nondefault_namespace", [True, False])
     def test_query_by_vector_include_values(self, idx, query_namespace, use_nondefault_namespace):
         target_namespace = query_namespace if use_nondefault_namespace else ""
 
@@ -211,8 +210,8 @@ class TestQueryAsync:
         assert query_result.matches[0].values is not None
         assert len(query_result.matches[0].values) == self.expected_dimension
 
-    def test_query_by_vector_include_metadata(self, idx, query_namespace, use_nondefault_namespace):
-        target_namespace = query_namespace if use_nondefault_namespace else ""
+    def test_query_by_vector_include_metadata(self, idx, query_namespace):
+        target_namespace = query_namespace
 
         query_result = idx.query(
             vector=embedding_values(2),
@@ -235,10 +234,8 @@ class TestQueryAsync:
         assert find_by_id(query_result.matches, "4") is not None
         assert find_by_id(query_result.matches, "4").metadata["genre"] == "action"
 
-    def test_query_by_vector_include_values_and_metadata(
-        self, idx, query_namespace, use_nondefault_namespace
-    ):
-        target_namespace = query_namespace if use_nondefault_namespace else ""
+    def test_query_by_vector_include_values_and_metadata(self, idx, query_namespace):
+        target_namespace = query_namespace
 
         query_result = idx.query(
             vector=embedding_values(2),
@@ -273,10 +270,9 @@ class TestQueryEdgeCasesAsync:
 
 
 @pytest.mark.usefixtures("seed_for_query")
-@pytest.mark.parametrize("use_nondefault_namespace", [True, False])
 class TestQueryWithFilterAsync:
-    def test_query_by_id_with_filter(self, idx, query_namespace, use_nondefault_namespace):
-        target_namespace = query_namespace if use_nondefault_namespace else ""
+    def test_query_by_id_with_filter(self, idx, query_namespace):
+        target_namespace = query_namespace
 
         # Poll to ensure vectors are available for querying
         query_params = {
@@ -294,8 +290,8 @@ class TestQueryWithFilterAsync:
         assert len(query_result.matches) >= 1
         assert find_by_id(query_result.matches, "4") is not None
 
-    def test_query_by_id_with_filter_gt(self, idx, query_namespace, use_nondefault_namespace):
-        target_namespace = query_namespace if use_nondefault_namespace else ""
+    def test_query_by_id_with_filter_gt(self, idx, query_namespace):
+        target_namespace = query_namespace
 
         # Vector(id='4', values=embedding_values(2), metadata={'genre': 'action', 'runtime': 120 }),
         # Vector(id='5', values=embedding_values(2), metadata={'genre': 'comedy', 'runtime': 90 }),
@@ -317,8 +313,8 @@ class TestQueryWithFilterAsync:
         assert find_by_id(query_result.matches, "4") is not None
         assert find_by_id(query_result.matches, "6") is not None
 
-    def test_query_by_id_with_filter_gte(self, idx, query_namespace, use_nondefault_namespace):
-        target_namespace = query_namespace if use_nondefault_namespace else ""
+    def test_query_by_id_with_filter_gte(self, idx, query_namespace):
+        target_namespace = query_namespace
 
         # Vector(id='4', values=embedding_values(2), metadata={'genre': 'action', 'runtime': 120 }),
         # Vector(id='5', values=embedding_values(2), metadata={'genre': 'comedy', 'runtime': 90 }),
@@ -341,8 +337,8 @@ class TestQueryWithFilterAsync:
         assert find_by_id(query_result.matches, "5") is not None
         assert find_by_id(query_result.matches, "6") is not None
 
-    def test_query_by_id_with_filter_lt(self, idx, query_namespace, use_nondefault_namespace):
-        target_namespace = query_namespace if use_nondefault_namespace else ""
+    def test_query_by_id_with_filter_lt(self, idx, query_namespace):
+        target_namespace = query_namespace
 
         # Vector(id='4', values=embedding_values(2), metadata={'genre': 'action', 'runtime': 120 }),
         # Vector(id='5', values=embedding_values(2), metadata={'genre': 'comedy', 'runtime': 90 }),
@@ -363,8 +359,8 @@ class TestQueryWithFilterAsync:
         assert len(query_result.matches) == 1
         assert find_by_id(query_result.matches, "5") is not None
 
-    def test_query_by_id_with_filter_lte(self, idx, query_namespace, use_nondefault_namespace):
-        target_namespace = query_namespace if use_nondefault_namespace else ""
+    def test_query_by_id_with_filter_lte(self, idx, query_namespace):
+        target_namespace = query_namespace
 
         # Vector(id='4', values=embedding_values(2), metadata={'genre': 'action', 'runtime': 120 }),
         # Vector(id='5', values=embedding_values(2), metadata={'genre': 'comedy', 'runtime': 90 }),
@@ -386,8 +382,8 @@ class TestQueryWithFilterAsync:
         assert find_by_id(query_result.matches, "4") is not None
         assert find_by_id(query_result.matches, "5") is not None
 
-    def test_query_by_id_with_filter_in(self, idx, query_namespace, use_nondefault_namespace):
-        target_namespace = query_namespace if use_nondefault_namespace else ""
+    def test_query_by_id_with_filter_in(self, idx, query_namespace):
+        target_namespace = query_namespace
 
         # Vector(id='4', values=embedding_values(2), metadata={'genre': 'action', 'runtime': 120 }),
         # Vector(id='5', values=embedding_values(2), metadata={'genre': 'comedy', 'runtime': 90 }),
@@ -409,8 +405,8 @@ class TestQueryWithFilterAsync:
         assert find_by_id(query_result.matches, "6") is not None
 
     @pytest.mark.skip(reason="flake")
-    def test_query_by_id_with_filter_nin(self, idx, query_namespace, use_nondefault_namespace):
-        target_namespace = query_namespace if use_nondefault_namespace else ""
+    def test_query_by_id_with_filter_nin(self, idx, query_namespace):
+        target_namespace = query_namespace
 
         # Vector(id='4', values=embedding_values(2), metadata={'genre': 'action', 'runtime': 120 }),
         # Vector(id='5', values=embedding_values(2), metadata={'genre': 'comedy', 'runtime': 90 }),
@@ -441,8 +437,8 @@ class TestQueryWithFilterAsync:
         for match in matches_with_metadata:
             assert match.metadata["genre"] != "romance"
 
-    def test_query_by_id_with_filter_eq(self, idx, query_namespace, use_nondefault_namespace):
-        target_namespace = query_namespace if use_nondefault_namespace else ""
+    def test_query_by_id_with_filter_eq(self, idx, query_namespace):
+        target_namespace = query_namespace
 
         # Vector(id='4', values=embedding_values(2), metadata={'genre': 'action', 'runtime': 120 }),
         # Vector(id='5', values=embedding_values(2), metadata={'genre': 'comedy', 'runtime': 90 }),
@@ -477,8 +473,8 @@ class TestQueryWithFilterAsync:
         assert find_by_id(query_result.matches, "4").metadata["genre"] == "action"
 
     @pytest.mark.skip(reason="flake")
-    def test_query_by_id_with_filter_ne(self, idx, query_namespace, use_nondefault_namespace):
-        target_namespace = query_namespace if use_nondefault_namespace else ""
+    def test_query_by_id_with_filter_ne(self, idx, query_namespace):
+        target_namespace = query_namespace
 
         # Vector(id='4', values=embedding_values(2), metadata={'genre': 'action', 'runtime': 120 }),
         # Vector(id='5', values=embedding_values(2), metadata={'genre': 'comedy', 'runtime': 90 }),

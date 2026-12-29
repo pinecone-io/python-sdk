@@ -65,7 +65,12 @@ class AiohttpRestClient(RestClientInterface):
             ndjson_data = "\n".join(_json_codec.dumps(record).decode("utf-8") for record in body)
 
             async with self._retry_client.request(
-                method, url, params=query_params, headers=headers, data=ndjson_data
+                method,
+                url,
+                params=query_params,
+                headers=headers,
+                data=ndjson_data,
+                allow_redirects=False,
             ) as resp:
                 content = await resp.read()
                 return raise_exceptions_or_return(
@@ -75,7 +80,12 @@ class AiohttpRestClient(RestClientInterface):
         else:
             body_data = _json_codec.dumps(body) if body is not None else None
             async with self._retry_client.request(
-                method, url, params=query_params, headers=headers, data=body_data
+                method,
+                url,
+                params=query_params,
+                headers=headers,
+                data=body_data,
+                allow_redirects=False,
             ) as resp:
                 content = await resp.read()
                 return raise_exceptions_or_return(

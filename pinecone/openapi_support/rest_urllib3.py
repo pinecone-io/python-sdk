@@ -197,6 +197,7 @@ class Urllib3RestClient(RestClientInterface):
                         preload_content=_preload_content,
                         timeout=timeout,
                         headers=headers,
+                        redirect=False,
                     )
 
                 elif content_type == "application/x-www-form-urlencoded":  # noqa: E501
@@ -208,6 +209,7 @@ class Urllib3RestClient(RestClientInterface):
                         preload_content=_preload_content,
                         timeout=timeout,
                         headers=headers,
+                        redirect=False,
                     )
                 elif content_type == "multipart/form-data":
                     # must del headers['Content-Type'], or the correct
@@ -222,6 +224,7 @@ class Urllib3RestClient(RestClientInterface):
                         preload_content=_preload_content,
                         timeout=timeout,
                         headers=headers,
+                        redirect=False,
                     )
                 # Pass a `string` parameter directly in the body to support
                 # other content types than Json when `body` argument is
@@ -235,6 +238,7 @@ class Urllib3RestClient(RestClientInterface):
                         preload_content=_preload_content,
                         timeout=timeout,
                         headers=headers,
+                        redirect=False,
                     )
                 else:
                     # Cannot generate the request from given parameters
@@ -247,7 +251,12 @@ class Urllib3RestClient(RestClientInterface):
                 if query_params:
                     url += "?" + urlencode(query_params, quote_via=quote)
                 r = self.pool_manager.request(
-                    method, url, preload_content=_preload_content, timeout=timeout, headers=headers
+                    method,
+                    url,
+                    preload_content=_preload_content,
+                    timeout=timeout,
+                    headers=headers,
+                    redirect=False,
                 )
         except urllib3.exceptions.SSLError as e:
             msg = "{0}\n{1}".format(type(e).__name__, str(e))
