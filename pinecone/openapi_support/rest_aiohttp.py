@@ -1,9 +1,12 @@
+import re
 import ssl
 import certifi
 
 from .. import _json_codec
 from .rest_utils import RestClientInterface, RESTResponse, raise_exceptions_or_return
 from ..config.openapi_configuration import Configuration
+
+_ENCODED_DOT_SEGMENT = re.compile(r"/%2E(?:%2E)?(?=/|$)")
 
 
 class AiohttpRestClient(RestClientInterface):
@@ -60,6 +63,12 @@ class AiohttpRestClient(RestClientInterface):
     ):
         if method in ["POST", "PUT", "PATCH", "OPTIONS"] and ("Content-Type" not in headers):
             headers["Content-Type"] = "application/json"
+
+        if _ENCODED_DOT_SEGMENT.search(url):
+            from yarl import URL
+
+            # aiohttp decodes %2E and drops the segment unless told the URL is already encoded
+            url = URL(url, encoded=True)
 
         if "application/x-ndjson" in headers.get("Content-Type", "").lower():
             ndjson_data = "\n".join(_json_codec.dumps(record).decode("utf-8") for record in body)

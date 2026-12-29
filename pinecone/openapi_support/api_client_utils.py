@@ -192,9 +192,11 @@ def parameters_to_tuples(
 def build_request_url(config, processed_path_params, resource_path, _host):
     for k, v in processed_path_params:
         # specified safe chars, encode everything
-        resource_path = resource_path.replace(
-            "{%s}" % k, quote(str(v), safe=config.safe_chars_for_path_param)
-        )
+        value = quote(str(v), safe=config.safe_chars_for_path_param)
+        if value in (".", ".."):
+            # URL parsers drop these path segments unless the dots are encoded
+            value = value.replace(".", "%2E")
+        resource_path = resource_path.replace("{%s}" % k, value)
 
     # _host is a host override passed for an individual operation
     host = _host if _host is not None else config.host
