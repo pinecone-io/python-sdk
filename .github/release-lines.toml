@@ -161,3 +161,35 @@ rust = [
 setup = "uv sync --locked --group dev"
 run = "uv run --no-sync pytest tests/integration -m 'not preview_integration' -n 6 --dist=loadfile -v"
 secrets = ["PINECONE_API_KEY"]
+
+# ------------------------------------------------------------------- 8.x
+[lines."8.x"]
+branch = "release-8.x"
+status = "maintained"
+recipe = "pure-python"
+python = ["3.10", "3.11", "3.12", "3.13"]
+version_files = ["pyproject.toml", "pinecone/__version__"]
+forbid = ["orjson"]
+build_constraints = ["hatchling==1.29.0"]   # the backend that built 8.1.2; the tree doesn't pin one
+latest = false
+docs = "none"
+notes_header = "Maintenance release of the 8.x line. The current line is 11.x."
+import_check = """
+import pinecone
+assert len(pinecone._LAZY_IMPORTS) > 50
+[getattr(pinecone, name) for name in pinecone._LAZY_IMPORTS]
+"""
+
+[[lines."8.x".suites]]
+name = "unit"
+setup = "uv sync --frozen --extra dev --extra asyncio"
+run = "uv run --no-sync pytest tests/unit --timeout=120 --retries 2 --retry-delay 35"
+
+[[lines."8.x".suites]]
+name = "unit-grpc"
+setup = "uv sync --frozen --extra dev --extra asyncio --extra grpc"
+run = "uv run --no-sync pytest tests/unit_grpc --timeout=120 --retries 2 --retry-delay 35"
+
+[lines."8.x".checks]
+setup = "uv sync --frozen --extra dev --extra types --extra asyncio --extra grpc"
+run = ["uv run --no-sync ruff check", "uv run --no-sync mypy pinecone"]
