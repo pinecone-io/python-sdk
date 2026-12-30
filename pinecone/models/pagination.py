@@ -163,7 +163,7 @@ class Paginator(IncompatibleDisplay, Generic[T]):
         count = 0
         token: str | None = self._initial_token
         self._incompatible = []
-        while True:
+        while self._limit is None or count < self._limit:
             page = self._fetch_page(token)
             self._pagination_token = page.pagination_token or None
             self._fetched = True
@@ -173,8 +173,6 @@ class Paginator(IncompatibleDisplay, Generic[T]):
                     return
                 yield item
                 count += 1
-            if self._limit is not None and count >= self._limit:
-                return
             if not page.pagination_token:
                 return
             token = page.pagination_token
@@ -202,15 +200,13 @@ class Paginator(IncompatibleDisplay, Generic[T]):
         count = 0
         token: str | None = self._initial_token
         self._incompatible = []
-        while True:
+        while self._limit is None or count < self._limit:
             page = self._fetch_page(token)
             self._pagination_token = page.pagination_token or None
             self._fetched = True
             self._incompatible.extend(page.incompatible)
             if self._limit is not None:
                 remaining = self._limit - count
-                if remaining <= 0:
-                    return
                 if len(page.items) > remaining:
                     yield Page(
                         items=page.items[:remaining],
@@ -221,8 +217,6 @@ class Paginator(IncompatibleDisplay, Generic[T]):
                     return
                 count += len(page.items)
             yield page
-            if self._limit is not None and count >= self._limit:
-                return
             if not page.pagination_token:
                 return
             token = page.pagination_token
@@ -344,7 +338,7 @@ class AsyncPaginator(IncompatibleDisplay, Generic[T]):
         count = 0
         token: str | None = self._initial_token
         self._incompatible = []
-        while True:
+        while self._limit is None or count < self._limit:
             page = await self._fetch_page(token)
             self._pagination_token = page.pagination_token or None
             self._fetched = True
@@ -354,8 +348,6 @@ class AsyncPaginator(IncompatibleDisplay, Generic[T]):
                     return
                 yield item
                 count += 1
-            if self._limit is not None and count >= self._limit:
-                return
             if not page.pagination_token:
                 return
             token = page.pagination_token
@@ -384,15 +376,13 @@ class AsyncPaginator(IncompatibleDisplay, Generic[T]):
         count = 0
         token: str | None = self._initial_token
         self._incompatible = []
-        while True:
+        while self._limit is None or count < self._limit:
             page = await self._fetch_page(token)
             self._pagination_token = page.pagination_token or None
             self._fetched = True
             self._incompatible.extend(page.incompatible)
             if self._limit is not None:
                 remaining = self._limit - count
-                if remaining <= 0:
-                    return
                 if len(page.items) > remaining:
                     yield Page(
                         items=page.items[:remaining],
@@ -403,8 +393,6 @@ class AsyncPaginator(IncompatibleDisplay, Generic[T]):
                     return
                 count += len(page.items)
             yield page
-            if self._limit is not None and count >= self._limit:
-                return
             if not page.pagination_token:
                 return
             token = page.pagination_token
