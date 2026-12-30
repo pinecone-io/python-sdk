@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from pinecone.models.pagination import AsyncPaginator, Page, Paginator
 
 # ---------------------------------------------------------------------------
@@ -67,11 +69,14 @@ def test_paginator_with_limit() -> None:
     assert list(pag) == [1, 2, 3]
 
 
-def test_paginator_limit_zero() -> None:
-    """limit=0 yields nothing."""
-    fetch = MagicMock(return_value=Page(items=[1, 2, 3], pagination_token=None))
-    pag: Paginator[int] = Paginator(fetch_page=fetch, limit=0)
-    assert list(pag) == []
+@pytest.mark.parametrize("by_page", [False, True])
+def test_paginator_limit_zero(by_page: bool) -> None:
+    fetch = MagicMock(return_value=Page(items=[1, 2], pagination_token="p3"))
+    pag: Paginator[int] = Paginator(fetch_page=fetch, initial_token="p2", limit=0)
+
+    assert list(pag.pages() if by_page else pag) == []
+    assert pag.pagination_token == "p2"
+    fetch.assert_not_called()
 
 
 def test_paginator_empty_first_page() -> None:
@@ -198,6 +203,16 @@ async def test_async_paginator_multi_page() -> None:
     pag: AsyncPaginator[int] = AsyncPaginator(fetch_page=fetch)
     result = [item async for item in pag]
     assert result == [1, 2, 3, 4]
+
+
+@pytest.mark.parametrize("by_page", [False, True])
+async def test_async_paginator_limit_zero(by_page: bool) -> None:
+    fetch = AsyncMock(return_value=Page(items=[1, 2], pagination_token="p3"))
+    pag: AsyncPaginator[int] = AsyncPaginator(fetch_page=fetch, initial_token="p2", limit=0)
+
+    assert [item async for item in (pag.pages() if by_page else pag)] == []
+    assert pag.pagination_token == "p2"
+    fetch.assert_not_awaited()
 
 
 async def test_async_paginator_with_limit() -> None:
