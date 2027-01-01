@@ -246,6 +246,14 @@ def test_compute_backoff_grows_with_prev_delay() -> None:
     assert 0.5 <= result <= 6.0
 
 
+@pytest.mark.parametrize("max_wait", [0.0, 1.0])
+def test_compute_backoff_caps_base_at_max_wait(max_wait: float) -> None:
+    config = RetryConfig(backoff_factor=5.0, max_wait=max_wait)
+    first = _compute_backoff(config, attempt=0, prev_delay=None)
+    assert first == max_wait
+    assert _compute_backoff(config, attempt=1, prev_delay=first) == max_wait
+
+
 def test_compute_backoff_capped_at_max_wait() -> None:
     cfg = _cfg(backoff_factor=1.0, max_wait=2.0)
     result = _compute_backoff(cfg, 5, 100.0)
